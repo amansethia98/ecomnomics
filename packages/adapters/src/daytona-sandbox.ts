@@ -21,7 +21,7 @@ import type {
 } from "@rakazo/adapter-kit";
 import { abortableDelay, boundedSandboxCommandTimeoutMs } from "@rakazo/core";
 import { getLogger } from "@rakazo/logging";
-import { screenSessionKey } from "./computer-screens.js";
+import { PAGE_BROWSER_INTERRUPTED, screenSessionKey } from "./computer-screens.js";
 import {
   normalizeWorkspacePath,
   shellQuote,
@@ -155,7 +155,7 @@ export class DaytonaSandboxProvider implements SandboxProvider {
           if (error instanceof (await daytonaSdk()).DaytonaProcessExecutionTimeoutError)
             return { code: 124, stdout: "" };
           context.signal.throwIfAborted();
-          throw new Error("Page browser unavailable or interrupted");
+          throw new Error(PAGE_BROWSER_INTERRUPTED);
         }
       } finally {
         let cleaned = false;
