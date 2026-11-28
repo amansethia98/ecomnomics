@@ -14,7 +14,7 @@ import ComparisonTable from "../../components/ComparisonTable.astro";
 import FaqList from "../../components/FaqList.astro";
 import SiteFrame from "../../components/SiteFrame.astro";
 import { blogOgId, ogPublicPath } from "../../og-pages";
-import { SITE_URL } from "../../site";
+import { SITE_URL, absUrl } from "../../site";
 
 type Props =
   | { kind: "post"; post: CollectionEntry<"blog"> }
@@ -66,8 +66,8 @@ const toc = [
   { slug: "sources", text: "Sources" },
   { slug: "related", text: "Related" },
 ];
-const pageUrl = post ? new URL(`/blog/${post.id}/`, SITE_URL).toString() : "";
-const image = post ? new URL(ogPublicPath(blogOgId(post.id)), SITE_URL).toString() : "";
+const pageUrl = post ? absUrl(`/blog/${post.id}/`) : "";
+const image = post ? absUrl(ogPublicPath(blogOgId(post.id))) : "";
 const structuredData = post
   ? blogPostStructuredData({
       pageUrl,
@@ -77,7 +77,7 @@ const structuredData = post
       updated: isoDate(post.data.updated),
       image,
       categoryLabel: CATEGORY_LABEL[post.data.category],
-      categoryUrl: new URL(categoryPath(post.data.category), SITE_URL).toString(),
+      categoryUrl: absUrl(categoryPath(post.data.category)),
     })
   : undefined;
 ---

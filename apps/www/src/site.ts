@@ -24,3 +24,12 @@ export const CHANGELOG_URL = "https://github.com/elie222/rakazo/releases";
 export const LATEST_RELEASE_URL = `${CHANGELOG_URL}/latest`;
 export const INBOX_ZERO_URL =
   "https://www.getinboxzero.com/?utm_source=rakazo&utm_medium=website&utm_campaign=footer";
+
+/** Join a path or href to the site origin. Relative when no hosted origin is set. */
+export function absUrl(href: string): string {
+  if (!href) return "";
+  if (/^[a-z][a-z0-9+.-]*:/i.test(href)) return href;
+  const path = href.startsWith("/") ? href : `/${href}`;
+  if (!SITE_URL) return path;
+  return new URL(path, SITE_URL.endsWith("/") ? SITE_URL : `${SITE_URL}/`).toString();
+}

@@ -1,3 +1,4 @@
+import { absUrl } from "./site";
 import type { ByokTier, ComputerSize, SandboxKind } from "@rakazo/contracts";
 import {
   BYOK_TIERS,
@@ -236,7 +237,7 @@ ${plan.price}${plan.note ? ` (${plan.note})` : ""}
 
 ${plan.features.map((feature) => `- ${feature}`).join("\n")}
 
-[${plan.action.label}](${new URL(plan.action.href, "").href})`;
+[${plan.action.label}](${absUrl(plan.action.href)})`;
 }
 
 export const PRICING_MARKDOWN = `# Ecomnomics pricing

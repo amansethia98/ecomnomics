@@ -22,7 +22,7 @@ const platforms = [
   })),
   { name: "iPhone, iPhone Duo, and iPad", action: "App Store", href: IOS_APP_URL, attr: "ios" },
   { name: "Android", action: "Google Play", href: ANDROID_APP_STORE_URL, attr: "android" },
-  { name: "Web", action: "Open", href: APP_URL, attr: "web" },
+  ...(APP_URL ? [{ name: "Web", action: "Open", href: APP_URL, attr: "web" }] : []),
 ];
 ---
 

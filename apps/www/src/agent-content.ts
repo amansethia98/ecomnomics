@@ -69,7 +69,7 @@ ${home.selfHost.worksWith}: ${HOME_MODEL_PROVIDERS.join(", ")}.
 
 ${home.openSource.copy}
 
-[${home.openSource.cloudTitle}](${APP_URL}): ${home.openSource.cloudBadge}.
+${APP_URL ? `[${home.openSource.cloudTitle}](${APP_URL})` : home.openSource.cloudTitle}: ${home.openSource.cloudBadge}.
 
 ## FAQ
 
@@ -131,7 +131,7 @@ export const DOWNLOAD_MARKDOWN = `# Download Ecomnomics
 - Linux
 - [iPhone, iPhone Duo, and iPad](${IOS_APP_URL})
 - [Android](${ANDROID_APP_STORE_URL})
-- [Web](${APP_URL})
+- ${APP_URL ? `[Web](${APP_URL})` : "Web"}
 
 The apps also connect to a self-hosted server. See the self-hosting guide.
 `;

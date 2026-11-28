@@ -2,7 +2,7 @@ import type { Alternative, FaqItem } from "./alternatives";
 import { ALTERNATIVES, ALTERNATIVES_HUB, ROUNDUP_UPDATED, alternativePath } from "./alternatives";
 import { GROK_ALTERNATIVE_H1, GROK_ALTERNATIVE_PATH } from "./grok-alternative";
 import { OPENCLAW_H1 } from "./guide";
-import { OPENCLAW_ALTERNATIVE_PATH, SELF_HOST_GUIDE_PATH, SITE_URL } from "./site";
+import { OPENCLAW_ALTERNATIVE_PATH, SELF_HOST_GUIDE_PATH, SITE_URL, absUrl } from "./site";
 
 export const ROUNDUP_TITLE = ALTERNATIVES_HUB.title;
 
@@ -317,7 +317,7 @@ export function roundupStructuredData() {
           "@type": "ListItem",
           position: index + 1,
           name: card.name,
-          url: new URL(card.href, SITE_URL).toString(),
+          url: absUrl(card.href),
         })),
       },
       {
@@ -363,7 +363,7 @@ export function roundupMarkdown(): string {
       `### ${card.name}`,
       "",
       ...card.paragraphs.flatMap((paragraph) => [paragraph, ""]),
-      `[${card.heading}](${new URL(card.href, SITE_URL).toString()})`,
+      `[${card.heading}](${absUrl(card.href)})`,
       "",
     ]),
     "## Launch timeline",
