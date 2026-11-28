@@ -5,13 +5,13 @@ everything on your own computer.
 
 ## Install
 
-Download it from [rakazo.com](https://rakazo.com). The Linux AppImage needs FUSE 2.
+The Linux AppImage needs FUSE 2.
 
 ## Choose a server
 
 The first time it opens, the app asks which server to use:
 
-- **Ecomnomics Cloud**: sign in to your rakazo.com account.
+- **Your own server**: sign in to the server this desktop app is pointed at.
 - **This computer**: run your own Ecomnomics locally in Docker. If Docker isn't installed, the app links
   to Docker Desktop, OrbStack and Docker Engine. Everything, including your bots' computers, then
   runs on your machine. It is yours alone: once you create your account, it accepts no other.

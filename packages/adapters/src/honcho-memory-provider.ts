@@ -38,6 +38,7 @@ import { truncateUtf8 } from "./utf8.js";
 export const HONCHO_PROVIDER_ID = "honcho";
 
 // Shared peers are workspace-scoped; only an explicit workspace opts Spaces into sharing.
+// Writes still go here so existing Honcho rows keep working. ecomnomics-shared is also reserved.
 const SHARED_PEER_ID = honchoResourceId("rakazo-shared");
 
 const DEFAULT_REASONING_LEVEL: HonchoReasoningLevel = "low";
@@ -70,7 +71,13 @@ export function honchoBotPeerId(botId: string): string {
 
 /** Peer IDs Ecomnomics creates and writes to: the shared Space peer and every bot peer. */
 export function isReservedHonchoPeerId(peerId: string): boolean {
-  return peerId === SHARED_PEER_ID || peerId.startsWith("bot-");
+  const id = honchoResourceId(peerId);
+  return (
+    id === SHARED_PEER_ID ||
+    id === honchoResourceId("ecomnomics-shared") ||
+    peerId.startsWith("bot-") ||
+    id.startsWith("bot-")
+  );
 }
 
 function parseHonchoConnection(

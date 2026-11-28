@@ -4,12 +4,12 @@ import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import { Link, Text } from "react-email";
 import { emailText, greeting, linkStyle, message } from "./email.js";
 
-const APPS: Readonly<Record<string, string>> = {
+const APPS: Readonly<Record<string, string | undefined>> = {
   iPhone: IOS_APP_STORE_URL,
   Android: ANDROID_APP_STORE_URL,
-  Mac: "https://rakazo.com/api/download?platform=mac",
-  Windows: "https://rakazo.com/api/download?platform=windows",
-  Linux: "https://rakazo.com/api/download?platform=linux",
+  Mac: undefined,
+  Windows: undefined,
+  Linux: undefined,
 };
 
 export function welcomeEmail(
@@ -31,10 +31,12 @@ export function welcomeEmail(
         {new Intl.ListFormat(locale, { type: "conjunction" })
           .formatToParts(Object.keys(APPS))
           .map((part, index) =>
-            part.type === "element" ? (
+            part.type === "element" && APPS[part.value] ? (
               <Link key={part.value} href={APPS[part.value]} style={linkStyle}>
                 {part.value}
               </Link>
+            ) : part.type === "element" ? (
+              <span key={part.value}>{part.value}</span>
             ) : (
               <span key={`${index}${part.value}`}>{part.value}</span>
             ),

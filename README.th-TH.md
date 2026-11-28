@@ -9,7 +9,6 @@
 
 Ecomnomics เป็น AI agent โอเพนซอร์สสำหรับ bot ที่ทำงานต่อเนื่องและผู้ช่วยที่ self-host บนเครื่องคุณ มีบนเว็บ เดสก์ท็อป Electron และมือถือ นำโมเดลและ computer provider มาเองหรือรันทั้งสแต็ก local ได้
 
-รายละเอียดเพิ่มที่ [rakazo.com](https://rakazo.com)
 
 ## เริ่มเร็ว (published images)
 

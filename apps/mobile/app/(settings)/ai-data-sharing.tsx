@@ -135,7 +135,10 @@ export default function AiDataSharing() {
               title={t`Ecomnomics`}
               accessibilityRole="link"
               chevron="right"
-              onPress={() => void Linking.openURL(status.privacyUrl ?? AI_PRIVACY_URL)}
+              onPress={() => {
+                const url = status.privacyUrl || AI_PRIVACY_URL;
+                if (url) void Linking.openURL(url);
+              }}
             />
           </SettingsGroup>
           <SettingsGroup>

@@ -10,7 +10,7 @@ sources:
   - label: "Ecomnomics self-hosting guide"
     href: "https://github.com/elie222/rakazo/blob/main/docs/self-host.md"
   - label: "Self-hosted AI agent"
-    href: "https://rakazo.com/self-hosted-ai-agent/"
+    href: ""
   - label: "Self-host secrets checklist"
     href: "https://github.com/elie222/rakazo/blob/main/docs/self-host-secrets.md"
 related:

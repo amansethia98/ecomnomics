@@ -8,7 +8,7 @@
 
 ```text
 Help me troubleshoot Ecomnomics using this guide:
-https://rakazo.com/docs/troubleshooting/
+
 
 Error code: <code from the relevant section below>
 App version: <version>

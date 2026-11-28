@@ -1254,7 +1254,9 @@ export default function Integrations() {
                   <NativeActionButton
                     fill={false}
                     label={t`Submit a plugin`}
-                    onPress={() => void Linking.openURL(SUBMIT_PLUGIN_URL)}
+                    onPress={() => {
+                      if (SUBMIT_PLUGIN_URL) void Linking.openURL(SUBMIT_PLUGIN_URL);
+                    }}
                     prominence="quiet"
                     size="compact"
                     variant="text"

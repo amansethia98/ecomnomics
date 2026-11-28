@@ -3,7 +3,6 @@ import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { BillingStatus, ByokInterval } from "@rakazo/contracts";
 import {
-  AI_PRIVACY_URL,
   DEFAULT_MONTHLY_CREDIT_AMOUNT,
   MODEL_CREDIT_AMOUNTS,
   ModelCreditAmountSchema,
@@ -56,8 +55,6 @@ import { errorText } from "../lib/user-error";
 
 type Amount = (typeof MODEL_CREDIT_AMOUNTS)[number];
 type SymbolName = ComponentProps<typeof NativeSymbol>["android"];
-
-const TERMS_URL = "https://rakazo.com/terms/";
 
 // Bots carry the app's only colour, so the paywall's colour is a small crew of them.
 const CREW = [
@@ -521,10 +518,6 @@ export default function Paywall() {
               {t`Only the owner of this account can choose a plan.`}
             </Text>
           )}
-          <View style={styles.legal}>
-            <LegalLink label={t`Terms`} url={TERMS_URL} />
-            <LegalLink label={t`Privacy`} url={AI_PRIVACY_URL} />
-          </View>
         </View>
       </View>
     </View>
@@ -639,15 +632,6 @@ function TimelineStep({
         <Text style={[styles.planDetail, { color: tokens.mutedForeground }]}>{detail}</Text>
       </View>
     </View>
-  );
-}
-
-function LegalLink({ label, url }: { label: string; url: string }) {
-  const tokens = useMobileTokens();
-  return (
-    <Pressable accessibilityRole="link" hitSlop={8} onPress={() => void Linking.openURL(url)}>
-      <Text style={[styles.legalLabel, { color: tokens.mutedForeground }]}>{label}</Text>
-    </Pressable>
   );
 }
 

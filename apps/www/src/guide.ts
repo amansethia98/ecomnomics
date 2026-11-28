@@ -84,7 +84,7 @@ export const SELF_HOST_FAQS: readonly FaqItem[] = [
   {
     question: "Is hosted Ecomnomics available?",
     answer:
-      "Yes. Ecomnomics Cloud is in beta at app.rakazo.com. Self-hosting is available too.",
+      "Yes. Self-hosting is available. There is no default hosted cloud URL.",
   },
   {
     question: "How does this compare with OpenClaw?",

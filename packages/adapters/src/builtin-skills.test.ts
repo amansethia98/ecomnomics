@@ -101,9 +101,11 @@ describe("Ecomnomics skill", () => {
     expect(urls).toEqual(RAKAZO_DOCS_URLS);
     for (const url of urls) {
       const slug =
-        url === "https://rakazo.com/docs.md"
+        url === "https://github.com/amansethia98/ecomnomics/blob/main/docs/getting-started.md"
           ? publishedSlugs[0]
-          : /^https:\/\/rakazo\.com\/docs\/([\w-]+)\.md$/.exec(url)?.[1];
+          : /^https:\/\/github\.com\/amansethia98\/ecomnomics\/blob\/main\/docs\/([\w-]+)\.md$/.exec(
+              url,
+            )?.[1];
       expect(publishedSlugs, url).toContain(slug);
       expect(existsSync(repoFile(`docs/${slug}.md`)), url).toBe(true);
     }

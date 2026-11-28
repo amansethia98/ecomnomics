@@ -10,7 +10,6 @@ import {
   parseSetupInput,
   parseStoredSetup,
   probeFailureMessage,
-  RAKAZO_CLOUD_URL,
   readProbeJson,
   resolveStartupTarget,
   safeExternalUrl,
@@ -19,6 +18,8 @@ import {
   servesBundledRenderer,
   sessionPartitionForServerUrl,
 } from "./setup-config.js";
+
+const SAMPLE_CLOUD = "https://example.com";
 
 describe("server address normalization", () => {
   it("assumes http locally and https for a bare public host", () => {
@@ -139,13 +140,13 @@ describe("saved setup", () => {
 
   it("saves Ecomnomics Cloud as an existing server under the exact origin setup matches", () => {
     // The setup window recognizes a saved Cloud choice by comparing against this constant.
-    expect(normalizeServerUrl(RAKAZO_CLOUD_URL)).toBe(RAKAZO_CLOUD_URL);
-    expect(parseSetupInput({ mode: "existing", serverUrl: RAKAZO_CLOUD_URL })).toEqual({
+    expect(normalizeServerUrl(SAMPLE_CLOUD)).toBe(SAMPLE_CLOUD);
+    expect(parseSetupInput({ mode: "existing", serverUrl: SAMPLE_CLOUD })).toEqual({
       mode: "existing",
-      serverUrl: RAKAZO_CLOUD_URL,
+      serverUrl: SAMPLE_CLOUD,
     });
-    expect(parseSetupInput({ mode: "new", serverUrl: RAKAZO_CLOUD_URL })).toBeNull();
-    expect(servesBundledRenderer(RAKAZO_CLOUD_URL, false)).toBe(false);
+    expect(parseSetupInput({ mode: "new", serverUrl: SAMPLE_CLOUD })).toBeNull();
+    expect(servesBundledRenderer(SAMPLE_CLOUD, false)).toBe(false);
   });
 });
 
@@ -186,13 +187,9 @@ describe("server request headers", () => {
 describe("startup target", () => {
   const saved = { mode: "existing", serverUrl: "https://rakazo.example.com" } as const;
 
-  it("opens Ecomnomics Cloud on a first launch", () => {
-    expect(resolveStartupTarget({})).toEqual({
-      kind: "app",
-      url: RAKAZO_CLOUD_URL,
-      source: "cloud",
-    });
-    expect(resolveStartupTarget({ saved: null })).toMatchObject({ source: "cloud" });
+  it("opens setup on a first launch when no hosted cloud URL is set", () => {
+    expect(resolveStartupTarget({})).toEqual({ kind: "setup" });
+    expect(resolveStartupTarget({ saved: null })).toEqual({ kind: "setup" });
   });
 
   it("opens the saved instance on later launches", () => {

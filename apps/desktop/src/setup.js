@@ -445,6 +445,12 @@
       if (state === null) throw new Error("Setup is not active");
       defaultLocalUrl = state.defaultLocalUrl;
       cloudUrl = state.cloudUrl;
+      const cloudChoice = document.querySelector('label[for="mode-cloud"]');
+      const cloudInput = document.getElementById("mode-cloud");
+      if (!cloudUrl) {
+        if (cloudChoice) cloudChoice.hidden = true;
+        if (cloudInput?.checked) document.getElementById("mode-new").checked = true;
+      }
       if (state.saved !== null) {
         const savedCloud = state.saved.mode === "existing" && state.saved.serverUrl === cloudUrl;
         const mode = savedCloud ? "cloud" : state.saved.mode;
