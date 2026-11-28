@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AdminPanel, AdminRestaurantFilter } from "@rakazo/contracts";
 import {
+  describeFailedDownload,
   filterAdminRestaurants,
   formatCivilDay,
   formatIstClock,
@@ -130,16 +131,29 @@ export function AdminPanelScreen({
             {panel.freshness.length === 0 ? (
               <p className="text-body-sm text-muted-foreground">{t`No downloads in this view.`}</p>
             ) : (
-              <ol className="grid grid-cols-4 gap-2 sm:grid-cols-7">
-                {panel.freshness.map((day) => (
-                  <li key={day.day} className="min-w-0 break-words text-center text-body-sm">
-                    <span className="block text-muted-foreground">{formatCivilDay(day.day)}</span>
-                    <span className={day.downloads > 0 ? "font-medium" : "text-muted-foreground"}>
-                      {day.downloads}
-                    </span>
-                  </li>
-                ))}
-              </ol>
+              <div>
+                <p className="text-label text-muted-foreground">{t`Downloads`}</p>
+                <ol className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7">
+                  {panel.freshness.map((day) => {
+                    const label =
+                      day.pending && !day.downloads
+                        ? t`pending`
+                        : day.downloads == null
+                          ? "—"
+                          : String(day.downloads);
+                    return (
+                      <li key={day.day} className="min-w-0 break-words text-center text-body-sm">
+                        <span className="block text-muted-foreground">
+                          {formatCivilDay(day.day)}
+                        </span>
+                        <span className={day.downloads ? "font-medium" : "text-muted-foreground"}>
+                          {label}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ol>
+              </div>
             )}
             <div className="grid gap-3 sm:grid-cols-4">
               <Stat
@@ -170,6 +184,11 @@ export function AdminPanelScreen({
               <section className="owner-panel p-4">
                 <h3 className="text-label text-muted-foreground">{t`Needs a person`}</h3>
                 <ul>
+                  {panel.failedDownloads.map((row) => (
+                    <li key={describeFailedDownload(row)} className="border-t border-border py-2">
+                      {describeFailedDownload(row)}
+                    </li>
+                  ))}
                   {panel.runs
                     .filter((run) => run.state !== "done")
                     .map((run) => (
@@ -296,7 +315,7 @@ export function AdminPanelScreen({
                   panel.freshness.length > 0
                     ? panel.freshness.map((day) => ({
                         key: day.day,
-                        value: day.downloads,
+                        value: day.downloads ?? 0,
                         title: formatCivilDay(day.day),
                       }))
                     : panel.nights.map((night) => ({

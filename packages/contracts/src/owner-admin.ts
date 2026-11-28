@@ -37,6 +37,16 @@ export interface AdminFetch {
   runId?: string | null;
   attemptCount?: number | null;
   periodStart?: string | null;
+  outletName?: string | null;
+  reportKind?: string | null;
+}
+
+export interface AdminFailedDownload {
+  platform: string;
+  outletName: string | null;
+  reportKind: string | null;
+  date: string;
+  queuedForRetry: boolean;
 }
 
 export interface AdminRestaurantRow {
@@ -119,8 +129,10 @@ export interface AdminPanel {
   quality: string[];
   /** Earliest start and latest end of the newest night that has a stored run. */
   night: { startedAt: string; endedAt: string | null } | null;
-  /** Seven civil days ending on the newest stored download. Empty when nothing was stored. */
-  freshness: Array<{ day: string; downloads: number }>;
+  /** Seven civil days ending on the newest stored download or a pending day. Empty when nothing was stored. */
+  freshness: Array<{ day: string; downloads: number | null; pending: boolean }>;
+  /** Failed files from last night, named from stored fetch rows only. */
+  failedDownloads: AdminFailedDownload[];
   /** Nights that have a stored run, at most fourteen. */
   nights: Array<{ day: string; runs: number; costPaise: number }>;
   /** Days that have a stored cost. Empty when no run recorded one. */
@@ -211,6 +223,7 @@ export function composeAdminPanel(input: {
       quality: [],
       night: null,
       freshness: [],
+      failedDownloads: [],
       nights: [],
       dailyCosts: [],
     };
@@ -237,10 +250,16 @@ export function composeAdminPanel(input: {
   const costs = active.flatMap((row) =>
     row.restaurant.runs.flatMap((run) => (run.costPaise == null ? [] : [run.costPaise])),
   );
+  const today = input.today ?? indiaCivilDate(new Date());
+  const failedDownloads = adminFailedDownloads(restaurants);
   return {
     health,
     needsYou:
-      inProgress.length > 0 || notStarted.length > 0 || failed.length > 0 || input.openFindings > 0,
+      inProgress.length > 0 ||
+      notStarted.length > 0 ||
+      failed.length > 0 ||
+      input.openFindings > 0 ||
+      failedDownloads.length > 0,
     runs: rows.map((row) => ({
       restaurant: row.restaurant.name,
       state: runState(row.latest, paused(row.restaurant)),
@@ -276,14 +295,15 @@ export function composeAdminPanel(input: {
         : "Message log isn't readable from admin yet.",
     messageRows: messageRows(restaurants),
     downloads: downloadTally(fetches),
-    pendingSwiggy: pendingApps(fetches, input.today ?? indiaCivilDate(new Date())).swiggy,
-    pendingZomato: pendingApps(fetches, input.today ?? indiaCivilDate(new Date())).zomato,
-    pendingNote: pendingSentence(fetches, input.today ?? indiaCivilDate(new Date())),
+    failedDownloads,
+    pendingSwiggy: pendingApps(fetches, today).swiggy,
+    pendingZomato: pendingApps(fetches, today).zomato,
+    pendingNote: pendingSentence(fetches, today),
     costsPaise: costs.length === 0 ? null : costs.reduce((sum, value) => sum + value, 0),
     rules: rulesLine(input.openFindings),
     quality: [...(input.quality ?? [])],
     night: nightlyWindow(fetches) ?? adminNight(runs),
-    freshness: adminFreshness(fetches),
+    freshness: adminFreshness(fetches, today),
     nights: adminNights(runs),
     dailyCosts: adminDailyCosts(runs),
   };
@@ -427,22 +447,73 @@ export function adminNight(
   return { startedAt, endedAt };
 }
 
-/** Seven days ending on the newest stored download, including days with none. */
+/** Failed files from the latest night. A later stored row for the same window, or an open run, means a retry is queued. */
+export function adminFailedDownloads(
+  restaurants: readonly AdminRestaurantInput[],
+): AdminFailedDownload[] {
+  const rows: AdminFailedDownload[] = [];
+  for (const restaurant of restaurants) {
+    const fetches = restaurant.fetches ?? [];
+    const night = nightFetches(fetches);
+    const latest = latestRun(restaurant.runs);
+    const nightOpen = latest != null && latest.endedAt == null;
+    for (const row of night) {
+      if (!row.status || row.status === "stored") continue;
+      const date = row.periodStart || indiaCivilDate(new Date(row.createdAt));
+      const later = fetches.some((other) => {
+        if (other.createdAt === row.createdAt && other.platform === row.platform) return false;
+        if ((other.platform ?? "") !== (row.platform ?? "")) return false;
+        if ((other.outletName ?? "") !== (row.outletName ?? "")) return false;
+        const otherDate = other.periodStart ?? indiaCivilDate(new Date(other.createdAt));
+        return otherDate === date && Date.parse(other.createdAt) > Date.parse(row.createdAt);
+      });
+      rows.push({
+        platform: row.platform ?? "",
+        outletName: row.outletName ?? null,
+        reportKind: row.reportKind ?? null,
+        date,
+        queuedForRetry: nightOpen || later,
+      });
+    }
+  }
+  return rows;
+}
+
+export function describeFailedDownload(row: AdminFailedDownload): string {
+  const app =
+    row.platform === "zomato" ? "Zomato" : row.platform === "swiggy" ? "Swiggy" : row.platform;
+  const report = row.reportKind ? row.reportKind.replaceAll("_", " ") : null;
+  const parts = [app, row.outletName, report, formatCivilDay(row.date)].filter(
+    (part): part is string => Boolean(part),
+  );
+  const retry = row.queuedForRetry ? "queued for retry" : "not queued for retry";
+  return `${parts.join(" · ")}, ${retry}`;
+}
+
+/** Seven days ending on the newest stored download, or on today when yesterday is still pending. */
 export function adminFreshness(
   fetches: readonly AdminFetch[],
-): Array<{ day: string; downloads: number }> {
+  today: string,
+): Array<{ day: string; downloads: number | null; pending: boolean }> {
   const counts = new Map<string, number>();
   for (const row of fetches) {
     const day = indiaCivilDate(new Date(row.createdAt));
     if (day.length !== 10) continue;
     counts.set(day, (counts.get(day) ?? 0) + 1);
   }
-  const end = [...counts.keys()].sort().at(-1);
+  const pending = pendingApps(fetches, today);
+  const pendingDay = pending.zomato > 0 || pending.swiggy > 0 ? addIsoDays(today, -1) : null;
+  const newest = [...counts.keys()].sort().at(-1);
+  const end = [newest, pendingDay]
+    .filter((day): day is string => Boolean(day))
+    .sort()
+    .at(-1);
   if (!end) return [];
-  const days: Array<{ day: string; downloads: number }> = [];
+  const days: Array<{ day: string; downloads: number | null; pending: boolean }> = [];
   for (let offset = 6; offset >= 0; offset -= 1) {
     const day = addIsoDays(end, -offset);
-    days.push({ day, downloads: counts.get(day) ?? 0 });
+    const downloads = counts.get(day) ?? null;
+    days.push({ day, downloads, pending: day === pendingDay });
   }
   return days;
 }

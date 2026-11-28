@@ -3,6 +3,7 @@ import type { DashReading } from "./funnel-gap.js";
 import {
   adminQualityNotes,
   composeAdminPanel,
+  describeFailedDownload,
   filterAdminRestaurants,
   funnelGapLines,
   ownerViewFromRestaurant,
@@ -225,6 +226,8 @@ describe("platform admin panel", () => {
               runId: "nightly-a",
               attemptCount: 1,
               periodStart: "2026-11-19",
+              outletName: "HSR",
+              reportKind: "weekly",
             },
           ],
           reports: [{ kind: "daily_brief", on: "2026-11-16" }],
@@ -236,6 +239,19 @@ describe("platform admin panel", () => {
       endedAt: "2026-11-22T00:40:00.000Z",
     });
     expect(panel.downloads).toEqual({ ok: 2, total: 3 });
+    expect(panel.needsYou).toBe(true);
+    expect(panel.failedDownloads).toEqual([
+      {
+        platform: "swiggy",
+        outletName: "HSR",
+        reportKind: "weekly",
+        date: "2026-11-19",
+        queuedForRetry: false,
+      },
+    ]);
+    expect(describeFailedDownload(panel.failedDownloads[0]!)).toBe(
+      "Swiggy · HSR · weekly · Thu 19 Nov, not queued for retry",
+    );
     expect(panel.pendingSwiggy).toBeGreaterThan(0);
     expect(panel.pendingZomato).toBe(panel.pendingSwiggy);
     expect(panel.messageRows).toEqual(["Daily brief · Mon 16 Nov · Sent"]);
@@ -264,6 +280,7 @@ describe("platform admin panel", () => {
 
   it("builds the night window, a seven-day download grid, and the stored costs", () => {
     const panel = composeAdminPanel({
+      today: "2026-11-11",
       openFindings: 0,
       restaurants: [
         {
@@ -353,5 +370,66 @@ describe("platform admin panel", () => {
       "Daily brief · Mon 16 Nov · Sent",
       "Payout check · Thu 12 Nov · Sent",
     ]);
+  });
+
+  it("marks a pending day in the download strip and leaves empty days blank", () => {
+    const panel = composeAdminPanel({
+      today: "2026-11-28",
+      openFindings: 0,
+      restaurants: [
+        {
+          restaurantId: "r1",
+          name: "Sample",
+          outlets: [outlet],
+          runs: [
+            {
+              status: "ok",
+              startedAt: "2026-11-22T00:00:00.000Z",
+              endedAt: "2026-11-22T01:00:00.000Z",
+              costPaise: 0,
+            },
+          ],
+          fetches: [
+            {
+              createdAt: "2026-11-22T00:40:00.000Z",
+              platform: "zomato",
+              status: "stored",
+              runId: "nightly-a",
+              periodStart: "2026-11-21",
+            },
+            {
+              createdAt: "2026-11-22T00:41:00.000Z",
+              platform: "swiggy",
+              status: "stored",
+              runId: "nightly-a",
+              periodStart: "2026-11-21",
+            },
+          ],
+        },
+      ],
+    });
+    expect(panel.pendingNote).toBe("Fri 27 is pending on both apps");
+    expect(panel.freshness).toHaveLength(7);
+    expect(panel.freshness.map((day) => day.day)).toEqual([
+      "2026-11-21",
+      "2026-11-22",
+      "2026-11-23",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27",
+    ]);
+    expect(panel.freshness[0]).toEqual({ day: "2026-11-21", downloads: null, pending: false });
+    expect(panel.freshness[1]).toEqual({ day: "2026-11-22", downloads: 2, pending: false });
+    expect(panel.freshness.at(-1)).toEqual({
+      day: "2026-11-27",
+      downloads: null,
+      pending: true,
+    });
+    expect(
+      panel.freshness
+        .filter((day) => day.day !== "2026-11-22")
+        .every((day) => day.downloads == null),
+    ).toBe(true);
   });
 });

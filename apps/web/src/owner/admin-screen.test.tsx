@@ -57,6 +57,7 @@ const panel: AdminPanel = {
   quality: [],
   night: null,
   freshness: [],
+  failedDownloads: [],
   nights: [],
   dailyCosts: [],
 };
@@ -169,6 +170,60 @@ it("names the missing day on both apps and draws one cost bar per day", () => {
   expect(bars).toHaveLength(7);
   const heights = bars.map((bar) => (bar.firstElementChild as HTMLElement).style.height);
   expect(new Set(heights).size).toBeGreaterThan(1);
+});
+
+it("labels the download strip and shows pending days instead of zero", () => {
+  const host = render(
+    <AdminPanelScreen
+      panel={{
+        ...panel,
+        pendingNote: "Fri 27 is pending on both apps",
+        freshness: [
+          { day: "2026-11-21", downloads: 3, pending: false },
+          { day: "2026-11-22", downloads: null, pending: false },
+          { day: "2026-11-23", downloads: 1, pending: false },
+          { day: "2026-11-24", downloads: null, pending: false },
+          { day: "2026-11-25", downloads: 2, pending: false },
+          { day: "2026-11-26", downloads: 1, pending: false },
+          { day: "2026-11-27", downloads: null, pending: true },
+        ],
+      }}
+      onView={vi.fn()}
+    />,
+  );
+  expect(host.textContent).toContain("Downloads");
+  expect(host.textContent).toContain("pending");
+  expect(host.textContent).toContain("—");
+  const cells = [...host.querySelectorAll("ol li")].map((item) => item.textContent);
+  expect(cells.at(-1)).toContain("pending");
+  expect(cells.at(-1)).not.toContain("0");
+  expect(cells.some((text) => text?.includes("—"))).toBe(true);
+});
+
+it("names a failed download and does not say nothing needs you", () => {
+  const host = render(
+    <AdminPanelScreen
+      panel={{
+        ...panel,
+        needsYou: true,
+        downloads: { ok: 2, total: 3 },
+        failedDownloads: [
+          {
+            platform: "swiggy",
+            outletName: "HSR",
+            reportKind: "weekly",
+            date: "2026-11-19",
+            queuedForRetry: false,
+          },
+        ],
+      }}
+      onView={vi.fn()}
+    />,
+  );
+  expect(host.textContent).toContain("Downloads OK");
+  expect(host.textContent).toContain("2/3");
+  expect(host.textContent).toContain("Swiggy · HSR · weekly · Thu 19 Nov, not queued for retry");
+  expect(host.textContent).not.toContain("Nothing needs you");
 });
 
 it("styles a denied admin as a closed panel", () => {

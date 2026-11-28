@@ -42,6 +42,8 @@ export interface PlatformAdminRestaurant {
     runId: string;
     attemptCount: number;
     periodStart: string;
+    outletName: string;
+    reportKind: string;
   }>;
   reports: Array<{ kind: string | null; on: string; createdAt?: string }>;
   quality: string[];
@@ -102,6 +104,8 @@ function present(row: {
     runId: string;
     attemptCount: number;
     requestedPeriodStart: Date;
+    reportKind: string;
+    outlet: { name: string };
   }>;
   reports: Array<{ kind: string | null; businessDate: Date | null; createdAt: Date }>;
   quality?: string[];
@@ -130,6 +134,8 @@ function present(row: {
       runId: fetch.runId,
       attemptCount: fetch.attemptCount,
       periodStart: indiaCivilDate(fetch.requestedPeriodStart),
+      outletName: fetch.outlet.name,
+      reportKind: fetch.reportKind,
     })),
     reports: row.reports.map((report) => ({
       kind: report.kind,
@@ -180,6 +186,8 @@ const restaurantSelect = {
       runId: true,
       attemptCount: true,
       requestedPeriodStart: true,
+      reportKind: true,
+      outlet: { select: { name: true } },
     },
   },
   reports: {
