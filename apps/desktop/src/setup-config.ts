@@ -123,10 +123,11 @@ export function serializeSetup(setup: DesktopSetup): string {
 }
 
 /**
- * Decides between the setup window and the app window. A first launch opens Ecomnomics
- * Cloud; other servers are a choice made from setup later. An explicit
- * `RAKAZO_WEB_URL` still wins over saved configuration so test and performance
- * harnesses can point the shell anywhere without touching a user's real setup.
+ * Decides between the setup window and the app window. A first launch opens
+ * setup unless `RAKAZO_CLOUD_URL` is set, in which case it opens that hosted
+ * app. An explicit `RAKAZO_WEB_URL` still wins over saved configuration so test
+ * and performance harnesses can point the shell anywhere without touching a
+ * user's real setup.
  */
 export function resolveStartupTarget(input: {
   envUrl?: string;

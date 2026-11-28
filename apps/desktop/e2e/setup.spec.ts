@@ -12,6 +12,8 @@ import type { RakazoDesktop } from "@rakazo/contracts";
 import { shownWindow } from "./shown-window.js";
 
 const APP_MARKER = "Existing Ecomnomics instance ready";
+/** Hosted origin used only by specs that exercise the optional Cloud choice. */
+const TEST_CLOUD_URL = "https://cloud.example.test";
 /** Outlasts the shell's 20s wait for a mounted app before it rejects the server. */
 const NOT_READY_TIMEOUT_MS = 30_000;
 const execFileAsync = promisify(execFile);
@@ -92,7 +94,7 @@ function launch(extraEnv: Record<string, string> = {}) {
   };
   // A stale RAKAZO_WEB_URL from the developer's shell would bypass setup entirely.
   delete env.RAKAZO_WEB_URL;
-  // A first launch opens Ecomnomics Cloud; these specs stay offline and start in setup instead.
+  // A hosted Cloud URL would otherwise open the app on first launch; these specs stay in setup.
   if (!extraEnv.RAKAZO_WEB_URL && !existsSync(path.join(userData, "setup.json"))) {
     env.RAKAZO_FORCE_SETUP = "1";
   }
@@ -106,7 +108,7 @@ function launch(extraEnv: Record<string, string> = {}) {
 }
 
 test("setup offers Ecomnomics Cloud first, with local and existing instances", async () => {
-  app = await launch();
+  app = await launch({ RAKAZO_CLOUD_URL: TEST_CLOUD_URL });
   if (process.env.RAKAZO_E2E_EXECUTABLE) {
     expect(await app.evaluate(({ app }) => app.isPackaged)).toBe(true);
   }
@@ -170,6 +172,18 @@ test("setup offers Ecomnomics Cloud first, with local and existing instances", a
   }
 });
 
+test("setup hides the hosted Cloud choice when no cloud URL is configured", async () => {
+  app = await launch();
+  const setup = await app.firstWindow();
+
+  await expect(setup.getByRole("heading", { name: "Welcome to Ecomnomics" })).toBeVisible();
+  await expect(setup.getByText("Ecomnomics Cloud")).toBeHidden();
+  await expect(setup.getByText("This computer")).toBeVisible();
+  await expect(setup.getByText("Existing instance")).toBeVisible();
+  await expect(setup.getByRole("radio", { name: /This computer/ })).toBeChecked();
+  await expect(setup.getByRole("button", { name: "Continue" })).toBeEnabled();
+});
+
 test("setup opens in the language the app last used", async () => {
   await writeFile(path.join(userData, "ui-locale.txt"), "es\n");
   app = await launch();
@@ -199,7 +213,7 @@ test("setup lays out right to left in Hebrew", async () => {
 });
 
 test("Ecomnomics Cloud saves the hosted address and is reselected when saved", async () => {
-  app = await launch();
+  app = await launch({ RAKAZO_CLOUD_URL: TEST_CLOUD_URL });
   const setup = await app.firstWindow();
   await expect(setup.getByRole("radio", { name: /Ecomnomics Cloud/ })).toBeChecked();
   await expect(setup.getByRole("button", { name: "Continue" })).toBeEnabled();
