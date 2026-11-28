@@ -186,7 +186,7 @@ export function OwnerFrame({
         {readOnly ? (
           <p className="border-b border-border bg-card px-4 py-2 text-body-sm md:px-8">
             {t`Viewing ${profile.restaurant.name} as owner · read only ·`}{" "}
-            <Link className="text-primary" to="/admin">
+            <Link className="text-primary" to="/platform-admin">
               {t`Exit`}
             </Link>
           </p>

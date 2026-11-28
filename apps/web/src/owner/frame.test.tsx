@@ -303,3 +303,23 @@ it("keeps every phone tab inside the bar", () => {
   expect(items.length).toBe(5);
   for (const item of items) expect(item.className).toContain("min-w-0");
 });
+
+it("sends Exit on a read-only visit back to the admin panel", () => {
+  const host = render(
+    <OwnerFrame
+      restaurantId="r1"
+      profile={profile}
+      screen="home"
+      view={view}
+      today="2026-11-15"
+      onView={() => undefined}
+      confirmLeave={() => true}
+      readOnly
+    >
+      <p>Home</p>
+    </OwnerFrame>,
+  );
+  const exit = [...host.querySelectorAll("a")].find((item) => item.textContent === "Exit");
+  expect(exit).toBeTruthy();
+  expect(exit?.getAttribute("href")).toBe("/platform-admin");
+});
