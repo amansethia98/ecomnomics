@@ -18,7 +18,6 @@ Ecomnomics 是 Grok Bot 的开源、自托管替代方案。
 
 它也是 Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent 和 Claude Duet 的替代方案。
 
-
 本文是 [英文 README](./README.md) 的简体中文译文。[自托管指南](./docs/zh-CN/self-host.md)已提供中文。
 
 ## 功能

@@ -18,7 +18,6 @@ Web、デスクトップ、[iPhone](https://apps.apple.com/app/rakazo/id68015310
 
 Meta Muse、OpenAI Dots、Instinct、OpenClaw、Hermes Agent、Claude Duet の代替ツールでもあります。
 
-
 このドキュメントは[英語版 README](./README.md) の日本語訳です。リンク先のドキュメントは現在英語のみです。
 
 ## 機能

@@ -155,8 +155,7 @@ it("shows the page a claim is for", async () => {
     );
   });
   await vi.waitFor(() => {
-    if (!container.querySelector('a[href="/integrations/notes/"]'))
-      throw new Error("Loading");
+    if (!container.querySelector('a[href="/integrations/notes/"]')) throw new Error("Loading");
   });
   const row = container.querySelector('[data-testid="plugin-submission"]');
   const links = [...(row?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href"));

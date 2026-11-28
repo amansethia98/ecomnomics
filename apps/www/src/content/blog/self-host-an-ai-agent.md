@@ -9,8 +9,6 @@ tldr: "The published-image installer is a short script: Docker, Compose, curl, a
 sources:
   - label: "Ecomnomics self-hosting guide"
     href: "https://github.com/elie222/rakazo/blob/main/docs/self-host.md"
-  - label: "Self-hosted AI agent"
-    href: ""
   - label: "Self-host secrets checklist"
     href: "https://github.com/elie222/rakazo/blob/main/docs/self-host-secrets.md"
 related:
