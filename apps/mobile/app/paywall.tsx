@@ -16,7 +16,6 @@ import {
   Alert,
   AppState,
   BackHandler,
-  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
