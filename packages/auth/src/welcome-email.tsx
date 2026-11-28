@@ -4,12 +4,12 @@ import { ANDROID_APP_STORE_URL, IOS_APP_STORE_URL } from "@rakazo/contracts";
 import { Link, Text } from "react-email";
 import { emailText, greeting, linkStyle, message } from "./email.js";
 
-const APPS: Readonly<Record<string, string>> = {
+const APPS: Readonly<Record<string, string | undefined>> = {
   iPhone: IOS_APP_STORE_URL,
   Android: ANDROID_APP_STORE_URL,
-  Mac: "https://rakazo.com/api/download?platform=mac",
-  Windows: "https://rakazo.com/api/download?platform=windows",
-  Linux: "https://rakazo.com/api/download?platform=linux",
+  Mac: undefined,
+  Windows: undefined,
+  Linux: undefined,
 };
 
 export function welcomeEmail(
@@ -21,20 +21,22 @@ export function welcomeEmail(
   return message(
     user.email,
     locale,
-    say("Welcome to Rakazo"),
+    say("Welcome to Ecomnomics"),
     <>
       <Text>{greeting(say, user.name)}</Text>
-      <Text>{say("Thanks for signing up for Rakazo.")}</Text>
+      <Text>{say("Thanks for signing up for Ecomnomics.")}</Text>
       <Text>
-        {say("Rakazo also has apps for")}{" "}
+        {say("Ecomnomics also has apps for")}{" "}
         {/* The language's own list ("A, B, and C", "A, B y C"), with each app a link. */}
         {new Intl.ListFormat(locale, { type: "conjunction" })
           .formatToParts(Object.keys(APPS))
           .map((part, index) =>
-            part.type === "element" ? (
+            part.type === "element" && APPS[part.value] ? (
               <Link key={part.value} href={APPS[part.value]} style={linkStyle}>
                 {part.value}
               </Link>
+            ) : part.type === "element" ? (
+              <span key={part.value}>{part.value}</span>
             ) : (
               <span key={`${index}${part.value}`}>{part.value}</span>
             ),
@@ -49,7 +51,7 @@ export function welcomeEmail(
         .
       </Text>
       <Text>
-        {say("Rakazo is open source. If you like it,")}{" "}
+        {say("Ecomnomics is open source. If you like it,")}{" "}
         <Link href="https://github.com/elie222/rakazo" style={linkStyle}>
           {say("a star on GitHub")}
         </Link>{" "}
@@ -61,7 +63,7 @@ export function welcomeEmail(
           href="https://github.com/elie222/rakazo/blob/main/docs/self-host.md"
           style={linkStyle}
         >
-          {say("Self-host Rakazo")}
+          {say("Self-host Ecomnomics")}
         </Link>
         .
       </Text>

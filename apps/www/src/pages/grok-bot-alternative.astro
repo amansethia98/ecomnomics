@@ -20,10 +20,10 @@ import {
 } from "../grok-alternative";
 import BaseLayout from "../layouts/BaseLayout.astro";
 import { ogPublicPath } from "../og-pages";
-import { SITE_URL } from "../site";
+import { SITE_URL, absUrl } from "../site";
 
 const starsLabel = await githubStarsLabel();
-const pageUrl = new URL(Astro.url.pathname, SITE_URL).toString();
+const pageUrl = absUrl(Astro.url.pathname);
 const structuredData = grokAlternativeStructuredData(pageUrl);
 
 function externalAttrs(href: string) {

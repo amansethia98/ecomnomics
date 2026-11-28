@@ -5,37 +5,76 @@ import { buildSkillMd, parseSkillMd } from "@rakazo/core";
 import { LEGACY_ZOMATO_LOGIN_GUIDANCE } from "./legacy-zomato-login.js";
 
 const RAKAZO_DOCS: ReadonlyArray<readonly [topics: string, url: string]> = [
-  ["Getting started, first bot, what Rakazo does", "https://rakazo.com/docs.md"],
+  [
+    "Getting started, first bot, what Ecomnomics does",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/getting-started.md",
+  ],
   [
     "Creating bots, chatting, bot settings, sidebar, search",
-    "https://rakazo.com/docs/bots-and-chats.md",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/bots-and-chats.md",
   ],
-  ["Importing an OpenClaw, Hermes or ChatGPT agent", "https://rakazo.com/docs/import-an-agent.md"],
+  [
+    "Importing an OpenClaw, Hermes or ChatGPT agent",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/import-an-agent.md",
+  ],
   [
     "Connecting apps and integrations (Gmail, GitHub, MCP tools)",
-    "https://rakazo.com/docs/integrations.md",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/integrations.md",
   ],
-  ["Slack, Telegram, WhatsApp and other chat apps", "https://rakazo.com/docs/messaging-apps.md"],
-  ["Routines, schedules and triggers", "https://rakazo.com/docs/routines.md"],
-  ["The bot's computer, files, using your own computer", "https://rakazo.com/docs/computer.md"],
-  ["Memory", "https://rakazo.com/docs/memory.md"],
-  ["Skills", "https://rakazo.com/docs/skills.md"],
-  ["Approvals, Allow and Block lists", "https://rakazo.com/docs/approvals.md"],
-  ["Group chats, bots working together, subagents", "https://rakazo.com/docs/groups.md"],
-  ["Voice, calls, spoken replies", "https://rakazo.com/docs/voice-and-calls.md"],
-  ["Models, providers, API keys, fallbacks, usage", "https://rakazo.com/docs/models.md"],
-  ["Spaces", "https://rakazo.com/docs/spaces.md"],
-  ["Saved credentials and website logins", "https://rakazo.com/docs/bot-secrets.md"],
+  [
+    "Slack, Telegram, WhatsApp and other chat apps",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/messaging-apps.md",
+  ],
+  [
+    "Routines, schedules and triggers",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/routines.md",
+  ],
+  [
+    "The bot's computer, files, using your own computer",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/computer.md",
+  ],
+  ["Memory", "https://github.com/amansethia98/ecomnomics/blob/main/docs/memory.md"],
+  ["Skills", "https://github.com/amansethia98/ecomnomics/blob/main/docs/skills.md"],
+  [
+    "Approvals, Allow and Block lists",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/approvals.md",
+  ],
+  [
+    "Group chats, bots working together, subagents",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/groups.md",
+  ],
+  [
+    "Voice, calls, spoken replies",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/voice-and-calls.md",
+  ],
+  [
+    "Models, providers, API keys, fallbacks, usage",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/models.md",
+  ],
+  ["Spaces", "https://github.com/amansethia98/ecomnomics/blob/main/docs/spaces.md"],
+  [
+    "Saved credentials and website logins",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/bot-secrets.md",
+  ],
   [
     "Account, preferences, data export, credits, plans, billing",
-    "https://rakazo.com/docs/account.md",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/account.md",
   ],
-  ["Desktop app", "https://rakazo.com/docs/desktop-app.md"],
-  ["Mobile app", "https://rakazo.com/docs/mobile-app.md"],
-  ["Bots that create and manage bots", "https://rakazo.com/docs/fleet-management.md"],
-  ["Building a plugin", "https://rakazo.com/docs/build-a-plugin.md"],
-  ["Self-hosting", "https://rakazo.com/docs/self-host.md"],
-  ["Self-hosted server configuration", "https://rakazo.com/docs/self-host-configuration.md"],
+  ["Desktop app", "https://github.com/amansethia98/ecomnomics/blob/main/docs/desktop-app.md"],
+  ["Mobile app", "https://github.com/amansethia98/ecomnomics/blob/main/docs/mobile-app.md"],
+  [
+    "Bots that create and manage bots",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/fleet-management.md",
+  ],
+  [
+    "Building a plugin",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/build-a-plugin.md",
+  ],
+  ["Self-hosting", "https://github.com/amansethia98/ecomnomics/blob/main/docs/self-host.md"],
+  [
+    "Self-hosted server configuration",
+    "https://github.com/amansethia98/ecomnomics/blob/main/docs/self-host-configuration.md",
+  ],
 ];
 
 /** Fixed URLs, so fetching one can't carry anything out of a run. */
@@ -140,9 +179,9 @@ python3 /usr/local/bin/rakazo-zomato-report monthly --outlet "OUTLET ID" --befor
 Replace the outlet and both months. The command waits for the new file and writes a .csv, .xlsx, .json and .txt beside it. Explain only those computed metrics, rates, denominators, verdicts and warnings. Counts and rates are different. Attach the source file and the analysis .csv and .xlsx. Do not invent cancellations, causes, seasonality, profitability, or a full-year result. Offer fields the script marks ambiguous stay ambiguous. Ads ROI in the export is not the derived ad-sales/spend figure. If the command is not found, the computer image is older than this skill and needs a rebuild.`,
   },
   {
-    name: "Rakazo",
-    description: "How to use or set up Rakazo: chat apps, your computer, billing, hosting",
-    body: `Answer questions about Rakazo itself from its docs. Fetch the matching page with web_fetch before answering, then answer briefly in your own words and link the page. If fetching fails or is unavailable, answer only what this index says and link the page. Never invent menus, buttons, or steps the page doesn't show. Account-specific facts (credit balance, plan, usage) aren't in the docs: point to the screen that shows them.
+    name: "Ecomnomics",
+    description: "How to use Ecomnomics: chat apps, computer, billing, hosting",
+    body: `Answer questions about Ecomnomics itself from its docs. Fetch the matching page with web_fetch before answering, then answer briefly in your own words and link the page. If fetching fails or is unavailable, answer only what this index says and link the page. Never invent menus, buttons, or steps the page doesn't show. Account-specific facts (credit balance, plan, usage) aren't in the docs: point to the screen that shows them.
 
 ${RAKAZO_DOCS.map(([topics, url]) => `- ${topics}: ${url}`).join("\n")}`,
   },
