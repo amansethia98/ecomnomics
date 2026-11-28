@@ -7,7 +7,14 @@ const INVITE_PATH = /^\/invite\/[A-Za-z0-9_-]{1,200}$/;
 export function signInNext(next: string | null): string | null {
   if (!next) return null;
   if (!next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return null;
-  if (next.includes("\\") || /[\u0000-\u001f\u007f]/.test(next)) return null;
+  if (
+    next.includes("\\") ||
+    [...next].some((char) => {
+      const code = char.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+  )
+    return null;
   try {
     const url = new URL(next, "https://example.invalid");
     if (url.origin !== "https://example.invalid" || url.username || url.password) return null;
