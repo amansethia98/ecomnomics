@@ -7,6 +7,7 @@ import {
   composeOwnerMenu,
   composeOwnerPayments,
   indiaCivilDate,
+  MONEY_CHECK_WEEKS,
   ratingsForWindow,
   utcMidnight,
 } from "@rakazo/contracts";
@@ -31,6 +32,24 @@ async function memberRestaurant(db: PrismaClient, userId: string, restaurantId: 
   return { restaurantId: restaurant.id, spaceId: restaurant.spaceId };
 }
 
+export function resolvePaymentOutletIds(
+  outlets: ReadonlyArray<{ id: string; active: boolean }>,
+  requestedId: string | undefined,
+): string[] {
+  if (requestedId) {
+    const found = outlets.find((outlet) => outlet.id === requestedId);
+    if (!found?.active) {
+      throw new RestaurantAgentError(
+        "unknown_outlet",
+        422,
+        "Outlet is not part of this restaurant.",
+      );
+    }
+    return [found.id];
+  }
+  return outlets.filter((outlet) => outlet.active).map((outlet) => outlet.id);
+}
+
 export async function readPaymentsForMember(
   db: PrismaClient,
   userId: string,
@@ -40,15 +59,32 @@ export async function readPaymentsForMember(
 ) {
   const restaurant = await memberRestaurant(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
+    const today = indiaCivilDate(new Date());
+    const lookbackFrom = addIsoDays(today, -(MONEY_CHECK_WEEKS * 7 + 28));
+    const outlets = await db.outlet.findMany({
+      where: { restaurantId, spaceId: restaurant.spaceId },
+      select: { id: true, active: true },
+    });
+    const outletIds = resolvePaymentOutletIds(outlets, outletId);
+    if (outletIds.length === 0) {
+      return composeOwnerPayments({
+        cycles: [],
+        orders: [],
+        adjustments: [],
+        selectedId: selectedId ?? null,
+        today,
+      });
+    }
     const cycles = await db.payoutCycle.findMany({
       where: {
         restaurantId,
         spaceId: restaurant.spaceId,
         supersededAt: null,
-        ...(outletId ? { outletId } : {}),
+        outletId: { in: outletIds },
+        cycleEnd: { gte: utcMidnight(lookbackFrom) },
       },
       orderBy: { cycleEnd: "desc" },
-      take: 24,
+      take: 80,
       include: { outlet: { select: { name: true } } },
     });
     const mapped = cycles.flatMap((cycle) => {
@@ -74,6 +110,9 @@ export async function readPaymentsForMember(
         discountsPaise: cycle.discountPaise,
         gstPaise: cycle.gstCollectedPaise,
         complaintsPaise: cycle.complaintsCancellationChargesPaise,
+        settlementStatus: cycle.settlementStatus,
+        utrLast4: cycle.utrLast4,
+        pendingFields: cycle.pendingFields,
       };
       return [row];
     });
@@ -113,6 +152,7 @@ export async function readPaymentsForMember(
               gstCollectedPaise: true,
               gstDeductionPaise: true,
               complaintsCancellationChargesPaise: true,
+              category: true,
             },
           })
         : Promise.resolve([]),
@@ -153,6 +193,7 @@ export async function readPaymentsForMember(
       gstCollectedPaise: order.gstCollectedPaise,
       gstDeductionPaise: order.gstDeductionPaise,
       complaintsPaise: order.complaintsCancellationChargesPaise,
+      category: order.category,
     }));
     const adjustmentRows: PaymentAdjustment[] = adjustments.flatMap((row) => {
       const platform = namedPlatform(row.platform);
@@ -170,6 +211,7 @@ export async function readPaymentsForMember(
       orders: orderRows,
       adjustments: adjustmentRows,
       selectedId: selected?.id ?? null,
+      today,
     });
   });
 }

@@ -1,9 +1,25 @@
 import * as z from "zod";
+import type {
+  MoneyCheckStatus,
+  MoneyCheckSummary,
+  MoneyCheckWeeks,
+  MoneyWentLine,
+  NextPayoutEstimate,
+  SwiggyCategoryRow,
+} from "./money-check.js";
+import {
+  adsPaiseFrom,
+  checkMoney,
+  moneyCheckSummary,
+  moneyCheckWeeks,
+  nextPayoutEstimate,
+  otherAdjustmentPaise,
+  payoutUtrLast4,
+  swiggyCategoriesFromOrders,
+  whereMoneyWent,
+} from "./money-check.js";
 import { addDays, formatExclusiveRange, formatRupees } from "./ops/format.js";
 import { settledPayoutPaise } from "./payout-settle.js";
-
-/** The payout pill until a reconciliation check exists. It is not a match. */
-export const PAYOUT_CHECK = "pending_check" as const;
 
 const DEDUCTIONS = [
   ["commission", "Commission"],
@@ -40,6 +56,10 @@ export interface PaymentCycle {
   /** Collected GST is not a deduction. A deduction is the amount taken off the payout. */
   gstKind?: "collected" | "deduction";
   complaintsPaise: number | null;
+  settlementStatus?: string | null;
+  /** Four characters only. A longer value is reduced to last 4 before it is returned. */
+  utrLast4?: string | null;
+  pendingFields?: readonly string[];
 }
 
 export interface PaymentOrder {
@@ -57,6 +77,7 @@ export interface PaymentOrder {
   gstCollectedPaise?: number | null;
   gstDeductionPaise?: number | null;
   complaintsPaise?: number | null;
+  category?: string | null;
 }
 
 export interface PaymentAdjustment {
@@ -80,7 +101,13 @@ export interface OwnerPayments {
     outletName: string | null;
     /** paid uses the settled amount. net is the payout-file net, not the bank. */
     bankBasis: "paid" | "net" | "missing";
-    status: typeof PAYOUT_CHECK;
+    /** Paid minus expected. Null when either figure is missing. */
+    deltaPaise: number | null;
+    status: MoneyCheckStatus;
+    /** Plain-English reason. Null only when status is `matched`. */
+    reason: string | null;
+    /** Four characters, or null. Never a full bank reference. */
+    utrLast4: string | null;
   }>;
   breakdown: Array<{
     id: string;
@@ -93,6 +120,16 @@ export interface OwnerPayments {
   deductions: Array<{ id: string; label: string; paise: number }>;
   orders: PaymentOrder[];
   adjustments: PaymentAdjustment[];
+  /** Where the selected cycle's money went, with line-C complaints. */
+  moneyWent: MoneyWentLine[];
+  /** Labelled estimate. Null when fewer than two bank-settled cycles are available. */
+  nextPayout: NextPayoutEstimate | null;
+  /** Last 12 weeks: every cycle or missing window has a status and a reason. */
+  weeks: MoneyCheckWeeks;
+  /** Swiggy Toing/train (and other channels) on the selected cycle. They stay in totals too. */
+  categories: SwiggyCategoryRow[];
+  /** Single-figure summary for Home and bots, from the same contract. */
+  summary: MoneyCheckSummary;
 }
 
 export interface OwnerMenuRow {
@@ -232,6 +269,7 @@ export function composeOwnerPayments(input: {
   orders: readonly PaymentOrder[];
   adjustments: readonly PaymentAdjustment[];
   selectedId: string | null;
+  today?: string;
 }): OwnerPayments {
   const filled = new Map(
     input.cycles.map((cycle) => [
@@ -260,6 +298,16 @@ export function composeOwnerPayments(input: {
         netPayoutPaise: cycle.netPayoutPaise,
         adjustmentPaise,
       });
+      const check = checkMoney({
+        expectedPaise: expected,
+        paidAmountPaise: cycle.paidAmountPaise,
+        from: cycle.from,
+        to: cycle.to,
+        orderCount: cycle.orderCount,
+        settlementStatus: cycle.settlementStatus,
+        pendingFields: cycle.pendingFields,
+        today: input.today,
+      });
       return {
         id: cycle.id,
         outletId: cycle.outletId,
@@ -272,31 +320,83 @@ export function composeOwnerPayments(input: {
         expectedPaise: expected,
         outletName: cycle.outletName,
         bankBasis: bankBasis(cycle),
-        status: PAYOUT_CHECK,
+        deltaPaise: check.deltaPaise,
+        status: check.status,
+        reason: check.reason,
+        utrLast4: payoutUtrLast4(cycle.utrLast4),
       };
     });
   const selected = payouts.find((payout) => payout.id === input.selectedId) ?? payouts[0] ?? null;
   const cycle = selected ? filled.get(selected.id) : undefined;
   const deductions = cycle ? deductionRows(cycle) : [];
+  const selectedAdjustments = selected
+    ? input.adjustments.filter((row) => row.cycleId === selected.id)
+    : [];
+  const selectedOrders = selected
+    ? input.orders
+        .filter((order) => order.cycleId === selected.id)
+        .sort(
+          (left, right) =>
+            right.date.localeCompare(left.date) || left.orderId.localeCompare(right.orderId),
+        )
+    : [];
+  const moneyWent = cycle
+    ? whereMoneyWent({
+        commissionPaise: cycle.commissionPaise,
+        feesPaise: cycle.feesPaise,
+        taxesPaise: cycle.taxesPaise,
+        tdsPaise: cycle.tdsPaise,
+        tcsPaise: cycle.tcsPaise,
+        adsPaise: adsPaiseFrom(cycle.adsPaise, selectedAdjustments),
+        discountsPaise: cycle.discountsPaise,
+        gstPaise: cycle.gstPaise,
+        gstKind: cycle.gstKind,
+        complaintsPaise: cycle.complaintsPaise,
+        adjustmentPaise: otherAdjustmentPaise(selectedAdjustments),
+      })
+    : [];
+  const settledPaid = payouts
+    .filter((payout) => payout.paidAmountPaise != null)
+    .map((payout) => payout.paidAmountPaise)
+    .filter((value): value is number => value != null);
+  const nextPayout = input.today
+    ? nextPayoutEstimate({ today: input.today, settledPaidPaise: settledPaid })
+    : null;
+  const weeks = input.today
+    ? moneyCheckWeeks({
+        today: input.today,
+        payouts: payouts.map((payout) => ({
+          id: payout.id,
+          outletId: payout.outletId,
+          platform: payout.platform,
+          from: payout.from,
+          to: payout.to,
+          expectedPaise: payout.expectedPaise,
+          paidPaise: payout.paidAmountPaise,
+          deltaPaise: payout.deltaPaise,
+          status: payout.status,
+          reason: payout.reason,
+        })),
+      })
+    : {
+        from: "",
+        to: "",
+        rows: [],
+        allReconciled: true,
+        emptyReason: "No stored payouts in this range yet.",
+      };
   return {
     payouts,
     selectedId: selected?.id ?? null,
     deductions,
-    breakdown: cycle
-      ? paymentBreakdown(
-          cycle,
-          input.adjustments.filter((row) => row.cycleId === cycle.id),
-        )
-      : [],
-    orders: selected
-      ? input.orders
-          .filter((order) => order.cycleId === selected.id)
-          .sort(
-            (left, right) =>
-              right.date.localeCompare(left.date) || left.orderId.localeCompare(right.orderId),
-          )
-      : [],
-    adjustments: selected ? input.adjustments.filter((row) => row.cycleId === selected.id) : [],
+    breakdown: cycle ? paymentBreakdown(cycle, selectedAdjustments) : [],
+    orders: selectedOrders,
+    adjustments: selectedAdjustments,
+    moneyWent,
+    nextPayout,
+    weeks,
+    categories: swiggyCategoriesFromOrders(selectedOrders),
+    summary: moneyCheckSummary(payouts, nextPayout),
   };
 }
 
