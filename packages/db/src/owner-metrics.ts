@@ -10,6 +10,7 @@ import {
   fetchCoverageSpans,
   ownerMetricLoadKeys,
   parseMissingPeriods,
+  storedHealthDays,
 } from "./owner-metrics-assemble.js";
 import type { RestaurantScope } from "./restaurant-agent.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
@@ -77,7 +78,7 @@ export async function readOwnerMetrics(
     platform: { in: platforms },
     supersededAt: null,
   };
-  const [facts, history, fetches, orders, adjustments, cycles] = await Promise.all([
+  const [facts, history, fetches, orders, adjustments, cycles, healthRows] = await Promise.all([
     loadMetricFacts(db, scope, outletIds, platforms, keys, range.start, range.end),
     db.metricValue.findMany({
       where: {
@@ -175,6 +176,22 @@ export async function readOwnerMetrics(
         paidAmountPaise: true,
       },
     }),
+    db.dataHealthDay.findMany({
+      where: {
+        restaurantId: scope.restaurantId,
+        spaceId: scope.spaceId,
+        outletId: { in: outletIds },
+        platform: { in: platforms },
+        date: { gte: range.start, lt: range.end },
+      },
+      select: {
+        outletId: true,
+        platform: true,
+        date: true,
+        status: true,
+        lagBanner: true,
+      },
+    }),
   ]);
   const cycleById = new Map(cycles.map((cycle) => [cycle.cycleId, cycle]));
   const response = assembleOwnerMetrics({
@@ -251,6 +268,7 @@ export async function readOwnerMetrics(
       if (row.settlementStatus !== "settled" && row.settlementStatus !== "pending") return [];
       return [cycleFact({ ...row, platform })];
     }),
+    healthDays: storedHealthDays(healthRows),
   });
   getLogger().info("owner.metrics.read", {
     durationMs: Math.round(performance.now() - started),

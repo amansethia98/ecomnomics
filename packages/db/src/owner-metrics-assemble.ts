@@ -15,7 +15,9 @@ import type {
 } from "@rakazo/contracts";
 import {
   addIsoDays,
+  DATA_HEALTH_STATUSES,
   daysBetween,
+  indiaCivilDate,
   isHiddenOnOwnerScreen,
   isoWeekday,
   metricDefinition,
@@ -179,6 +181,32 @@ export interface OwnerHealthDay {
   date: string;
   status: DataHealthStatus;
   lagBanner: boolean;
+}
+
+/** Maps stored data_health_days rows into the assemble input. */
+export function storedHealthDays(
+  rows: readonly {
+    outletId: string;
+    platform: string;
+    date: Date;
+    status: string;
+    lagBanner: boolean;
+  }[],
+): OwnerHealthDay[] {
+  const allowed = new Set<string>(DATA_HEALTH_STATUSES);
+  return rows.flatMap((row) => {
+    if (row.platform !== "zomato" && row.platform !== "swiggy") return [];
+    if (!allowed.has(row.status)) return [];
+    return [
+      {
+        outletId: row.outletId,
+        platform: row.platform,
+        date: indiaCivilDate(row.date),
+        status: row.status as DataHealthStatus,
+        lagBanner: row.lagBanner,
+      },
+    ];
+  });
 }
 
 export interface OwnerMetricsInput {

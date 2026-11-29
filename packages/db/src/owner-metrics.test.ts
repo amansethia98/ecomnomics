@@ -1,4 +1,9 @@
-import { METRIC_KEYS, OwnerMetricsQuerySchema, ownerMetricsErrorMessage } from "@rakazo/contracts";
+import {
+  METRIC_KEYS,
+  OwnerMetricsQuerySchema,
+  ownerMetricsErrorMessage,
+  utcMidnight,
+} from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import type {
   OwnerAdjustmentFact,
@@ -9,6 +14,7 @@ import {
   assembleOwnerMetrics,
   fetchCoverageSpans,
   spreadShares,
+  storedHealthDays,
 } from "./owner-metrics-assemble.js";
 
 const north = { id: "outlet-north", name: "North" };
@@ -756,6 +762,65 @@ describe("owner metrics read", () => {
     expect(result.values[0]?.restated).toBe(true);
     expect(result.values[0]?.value).toBe(4);
     expect(result.values[0]?.missingDates).toContain("2026-11-28");
+    expect(result.values[0]?.value).not.toBe(0);
+  });
+
+  it("reads stored data_health_days rows into assemble through the owner-metrics mapper", () => {
+    const healthDays = storedHealthDays([
+      {
+        outletId: north.id,
+        platform: "swiggy",
+        date: utcMidnight("2026-11-27"),
+        status: "restated",
+        lagBanner: false,
+      },
+      {
+        outletId: north.id,
+        platform: "swiggy",
+        date: utcMidnight("2026-11-28"),
+        status: "late",
+        lagBanner: true,
+      },
+    ]);
+    const result = read({
+      today: "2026-11-29",
+      query: query({
+        platform: "swiggy",
+        keys: ["delivered_orders"],
+        from: "2026-11-27",
+        to: "2026-11-29",
+      }),
+      facts: [
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          key: "delivered_orders",
+          date: "2026-11-27",
+          value: 4,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-11-28",
+        },
+      ],
+      fetches: [
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          from: "2026-11-27",
+          to: "2026-11-28",
+          status: "stored",
+        },
+      ],
+      healthDays,
+    });
+    expect(healthDays.map((row) => [row.date, row.status])).toEqual([
+      ["2026-11-27", "restated"],
+      ["2026-11-28", "late"],
+    ]);
+    expect(result.lagBanner).toBe(true);
+    expect(result.values[0]?.restated).toBe(true);
+    expect(result.values[0]?.missingDates).toContain("2026-11-28");
+    expect(result.values[0]?.value).toBe(4);
     expect(result.values[0]?.value).not.toBe(0);
   });
 });

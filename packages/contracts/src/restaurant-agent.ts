@@ -41,7 +41,6 @@ export {
   LOG_FETCH_STATUSES,
   LogFetchSchema,
 } from "./agent-fetches.js";
-export * from "./mealtime-parse.js";
 export type {
   DataHealthPlatform,
   DataHealthStatus,
@@ -60,6 +59,7 @@ export {
   swiggyFirstUnclosedDay,
   valueForHealth,
 } from "./data-health.js";
+export * from "./mealtime-parse.js";
 export {
   addIsoDays,
   civilDayBounds,

@@ -14,6 +14,7 @@ import {
   utcMidnight,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import { prismaDataHealthWriter, writeDataHealthForIngest } from "./data-health-store.js";
 import { assertFetchOpen, noteIdentityMismatch } from "./fetch-holds.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import {
@@ -385,6 +386,19 @@ export async function ingestBusinessReport(
       });
       await noteRelabelFailures(tx, scope, indiaCivilDate(capturedAt), failures);
     }
+    await writeDataHealthForIngest(prismaDataHealthWriter(tx), {
+      restaurantId: scope.restaurantId,
+      spaceId: scope.spaceId,
+      outletId: input.outletId,
+      platform: input.platform,
+      report: input.report,
+      requestedStart: input.periodStart,
+      requestedEnd: input.periodEnd,
+      observedPeriods: evaluation.observed.periods,
+      fetchId: fetch.id,
+      storedAt: input.capturedAt,
+      asOf: indiaCivilDate(capturedAt),
+    });
     return {
       fetchId: fetch.id,
       written: plan.inserts.length,
