@@ -705,4 +705,57 @@ describe("owner metrics read", () => {
       updatingDates: ["2026-01-02"],
     });
   });
+  it("uses stored data-health rows so a missing or late day is never shown as zero", () => {
+    const result = read({
+      today: "2026-11-29",
+      query: query({
+        platform: "swiggy",
+        keys: ["delivered_orders"],
+        from: "2026-11-27",
+        to: "2026-11-29",
+      }),
+      facts: [
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          key: "delivered_orders",
+          date: "2026-11-27",
+          value: 4,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-11-28",
+        },
+      ],
+      fetches: [
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          from: "2026-11-27",
+          to: "2026-11-28",
+          status: "stored",
+        },
+      ],
+      healthDays: [
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          date: "2026-11-27",
+          status: "restated",
+          lagBanner: false,
+        },
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          date: "2026-11-28",
+          status: "late",
+          lagBanner: true,
+        },
+      ],
+    });
+    expect(result.lagBanner).toBe(true);
+    expect(result.values[0]?.restated).toBe(true);
+    expect(result.values[0]?.value).toBe(4);
+    expect(result.values[0]?.missingDates).toContain("2026-11-28");
+    expect(result.values[0]?.value).not.toBe(0);
+  });
 });

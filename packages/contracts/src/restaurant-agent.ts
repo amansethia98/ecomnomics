@@ -42,6 +42,24 @@ export {
   LogFetchSchema,
 } from "./agent-fetches.js";
 export * from "./mealtime-parse.js";
+export type {
+  DataHealthPlatform,
+  DataHealthStatus,
+  DayHealth,
+  DayHealthInput,
+  StoredDayFile,
+} from "./data-health.js";
+export {
+  clampedDays,
+  DATA_HEALTH_STATUSES,
+  dayHealth,
+  healthForWindow,
+  isSwiggyLagDay,
+  lagBannerForRead,
+  SWIGGY_LAG_HOURS,
+  swiggyFirstUnclosedDay,
+  valueForHealth,
+} from "./data-health.js";
 export {
   addIsoDays,
   civilDayBounds,
@@ -138,6 +156,13 @@ export {
   NOT_SETTLEMENT_FIGURE,
   NOT_ZOMATO_CUSTOMERS,
 } from "./payout-read.js";
+export {
+  isZomatoComplaintCancellationLine,
+  isZomatoOtherOrderLevelDeductionsLine,
+  ORDER_ATTRIBUTION,
+  SWIGGY_CHANNELS_IN_RESTAURANT_TOTAL,
+  swiggyChannelCategory,
+} from "./payout-rules.js";
 
 export const METRIC_KEY_MEANINGS = Object.fromEntries(
   METRIC_KEYS.map((key) => [key, METRIC_DEFINITIONS[key].definition]),

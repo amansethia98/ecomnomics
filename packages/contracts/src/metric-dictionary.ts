@@ -253,8 +253,8 @@ export const METRIC_DEFINITIONS = {
   ),
   complaints_cancellation_charges_paise: payout(
     "paise",
-    "Complaint refunds and cancellation charges deducted from the payout.",
-    "Other order level deductions",
+    "Complaint refunds and cancellation charges deducted from the payout. On Zomato this is the complaints and cancellation line (Customer Complaints & Cancellation Charges, or order-level compensation/recoupment), not the wider Other order level deductions bucket.",
+    "Customer Complaints & Cancellation Charges",
     "Customer Complaints and Cancellation Charges",
     false,
   ),

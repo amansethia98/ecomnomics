@@ -25,6 +25,7 @@ export * from "./content-keys.js";
 export * from "./content-migration.js";
 export * from "./credential-secrets.js";
 export * from "./cross-space-communication.js";
+export * from "./data-health-store.js";
 export * from "./database-access.js";
 export * from "./deferred-migrations.js";
 export {

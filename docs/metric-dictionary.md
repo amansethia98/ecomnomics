@@ -179,14 +179,14 @@ GST collected from customers. Not restaurant revenue on delivery orders.
 
 ## `complaints_cancellation_charges_paise`
 
-Complaint refunds and cancellation charges deducted from the payout.
+Complaint refunds and cancellation charges deducted from the payout. On Zomato this is the complaints and cancellation line (Customer Complaints & Cancellation Charges, or order-level compensation/recoupment), not the wider Other order level deductions bucket.
 
 - unit: paise
 - aggregation: sum
 - accuracy: exact
 - crossPlatform: false
 - platforms: zomato, swiggy
-- zomato source: Other order level deductions
+- zomato source: Customer Complaints & Cancellation Charges
 - swiggy source: Customer Complaints and Cancellation Charges
 - check: absolute 100 paise plus relative 0
 

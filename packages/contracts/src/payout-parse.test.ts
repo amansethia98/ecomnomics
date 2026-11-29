@@ -543,6 +543,32 @@ describe("payout workbooks", () => {
     expect(payout.totals.tdsPaise).toBeNull();
     expect(payout.totals.adSpendPaise).toBe(24_000);
   });
+
+  it("locks Q29 to Order Date and ignores a Delivery Date column", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoOrdersWithDeliveryDate(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const order = parsed.payout.orders.find((row) => row.platformOrderId === "9300001");
+    expect(order?.orderDate).toBe("2026-10-26");
+    expect(order?.orderDate).not.toBe("2026-10-28");
+  });
+
+  it("takes Zomato complaint charges from the complaints line, not Other order level deductions", async () => {
+    const both = await parsePayoutWorkbook(await zomatoBreakupComplaintsAndOther(), "zomato", SALT);
+    expect(both.ok).toBe(true);
+    if (!both.ok) return;
+    expect(both.payout.totals.complaintsCancellationChargesPaise).toBe(5_000);
+    expect(both.payout.totals.complaintsCancellationChargesPaise).not.toBe(99_900);
+
+    const onlyOther = await parsePayoutWorkbook(
+      await zomatoBreakupOtherDeductionsOnly(),
+      "zomato",
+      SALT,
+    );
+    expect(onlyOther.ok).toBe(true);
+    if (!onlyOther.ok) return;
+    expect(onlyOther.payout.totals.complaintsCancellationChargesPaise).toBeNull();
+  });
 });
 
 const require = createRequire(import.meta.url);
@@ -892,4 +918,84 @@ function factsOf(payout: ParsedPayoutFile): {
 
 function value(rows: Array<{ key: string; value: number | null }>, key: string): number | null {
   return rows.find((row) => row.key === key)?.value ?? null;
+}
+
+function zomatoOrdersWithDeliveryDate(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    const summary = book.addWorksheet("Summary");
+    summary.addRow(["Restaurant ID", "900004"]);
+    summary.addRow(["Restaurant name", "Test Kitchen"]);
+    summary.addRow(["City", "Testcity"]);
+    summary.addRow(["26 October 2026 - 1 November 2026"]);
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Delivery Date",
+      "Order status",
+      "Subtotal",
+      "Packaging charge",
+      "Promo discount",
+      "Service fee",
+      "Payment mechanism fee",
+      "Taxes on service fees",
+      "Tax collected at source",
+      "Total GST collected from customers",
+      "GST to be paid by Restaurant partner to Govt.",
+      "Order level payout",
+      "Settlement status",
+    ]);
+    orders.addRow([
+      "9300001",
+      "2026-10-26",
+      "2026-10-28",
+      "DELIVERED",
+      "100.00",
+      "10.00",
+      "2.00",
+      "12.50",
+      "3.00",
+      "1.00",
+      "0.50",
+      "5.00",
+      "1.50",
+      "80.00",
+      "settled",
+    ]);
+  });
+}
+
+function zomatoBreakupBook(lines: Array<[string, string]>): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    const summary = book.addWorksheet("Summary");
+    summary.addRow(["Restaurant ID", "900004"]);
+    summary.addRow(["Restaurant name", "Test Kitchen"]);
+    summary.addRow(["City", "Testcity"]);
+    summary.addRow(["26 October 2026 - 1 November 2026"]);
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Subtotal",
+      "Order level payout",
+      "Settlement status",
+    ]);
+    orders.addRow(["9300001", "2026-10-26", "DELIVERED", "100.00", "80.00", "settled"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Total"]);
+    for (const row of lines) breakup.addRow(row);
+    breakup.addRow(["Net Payout", "80.00"]);
+  });
+}
+
+function zomatoBreakupComplaintsAndOther(): Promise<Uint8Array> {
+  return zomatoBreakupBook([
+    ["D Other order level deductions", "999.00"],
+    ["Customer Compensation/Recoupment", "50.00"],
+  ]);
+}
+
+function zomatoBreakupOtherDeductionsOnly(): Promise<Uint8Array> {
+  return zomatoBreakupBook([["D Other order level deductions", "999.00"]]);
 }

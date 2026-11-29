@@ -210,7 +210,7 @@ Paise and counts are non-negative integers. A `pct` value on this call is from 0
 - `payout_orders` (count, sum, exact, crossPlatform true): Payout-file orders: delivered plus cancelled or rejected, for the payout period.
 - `commission_pg_gst_paise` (paise, sum, exact, crossPlatform false): The payout calculator's Comm.+PG+GST row as printed. Swiggy's row excludes GST on fees.
 - `gst_collected_paise` (paise, sum, exact, crossPlatform false): GST collected from customers. Not restaurant revenue on delivery orders.
-- `complaints_cancellation_charges_paise` (paise, sum, exact, crossPlatform false): Complaint refunds and cancellation charges deducted from the payout.
+- `complaints_cancellation_charges_paise` (paise, sum, exact, crossPlatform false): Complaint refunds and cancellation charges deducted from the payout. On Zomato this is the complaints and cancellation line (Customer Complaints & Cancellation Charges, or order-level compensation/recoupment), not the wider Other order level deductions bucket.
 - `discount_paise` (paise, sum, exact, crossPlatform false): Discounts the restaurant pays for. Zomato's business-report Discount given is not confirmed as the same figure.
 - `ad_spend_paise` (paise, sum, exact, crossPlatform false): Ads charged to the restaurant for that period, counted once. Swiggy's export spend is not this payout figure.
 - `delivered_orders` (count, sum, exact, crossPlatform true): Orders delivered. This is the ops orders figure, and the denominator of most rates.

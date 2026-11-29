@@ -9,6 +9,7 @@ import type { LabelChangeFinding } from "./metric-label-change.js";
 import { detectPayoutLabels } from "./metric-label-change.js";
 import type { ObservedReportIdentity } from "./metric-parse.js";
 import { costPaise, discountPaise, rupeesToPaise, signedPaise } from "./payout-money.js";
+import { isZomatoComplaintCancellationLine, swiggyChannelCategory } from "./payout-rules.js";
 import { openPayoutWorkbook } from "./payout-workbook.js";
 import { utrLast4 as last4 } from "./utr-last4.js";
 
@@ -231,7 +232,7 @@ function parseZomato(
     col(head, "order id"),
   );
   const orderDateCol = columnFor(book, head, "zomato.payout.order_level.order_date", () =>
-    col(head, "order date"),
+    orderDateColumn(head),
   );
   const orderStatusCol = columnFor(book, head, "zomato.payout.order_level.order_status", () =>
     col(head, "order status"),
@@ -262,7 +263,7 @@ function parseZomato(
   );
   const tcsCols = columnsFor(book, head, "zomato.payout.order_level.tcs", () => tcsColumns(head));
   const complaintsCol = columnFor(book, head, "zomato.payout.order_level.complaints", () =>
-    column(head, (label) => label.includes("compensation") || label.includes("recoupment")),
+    column(head, isZomatoComplaintCancellationLine),
   );
   const additionsCol = columnFor(book, head, "zomato.payout.order_level.net_additions", () =>
     colIncludes(head, "net additions"),
@@ -1343,7 +1344,7 @@ function zomatoTotals(rows: string[][], book?: LabelBook): ParsedCycleTotals {
   );
   totals.complaintsCancellationChargesPaise = pick(
     "zomato.payout.order_level.complaints",
-    (label) => label.includes("compensation") || label.includes("recoupment"),
+    isZomatoComplaintCancellationLine,
   );
   totals.adSpendPaise = pick("zomato.payout.breakup.ad_spend", (label) =>
     label.includes("total ads"),
@@ -1909,11 +1910,7 @@ function flag(value: string): boolean | null {
 }
 
 function swiggyCategory(value: string): string | null {
-  const text = value.trim();
-  if (!text) return null;
-  if (norm(text).includes("train")) return "TRAIN_ORDER";
-  if (norm(text).includes("toing")) return "Toing";
-  return text;
+  return swiggyChannelCategory(value);
 }
 
 function isAds(label: string): boolean {
