@@ -289,11 +289,11 @@ Paise and counts are non-negative integers. A `pct` value on this call is from 0
 - `swiggy_repeat_customers` (count, platform_only, exact, crossPlatform false): Distinct repeat customers in one Swiggy window.
 - `swiggy_dormant_customers` (count, platform_only, exact, crossPlatform false): Distinct dormant customers in one Swiggy window.
 - `unique_customers` (count, distinct, exact, crossPlatform false): Distinct Zomato customers in the range, from salted payout hashes.
-- `breakfast_orders` (count, sum, exact, crossPlatform false): Orders in the breakfast slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
-- `lunch_orders` (count, sum, exact, crossPlatform false): Orders in the lunch slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
-- `snacks_orders` (count, sum, exact, crossPlatform false): Orders in the snacks slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
-- `dinner_orders` (count, sum, exact, crossPlatform false): Orders in the dinner slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
-- `late_night_orders` (count, sum, exact, crossPlatform false): Orders in the late-night slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
+- `breakfast_orders` (count, sum, exact, crossPlatform false): Orders in the breakfast orders slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
+- `lunch_orders` (count, sum, exact, crossPlatform false): Orders in the lunch orders slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
+- `snacks_orders` (count, sum, exact, crossPlatform false): Orders in the snacks orders slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
+- `dinner_orders` (count, sum, exact, crossPlatform false): Orders in the dinner orders slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
+- `late_night_orders` (count, sum, exact, crossPlatform false): Orders in the late night orders slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
 - `ads_sales_paise` (paise, sum, exact, crossPlatform false): Zomato sales from ads.
 - `ad_orders` (count, sum, exact, crossPlatform false): Zomato orders attributed to ads. Swiggy CPC orders are cpc_orders.
 - `ads_impressions` (decimal, sum, exact, crossPlatform false): Zomato ads impressions.
