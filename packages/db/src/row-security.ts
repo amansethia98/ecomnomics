@@ -193,6 +193,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PayoutOrder",
   "PayoutAdjustment",
   "PayoutCycle",
+  "OfferCampaignRow",
   "Report",
   "ReportFile",
   "OpsAlert",

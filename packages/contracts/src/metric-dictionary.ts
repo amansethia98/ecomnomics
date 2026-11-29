@@ -99,6 +99,11 @@ export interface MetricDefinition {
   readonly max?: number;
   readonly decimals?: number;
   readonly check: CheckRule;
+  /**
+   * When false, owner Home / Kitchen and owner metric reads must not show this
+   * key. The file can still be stored. Omitted means the key may be shown.
+   */
+  readonly ownerScreen?: boolean;
 }
 
 const both = ["zomato", "swiggy"] as const;
@@ -726,7 +731,7 @@ export const METRIC_DEFINITIONS = {
   offline_time_hours: {
     unit: "hours",
     definition:
-      "Zomato's offline time for one platform window. The rounded daily hours do not add up.",
+      "Zomato's offline time for one platform window. The rounded daily hours do not add up. Not shown on owner Home or Kitchen: the hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes.",
     kind: "platform_only",
     accuracy: "approx",
     crossPlatform: false,
@@ -734,6 +739,7 @@ export const METRIC_DEFINITIONS = {
     sourceLabel: { zomato: label("Customer experience", "Offline time (in hours)") },
     decimals: 4,
     check: offlineExcluded,
+    ownerScreen: false,
   },
   kpt_weighted_sum: {
     unit: "decimal",
@@ -988,11 +994,11 @@ export const METRIC_DEFINITIONS = {
     sourceLabel: { zomato: { label: "salted customer id" } },
     check: sumCheck,
   },
-  breakfast_orders: meal("Breakfast orders"),
-  lunch_orders: meal("Lunch orders"),
-  snacks_orders: meal("Snacks orders"),
-  dinner_orders: meal("Dinner orders"),
-  late_night_orders: meal("Late night orders"),
+  breakfast_orders: meal("Breakfast orders", "Breakfast orders"),
+  lunch_orders: meal("Lunch orders", "Lunch orders"),
+  snacks_orders: meal("Snacks orders", "Snacks orders"),
+  dinner_orders: meal("Dinner orders", "Dinner orders"),
+  late_night_orders: meal("Late night orders", "Late night orders"),
   ads_sales_paise: {
     unit: "paise",
     definition: "Zomato sales from ads.",
@@ -1397,15 +1403,20 @@ function customers(swiggyLabel: string, definition: string): Draft {
   };
 }
 
-function meal(zomatoLabel: string): Draft {
+function meal(zomatoLabel: string, swiggyLabel?: string): Draft {
   return {
     unit: "count",
-    definition: `Zomato ${zomatoLabel.toLowerCase()}.`,
+    definition: swiggyLabel
+      ? `Orders in the ${zomatoLabel.toLowerCase()} slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.`
+      : `Zomato ${zomatoLabel.toLowerCase()}.`,
     kind: "sum",
     accuracy: "exact",
     crossPlatform: false,
-    platforms: zOnly,
-    sourceLabel: { zomato: label("Customer segmentation", zomatoLabel) },
+    platforms: swiggyLabel ? both : zOnly,
+    sourceLabel: {
+      zomato: label("Customer segmentation", zomatoLabel),
+      ...(swiggyLabel ? { swiggy: label("Mealtime Distribution", swiggyLabel) } : {}),
+    },
     check: sumCheck,
   };
 }
@@ -1468,6 +1479,13 @@ function menuPct(swiggyLabel: string, definition: string): Draft {
 }
 
 export type MetricKey = keyof typeof METRIC_DEFINITIONS;
+
+/** Owner Home / Kitchen must not show these. The nightly file may still store them. */
+export function isHiddenOnOwnerScreen(key: string): boolean {
+  if (!(key in METRIC_DEFINITIONS)) return false;
+  const def = METRIC_DEFINITIONS[key as MetricKey] as MetricDefinition;
+  return def.ownerScreen === false;
+}
 
 export const METRIC_KEYS = Object.keys(METRIC_DEFINITIONS) as [MetricKey, ...MetricKey[]];
 

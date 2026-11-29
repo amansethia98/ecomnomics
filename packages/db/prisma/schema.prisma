@@ -2785,6 +2785,7 @@ model Restaurant {
   opsAlertEvents OpsAlertEvent[]
   opsReportDeliveries OpsReportDelivery[]
   outletDayAnswers OutletDayAnswer[]
+  offerCampaignRows OfferCampaignRow[]
   ownerLicence    OwnerLicence?
 
   @@unique([id, spaceId])
@@ -2820,6 +2821,7 @@ model Outlet {
   relabelAttempts     MetricRelabelAttempt[]
   opsAlerts           OpsAlert[]
   outletDayAnswers    OutletDayAnswer[]
+  offerCampaignRows   OfferCampaignRow[]
 
   @@unique([id, spaceId])
   @@index([spaceId])
@@ -3260,6 +3262,36 @@ model OutletDayAnswer {
   @@index([spaceId])
   @@map("outlet_day_answers")
 }
+
+/// Per-offer or per-coupon performance for the offers list. Additive; not applied
+/// to a live database in Stage 1 until Aman says yes. Current rows have
+/// supersededAt null. Store last-known names and counts only, never a customer id.
+model OfferCampaignRow {
+  id            String     @id @default(cuid())
+  restaurantId  String
+  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId       String
+  outletId      String
+  outlet        Outlet     @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform      String
+  periodStart   DateTime   @db.Date
+  periodEnd     DateTime   @db.Date
+  offerName     String
+  offerCode     String?
+  orders        Int?
+  discountPaise Decimal?   @db.Decimal(20, 0)
+  salesPaise    Decimal?   @db.Decimal(20, 0)
+  source        String
+  fetchId       String?
+  supersededAt  DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([spaceId])
+  @@index([restaurantId, outletId, platform, periodStart], map: "offer_campaign_rows_owner_read_idx")
+  @@map("offer_campaign_rows")
+}
+
 
 /// Append-only history of an alert. restaurantId is here so the shared space trigger can check it.
 model OpsAlertEvent {

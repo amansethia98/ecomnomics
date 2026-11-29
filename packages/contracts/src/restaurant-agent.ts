@@ -41,6 +41,7 @@ export {
   LOG_FETCH_STATUSES,
   LogFetchSchema,
 } from "./agent-fetches.js";
+export * from "./mealtime-parse.js";
 export {
   addIsoDays,
   civilDayBounds,
@@ -69,6 +70,7 @@ export {
   FILE_IDENTITY_ATTEMPT_LIMIT,
   GRANULARITIES,
   isCrossPlatformKey,
+  isHiddenOnOwnerScreen,
   METRIC_DEFINITIONS,
   METRIC_KEYS,
   METRIC_PARSER_VERSION,
@@ -110,6 +112,7 @@ export type {
 export { comparePlatformValue, rollupMetrics } from "./metric-rollup.js";
 export type { ReplacePlan, StoredWindowRow, WindowWrite } from "./metric-window.js";
 export { planReplaceWindow } from "./metric-window.js";
+export * from "./offer-campaigns.js";
 export type {
   OwnerAdjustmentLine,
   OwnerGrain,

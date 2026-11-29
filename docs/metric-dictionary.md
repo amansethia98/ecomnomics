@@ -818,6 +818,8 @@ Share of time the outlet was online. Days with scheduled hours are weighted by t
 
 Zomato's offline time for one platform window. The rounded daily hours do not add up.
 
+Not shown on owner Home or Kitchen. The hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes. The Stage 1 agreement was to take that line off the screens rather than invent minutes.
+
 - unit: hours
 - aggregation: platform_only
 - accuracy: approx
@@ -825,6 +827,7 @@ Zomato's offline time for one platform window. The rounded daily hours do not ad
 - platforms: zomato
 - zomato source: Customer experience / Offline time (in hours)
 - check: excluded: Zomato rounds offline hours to whole hours a day, so the days do not add up.
+- ownerScreen: false
 
 ## `kpt_weighted_sum`
 
@@ -1195,62 +1198,67 @@ Distinct Zomato customers in the range, from salted payout hashes.
 
 ## `breakfast_orders`
 
-Zomato breakfast orders.
+Orders in the breakfast slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
 
 - unit: count
 - aggregation: sum
 - accuracy: exact
 - crossPlatform: false
-- platforms: zomato
+- platforms: zomato, swiggy
 - zomato source: Customer segmentation / Breakfast orders
+- swiggy source: Mealtime Distribution / Breakfast orders
 - check: absolute 0
 
 ## `lunch_orders`
 
-Zomato lunch orders.
+Orders in the lunch slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
 
 - unit: count
 - aggregation: sum
 - accuracy: exact
 - crossPlatform: false
-- platforms: zomato
+- platforms: zomato, swiggy
 - zomato source: Customer segmentation / Lunch orders
+- swiggy source: Mealtime Distribution / Lunch orders
 - check: absolute 0
 
 ## `snacks_orders`
 
-Zomato snacks orders.
+Orders in the snacks slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
 
 - unit: count
 - aggregation: sum
 - accuracy: exact
 - crossPlatform: false
-- platforms: zomato
+- platforms: zomato, swiggy
 - zomato source: Customer segmentation / Snacks orders
+- swiggy source: Mealtime Distribution / Snacks orders
 - check: absolute 0
 
 ## `dinner_orders`
 
-Zomato dinner orders.
+Orders in the dinner slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
 
 - unit: count
 - aggregation: sum
 - accuracy: exact
 - crossPlatform: false
-- platforms: zomato
+- platforms: zomato, swiggy
 - zomato source: Customer segmentation / Dinner orders
+- swiggy source: Mealtime Distribution / Dinner orders
 - check: absolute 0
 
 ## `late_night_orders`
 
-Zomato late night orders.
+Orders in the late-night slot. Zomato comes from the daily business report; Swiggy comes from Trends mealtime distribution.
 
 - unit: count
 - aggregation: sum
 - accuracy: exact
 - crossPlatform: false
-- platforms: zomato
+- platforms: zomato, swiggy
 - zomato source: Customer segmentation / Late night orders
+- swiggy source: Mealtime Distribution / Late night orders
 - check: absolute 0
 
 ## `ads_sales_paise`
@@ -1708,7 +1716,7 @@ Whether Swiggy showed the 48-hour lag banner. The numbers on screen are still st
 
 ## Exclusions
 
-- `offline_time_hours`: Zomato rounds offline hours to whole hours a day, so the days do not add up.
+- `offline_time_hours`: Zomato rounds offline hours to whole hours a day, so the days do not add up. Not shown on owner Home or Kitchen (Swiggy has no matching minutes figure).
 - `cpc_ads_depth_pct`: Swiggy's monthly CPC Ads Depth does not match its own parts.
 
 ## Retired keys
