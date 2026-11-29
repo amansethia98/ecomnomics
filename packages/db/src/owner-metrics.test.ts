@@ -1032,6 +1032,48 @@ describe("stage 2 audit fixes", () => {
     expect(result.values.find((value) => value.key === "impressions_to_menu_pct")?.value).toBe(40);
   });
 
+  it("keeps a valid Swiggy funnel day when the same Zomato day is incomparable on a combined read", () => {
+    const result = read({
+      query: query({
+        platform: "all",
+        keys: ["cart_builds", "placed_orders", "swiggy_funnel_orders", "cart_to_orders_pct"],
+        from: "2026-01-01",
+        to: "2026-01-02",
+      }),
+      facts: [
+        dayFact("cart_builds", "2026-01-01", 8, "zomato"),
+        dayFact("placed_orders", "2026-01-01", 19, "zomato"),
+        dayFact("cart_builds", "2026-01-01", 20, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-01-01", 6, "swiggy"),
+      ],
+    });
+    const swiggy = result.values.find(
+      (value) => value.key === "cart_to_orders_pct" && value.platform === "swiggy",
+    );
+    expect(swiggy?.status).toBe("ok");
+    expect(swiggy?.value).toBe(30);
+    const zomato = result.values.find(
+      (value) => value.key === "cart_to_orders_pct" && value.platform === "zomato",
+    );
+    expect(zomato?.value).toBeNull();
+    expect(zomato?.status).toBe("not_available");
+  });
+
+  it("does not rebuild funnel rates on a settlement_date read", () => {
+    const result = read({
+      query: query({
+        keys: ["cart_builds", "placed_orders", "cart_to_orders_pct"],
+        from: "2026-01-01",
+        to: "2026-01-02",
+        basis: "settlement_date",
+      }),
+      facts: [dayFact("cart_builds", "2026-01-01", 40), dayFact("placed_orders", "2026-01-01", 20)],
+    });
+    const rate = result.values.find((value) => value.key === "cart_to_orders_pct");
+    expect(rate?.value).toBeNull();
+    expect(rate?.status).toBe("not_available");
+  });
+
   it("marks a late day with a stored figure complete and keeps trailing unstored days out of the headline", () => {
     const result = read({
       today: "2026-01-10",
@@ -1108,6 +1150,33 @@ describe("stage 2 audit fixes", () => {
     });
     // 2026-01-01 is Thursday; first bucket is Thu–Sun (4 days). The week starting
     // Monday 5 Jan ends 12 Jan, which is after today, so it stays out of the trend.
+    expect(result.series).toEqual([
+      expect.objectContaining({
+        from: "2026-01-01",
+        to: "2026-01-05",
+        daysInWeek: 4,
+        isPartialWeek: true,
+      }),
+    ]);
+  });
+
+  it("leaves the current unfinished week out of the trend when the query to equals today", () => {
+    const result = read({
+      today: "2026-01-07",
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-01-01",
+        to: "2026-01-07",
+        grain: "week_mon_sun",
+      }),
+      facts: [
+        dayFact("delivered_orders", "2026-01-01", 2),
+        dayFact("delivered_orders", "2026-01-05", 3),
+        dayFact("delivered_orders", "2026-01-06", 4),
+      ],
+    });
+    // Query to equals today (Wednesday). The week starting Monday 5 Jan is
+    // clipped to today, but it has not finished yet, so it stays out.
     expect(result.series).toEqual([
       expect.objectContaining({
         from: "2026-01-01",

@@ -287,10 +287,14 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
       else dayFacts.set(fact.date, [fact]);
     }
   }
-  const weekGrain = query.grain === "week_mon_sun" || query.grain === "week_sun_sat";
-  const series = query.grain
-    ? bucketRanges(query.from, query.to, query.grain).flatMap((bucket) => {
-        if (weekGrain && bucket.to > input.today) return [];
+  const grain = query.grain;
+  const weekGrain = grain === "week_mon_sun" || grain === "week_sun_sat";
+  const series = grain
+    ? bucketRanges(query.from, query.to, grain).flatMap((bucket) => {
+        if (weekGrain) {
+          const weekEnd = addIsoDays(bucketStart(bucket.from, grain), 7);
+          if (weekEnd > input.today) return [];
+        }
         const bucketDays = daysBetween(bucket.from, bucket.to);
         const scoped =
           query.grain === "day"
@@ -634,9 +638,16 @@ function rebuildFunnelRates(
   ) {
     return;
   }
-  const drop = new Set(incomparableFunnelDays(funnelReadings(input, included, from, to)));
+  const drop = new Set<string>();
+  const readings = funnelReadings(input, included, from, to);
+  for (const platform of ["zomato", "swiggy"] as const) {
+    for (const day of incomparableFunnelDays(readings.filter((row) => row.platform === platform))) {
+      drop.add(`${platform}|${day}`);
+    }
+  }
   const days = daysBetween(from, to);
   for (const value of values) {
+    if (value.status !== "ok") continue;
     const denominator =
       value.key === "impressions_to_menu_pct"
         ? "impressions"
@@ -658,7 +669,7 @@ function rebuildFunnelRates(
     let den = 0;
     let covered = 0;
     for (const day of days) {
-      if (value.key === "cart_to_orders_pct" && drop.has(day)) continue;
+      if (value.key === "cart_to_orders_pct" && drop.has(`${value.platform}|${day}`)) continue;
       const left = funnelPartSum(input, included, value.platform, numerator, day);
       const right = funnelPartSum(input, included, value.platform, denominator, day);
       if (left == null || right == null) continue;
@@ -975,7 +986,9 @@ function readWindow(
     input.query.basis === "settlement_date"
       ? settlementValues(input, from, to, included, platforms, days)
       : orderValues(input, from, to, included, platforms, days);
-  rebuildFunnelRates(input, from, to, included, values);
+  if (input.query.basis === "order_date") {
+    rebuildFunnelRates(input, from, to, included, values);
+  }
   return {
     values,
     adjustments,

@@ -127,7 +127,7 @@ The response includes a `compare` block with `kind`, `from`, `to`, and `values` 
 
 `lastCompleteDay` is the last civil day in the requested window that has a stored figure. A late day _with_ a stored figure counts as complete; only an unstored late or missing day is incomplete. The service does not silently replace the requested window with that day. Headline tiles use a separate `headline` block: the last seven complete days that have sales, ending at `lastCompleteDay`. Trailing pending or unstored days stay out of that headline window.
 
-A weekly series (`grain=week_mon_sun` or `week_sun_sat`) marks each bucket with `daysInWeek` and `isPartialWeek` (true when the bucket has fewer than 7 civil days, so a 3–4 day edge week is not mistaken for a full week). A week that has not finished yet as of `today` (bucket `to` is after today) is left out of the trend.
+A weekly series (`grain=week_mon_sun` or `week_sun_sat`) marks each bucket with `daysInWeek` and `isPartialWeek` (true when the bucket has fewer than 7 civil days, so a 3–4 day edge week is not mistaken for a full week). A week that has not finished yet as of `today` (the week's natural exclusive end is after today) is left out of the trend, including when the query `to` equals today and that last bucket is clipped.
 
 ### Data health on every value
 
