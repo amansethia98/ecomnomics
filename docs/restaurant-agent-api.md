@@ -260,7 +260,7 @@ Paise and counts are non-negative integers. A `pct` value on this call is from 0
 - `online_hours` (hours, sum, approx, crossPlatform false): Hours the outlet was online. Empty until scheduled hours are stored.
 - `scheduled_hours` (hours, sum, exact, crossPlatform false): Hours the outlet was scheduled to be open. The weight for online percentage.
 - `online_pct` (pct, weighted_avg, approx, crossPlatform false): Share of time the outlet was online. Days with scheduled hours are weighted by those hours. A day without scheduled hours counts as one day, and that result stays approximate.
-- `offline_time_hours` (hours, platform_only, approx, crossPlatform false, ownerScreen false): Zomato's offline time for one platform window. The rounded daily hours do not add up. Not shown on owner Home or Kitchen.
+- `offline_time_hours` (hours, platform_only, approx, crossPlatform false, ownerScreen false): Zomato's offline time for one platform window. The rounded daily hours do not add up. Not shown on owner Home or Kitchen: the hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes.
 - `kpt_weighted_sum` (decimal, sum, approx, crossPlatform false): Kitchen prep minutes times delivered orders.
 - `kpt_minutes` (minutes, weighted_avg, approx, crossPlatform false): Kitchen preparation time, weighted by delivered orders. An approximation.
 - `for_accurate_est` (decimal, sum, approx, crossPlatform false): Zomato FOR accuracy times delivered orders. The daily percentage is rounded.

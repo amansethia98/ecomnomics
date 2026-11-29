@@ -62,8 +62,9 @@ export function parseSwiggyMealtimeCsv(
 ): MealtimeParse {
   const table = splitCsv(text);
   const warnings: string[] = [];
-  if (table.length < 2) return { rows: [], warnings: ["empty_file"] };
-  const header = table[0].map(norm);
+  const headerRow = table[0];
+  if (!headerRow || table.length < 2) return { rows: [], warnings: ["empty_file"] };
+  const header = headerRow.map(norm);
   const slotI = header.findIndex((h) =>
     ["meal", "mealtime", "slot", "day part", "daypart"].includes(h),
   );

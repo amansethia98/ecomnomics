@@ -134,8 +134,8 @@ export function parseOfferCampaignCsv(
 ): OfferCampaignParse {
   const table = splitCsv(text);
   const warnings: string[] = [];
-  if (table.length < 2) return { rows: [], warnings: ["empty_file"] };
   const header = table[0];
+  if (!header || table.length < 2) return { rows: [], warnings: ["empty_file"] };
   const nameI = pick(header, NAME_HEADERS);
   const codeI = pick(header, CODE_HEADERS);
   const orderI = pick(header, ORDER_HEADERS);

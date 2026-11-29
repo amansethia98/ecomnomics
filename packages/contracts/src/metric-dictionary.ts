@@ -1483,7 +1483,8 @@ export type MetricKey = keyof typeof METRIC_DEFINITIONS;
 /** Owner Home / Kitchen must not show these. The nightly file may still store them. */
 export function isHiddenOnOwnerScreen(key: string): boolean {
   if (!(key in METRIC_DEFINITIONS)) return false;
-  return METRIC_DEFINITIONS[key as MetricKey].ownerScreen === false;
+  const def = METRIC_DEFINITIONS[key as MetricKey] as MetricDefinition;
+  return def.ownerScreen === false;
 }
 
 export const METRIC_KEYS = Object.keys(METRIC_DEFINITIONS) as [MetricKey, ...MetricKey[]];
