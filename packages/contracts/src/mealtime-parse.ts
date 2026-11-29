@@ -64,7 +64,9 @@ export function parseSwiggyMealtimeCsv(
   const warnings: string[] = [];
   if (table.length < 2) return { rows: [], warnings: ["empty_file"] };
   const header = table[0].map(norm);
-  const slotI = header.findIndex((h) => ["meal", "mealtime", "slot", "day part", "daypart"].includes(h));
+  const slotI = header.findIndex((h) =>
+    ["meal", "mealtime", "slot", "day part", "daypart"].includes(h),
+  );
   const orderI = header.findIndex((h) => ["orders", "order count", "delivered orders"].includes(h));
   if (slotI < 0 || orderI < 0) return { rows: [], warnings: ["mealtime_columns_missing"] };
   const seen = new Set<MealtimeKey>();

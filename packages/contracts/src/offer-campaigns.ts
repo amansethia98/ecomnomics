@@ -29,7 +29,14 @@ export interface OfferCampaignParse {
   warnings: string[];
 }
 
-const NAME_HEADERS = ["offer name", "campaign name", "campaign", "offer title", "offer", "coupon name"];
+const NAME_HEADERS = [
+  "offer name",
+  "campaign name",
+  "campaign",
+  "offer title",
+  "offer",
+  "coupon name",
+];
 const CODE_HEADERS = ["offer code", "coupon code", "campaign id", "campaign code", "code"];
 const ORDER_HEADERS = ["orders", "order count", "billed orders", "transacting orders"];
 const DISCOUNT_HEADERS = [

@@ -15,8 +15,8 @@ import type {
 import {
   addIsoDays,
   daysBetween,
-  isoWeekday,
   isHiddenOnOwnerScreen,
+  isoWeekday,
   metricDefinition,
   NO_CUSTOMER_HASH,
   NO_SETTLED_AMOUNT,

@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { parseSwiggyMealtimeCsv } from "./mealtime-parse.js";
 import { isHiddenOnOwnerScreen, metricDefinition } from "./metric-dictionary.js";
 import { offerOrdersSane, parseOfferCampaignCsv } from "./offer-campaigns.js";
-import { parseSwiggyMealtimeCsv } from "./mealtime-parse.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../fixtures");
 

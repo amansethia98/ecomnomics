@@ -1486,7 +1486,6 @@ export function isHiddenOnOwnerScreen(key: string): boolean {
   return METRIC_DEFINITIONS[key as MetricKey].ownerScreen === false;
 }
 
-
 export const METRIC_KEYS = Object.keys(METRIC_DEFINITIONS) as [MetricKey, ...MetricKey[]];
 
 /**
