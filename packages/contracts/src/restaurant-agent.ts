@@ -59,6 +59,8 @@ export {
   swiggyFirstUnclosedDay,
   valueForHealth,
 } from "./data-health.js";
+export type { DashReading, DashState } from "./funnel-gap.js";
+export { incomparableFunnelDays } from "./funnel-gap.js";
 export * from "./mealtime-parse.js";
 export {
   addIsoDays,
@@ -137,6 +139,7 @@ export type {
   OwnerGrain,
   OwnerMetricsCompare,
   OwnerMetricsGap,
+  OwnerMetricsHeadline,
   OwnerMetricsQuery,
   OwnerMetricsResponse,
   OwnerMetricsSeriesPoint,
@@ -152,11 +155,17 @@ export {
   OwnerMetricsQuerySchema,
   ownerMetricsErrorMessage,
 } from "./owner-metrics.js";
-export type { OwnerShownMetricKey } from "./owner-shown-metrics.js";
+export type {
+  CompleteDayInput,
+  MetricAddability,
+  OwnerShownMetricKey,
+} from "./owner-shown-metrics.js";
 export {
   canSumAcrossDays,
   comparisonRange,
+  isCompleteHealthDay,
   lastCompleteDay,
+  lastDaysWithSales,
   metricAddability,
   OWNER_SHOWN_METRIC_KEYS,
   saneOfferOrders,
@@ -602,14 +611,3 @@ export function restaurantComputerEnv(token: string, apiBaseUrl: string): Record
     [RESTAURANT_AGENT_API_BASE_URL_ENV]: apiBaseUrl,
   };
 }
-
-export {
-  GOLDEN_28_EXPECTED,
-  GOLDEN_FROM,
-  GOLDEN_OUTLET,
-  GOLDEN_TO,
-  GOLDEN_TODAY,
-  goldenFacts,
-  goldenFetches,
-  goldenHealth,
-} from "./golden-28-days.js";

@@ -150,7 +150,7 @@ export interface OwnerMetricValue {
   partialDates: string[];
   provisional: boolean;
   restated: boolean;
-  /** From data_health_days for this value's window. empty = no history yet. */
+  /** From data_health_days for this value's window. empty = no stored rows in this window. */
   health: DataHealthStatus | "mixed" | "empty";
 }
 
@@ -172,6 +172,19 @@ export interface OwnerMetricsSeriesPoint {
   provisional: boolean;
   values: OwnerMetricValue[];
   adjustments: OwnerAdjustmentLine;
+  /** Civil days in this bucket, on week grains only. */
+  daysInWeek?: number;
+  /** True when a week bucket has fewer than 7 civil days (a clipped edge week). */
+  isPartialWeek?: boolean;
+}
+
+/** Headline tiles use the last seven complete days that have sales. */
+export interface OwnerMetricsHeadline {
+  kind: "last_7_days_with_sales";
+  from: string;
+  to: string;
+  lastCompleteDay: string;
+  values: OwnerMetricValue[];
 }
 
 export interface OwnerMetricsCompare {
@@ -190,6 +203,10 @@ export interface OwnerMetricsResponse {
   likeForLike: boolean;
   compare: OwnerMetricsCompare | null;
   includeOffers: boolean;
+  /** Last complete civil day in the requested window. Null when none is complete. */
+  lastCompleteDay: string | null;
+  /** Last seven complete days with sales, ending at lastCompleteDay. Trailing pending days stay out. */
+  headline: OwnerMetricsHeadline | null;
   provisional: boolean;
   lagBanner: boolean | null;
   outlets: Array<{

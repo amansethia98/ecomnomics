@@ -44,6 +44,11 @@
       "types": "./src/swiggy-workbook.ts",
       "development": "./src/swiggy-workbook.ts",
       "default": "./src/swiggy-workbook.ts"
+    },
+    "./test/golden-28-days": {
+      "types": "./test/golden-28-days.ts",
+      "development": "./test/golden-28-days.ts",
+      "default": "./test/golden-28-days.ts"
     }
   },
   "scripts": {

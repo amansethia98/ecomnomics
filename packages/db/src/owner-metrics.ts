@@ -227,6 +227,7 @@ export async function readOwnerMetrics(
               periodEnd: { gt: range.start },
             },
             select: {
+              outletId: true,
               platform: true,
               periodStart: true,
               periodEnd: true,
@@ -327,6 +328,7 @@ export async function readOwnerMetrics(
       }
       return [
         {
+          outletId: row.outletId,
           platform: row.platform,
           periodStart: indiaCivilDate(row.periodStart),
           periodEnd: indiaCivilDate(row.periodEnd),

@@ -4,6 +4,7 @@ import {
   canSumAcrossDays,
   comparisonRange,
   lastCompleteDay,
+  lastDaysWithSales,
   metricAddability,
   OWNER_SHOWN_METRIC_KEYS,
   saneOfferOrders,
@@ -26,6 +27,9 @@ describe("owner shown metrics", () => {
     expect(metricAddability("swiggy_new_customers")).toBe("window_only");
     expect(metricAddability("swiggy_repeat_customers")).toBe("window_only");
     expect(metricAddability("offline_time_hours")).toBe("hidden");
+    expect(metricAddability("rating")).toBe("rebuild");
+    expect(metricAddability("lag_banner")).toBe("snapshot");
+    expect(metricAddability("not_a_real_metric_key")).toBe("unknown");
   });
 
   it("builds wow, mom, and same-weekday comparison windows with an exclusive end", () => {
@@ -47,7 +51,7 @@ describe("owner shown metrics", () => {
     });
   });
 
-  it("names the last complete day and skips a late day without a figure", () => {
+  it("names the last complete day and treats a late day with a stored figure as complete", () => {
     expect(
       lastCompleteDay(
         [
@@ -58,7 +62,45 @@ describe("owner shown metrics", () => {
         "2026-11-03",
       ),
     ).toBe("2026-11-01");
+    expect(
+      lastCompleteDay(
+        [
+          { date: "2026-11-01", status: "fresh", hasValue: true },
+          { date: "2026-11-02", status: "late", hasValue: true },
+        ],
+        "2026-11-01",
+        "2026-11-03",
+      ),
+    ).toBe("2026-11-02");
     expect(lastCompleteDay([], "2026-11-01", "2026-11-03")).toBeNull();
+  });
+
+  it("picks the last seven complete days with sales and drops a trailing unstored day", () => {
+    const days = [
+      { date: "2026-11-01", status: "fresh" as const, hasValue: true, hasSales: true },
+      { date: "2026-11-02", status: "fresh" as const, hasValue: true, hasSales: true },
+      { date: "2026-11-03", status: "fresh" as const, hasValue: true, hasSales: false },
+      { date: "2026-11-04", status: "fresh" as const, hasValue: true, hasSales: true },
+      { date: "2026-11-05", status: "fresh" as const, hasValue: true, hasSales: true },
+      { date: "2026-11-06", status: "fresh" as const, hasValue: true, hasSales: true },
+      { date: "2026-11-07", status: "fresh" as const, hasValue: true, hasSales: true },
+      { date: "2026-11-08", status: "fresh" as const, hasValue: true, hasSales: true },
+      { date: "2026-11-09", status: "late" as const, hasValue: false, hasSales: false },
+    ];
+    expect(lastDaysWithSales(days, "2026-11-01", "2026-11-10", 7)).toEqual({
+      from: "2026-11-01",
+      to: "2026-11-09",
+      lastCompleteDay: "2026-11-08",
+      days: [
+        "2026-11-01",
+        "2026-11-02",
+        "2026-11-04",
+        "2026-11-05",
+        "2026-11-06",
+        "2026-11-07",
+        "2026-11-08",
+      ],
+    });
   });
 
   it("rejects offer orders that are not a whole number or that exceed delivered orders", () => {

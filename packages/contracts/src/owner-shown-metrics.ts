@@ -51,21 +51,25 @@ export const OWNER_SHOWN_METRIC_KEYS = [
 
 export type OwnerShownMetricKey = (typeof OWNER_SHOWN_METRIC_KEYS)[number];
 
-export type MetricAddability = "sum" | "rebuild" | "window_only" | "platform_only" | "hidden";
+export type MetricAddability =
+  | "sum"
+  | "rebuild"
+  | "window_only"
+  | "snapshot"
+  | "hidden"
+  | "unknown";
 
 /** How a metric may be combined across days. Never add rates, averages, or ratings. */
 export function metricAddability(key: string): MetricAddability {
   if (isHiddenOnOwnerScreen(key)) return "hidden";
   const definition = metricDefinition(key);
-  if (!definition) return "window_only";
+  if (!definition) return "unknown";
   const kind: AggregationKind = definition.kind;
   if (kind === "sum") return "sum";
-  if (kind === "ratio" || kind === "weighted_avg") return "rebuild";
-  if (kind === "platform_only" || kind === "distinct" || kind === "snapshot_latest") {
-    return kind === "platform_only" || kind === "distinct" ? "window_only" : "platform_only";
-  }
-  if (kind === "snapshot_mean") return "rebuild";
-  return "window_only";
+  if (kind === "ratio" || kind === "weighted_avg" || kind === "snapshot_mean") return "rebuild";
+  if (kind === "snapshot_latest") return "snapshot";
+  if (kind === "platform_only" || kind === "distinct") return "window_only";
+  return "unknown";
 }
 
 export function canSumAcrossDays(key: string): boolean {
@@ -101,29 +105,65 @@ function previousMonthStart(monthStart: string): string {
   return `${year}-${String((month ?? 0) - 1).padStart(2, "0")}-01`;
 }
 
+export interface CompleteDayInput {
+  date: string;
+  status: DataHealthStatus;
+  hasValue: boolean;
+  /** True when the day has delivered orders or sales greater than zero. */
+  hasSales?: boolean;
+}
+
 /**
- * Last civil day in `[from, to)` that is complete: not missing or late without a
- * stored figure. Null when none of the days are complete.
+ * A day is complete when it has a stored figure. A late day with a stored
+ * figure counts as complete; only an unstored late or missing day is incomplete.
+ */
+export function isCompleteHealthDay(day: CompleteDayInput): boolean {
+  return day.hasValue;
+}
+
+/**
+ * Last civil day in `[from, to)` that is complete for every row on that date.
+ * Null when none of the days are complete.
  */
 export function lastCompleteDay(
-  days: readonly {
-    date: string;
-    status: DataHealthStatus;
-    hasValue: boolean;
-  }[],
+  days: readonly CompleteDayInput[],
   from: string,
   to: string,
 ): string | null {
+  const inRange = days.filter((day) => day.date >= from && day.date < to);
+  const dates = [...new Set(inRange.map((day) => day.date))].sort();
   let found: string | null = null;
-  for (const day of days) {
-    if (day.date < from || day.date >= to) continue;
-    const complete =
-      (day.status === "fresh" || day.status === "restated") && day.hasValue
-        ? true
-        : day.hasValue && day.status !== "missing" && day.status !== "late";
-    if (complete) found = day.date;
+  for (const date of dates) {
+    const group = inRange.filter((day) => day.date === date);
+    if (group.length > 0 && group.every(isCompleteHealthDay)) found = date;
   }
   return found;
+}
+
+/**
+ * The last `count` complete days that have sales, ending at lastCompleteDay.
+ * Trailing pending or unstored days stay out. `to` is exclusive.
+ */
+export function lastDaysWithSales(
+  days: readonly CompleteDayInput[],
+  from: string,
+  to: string,
+  count = 7,
+): { from: string; to: string; days: string[]; lastCompleteDay: string } | null {
+  const complete = lastCompleteDay(days, from, to);
+  if (!complete) return null;
+  const inRange = days.filter((day) => day.date >= from && day.date <= complete);
+  const dates = [...new Set(inRange.map((day) => day.date))].sort();
+  const salesDates: string[] = [];
+  for (const date of dates) {
+    const group = inRange.filter((day) => day.date === date);
+    if (group.length === 0 || !group.every(isCompleteHealthDay)) continue;
+    if (group.some((day) => day.hasSales === true)) salesDates.push(date);
+  }
+  const picked = salesDates.slice(-count);
+  const start = picked[0];
+  if (!start) return null;
+  return { from: start, to: addIsoDays(complete, 1), days: picked, lastCompleteDay: complete };
 }
 
 /**

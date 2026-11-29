@@ -980,3 +980,300 @@ describe("owner metrics read", () => {
     expect(result.offers?.[0]?.discountPaise).toBe(100);
   });
 });
+
+function dayFact(
+  key: string,
+  date: string,
+  value: number,
+  platform: "zomato" | "swiggy" = "zomato",
+  outletId = north.id,
+) {
+  return {
+    outletId,
+    platform,
+    key,
+    date,
+    value,
+    valueBoolean: null as null,
+    granularity: "day" as const,
+    periodEnd: date.replace(/\d+$/, (day) => String(Number(day) + 1).padStart(2, "0")),
+  };
+}
+
+describe("stage 2 audit fixes", () => {
+  it("drops incomparable funnel days when rebuilding cart-to-orders, leaving 50%", () => {
+    const result = read({
+      query: query({
+        keys: [
+          "impressions",
+          "menu_opens",
+          "cart_builds",
+          "placed_orders",
+          "impressions_to_menu_pct",
+          "menu_to_cart_pct",
+          "cart_to_orders_pct",
+        ],
+        from: "2026-01-01",
+        to: "2026-01-03",
+      }),
+      facts: [
+        dayFact("impressions", "2026-01-01", 100),
+        dayFact("menu_opens", "2026-01-01", 40),
+        dayFact("cart_builds", "2026-01-01", 8),
+        dayFact("placed_orders", "2026-01-01", 19),
+        dayFact("impressions", "2026-01-02", 200),
+        dayFact("menu_opens", "2026-01-02", 80),
+        dayFact("cart_builds", "2026-01-02", 40),
+        dayFact("placed_orders", "2026-01-02", 20),
+      ],
+    });
+    expect(result.values.find((value) => value.key === "cart_to_orders_pct")?.value).toBe(50);
+    expect(result.values.find((value) => value.key === "menu_to_cart_pct")?.value).toBe(40);
+    expect(result.values.find((value) => value.key === "impressions_to_menu_pct")?.value).toBe(40);
+  });
+
+  it("marks a late day with a stored figure complete and keeps trailing unstored days out of the headline", () => {
+    const result = read({
+      today: "2026-01-10",
+      query: query({
+        keys: ["delivered_orders", "ops_sales_paise"],
+        from: "2026-01-01",
+        to: "2026-01-05",
+      }),
+      facts: [
+        dayFact("delivered_orders", "2026-01-01", 4),
+        dayFact("ops_sales_paise", "2026-01-01", 40_000),
+        dayFact("delivered_orders", "2026-01-02", 5),
+        dayFact("ops_sales_paise", "2026-01-02", 50_000),
+        dayFact("delivered_orders", "2026-01-03", 6),
+        dayFact("ops_sales_paise", "2026-01-03", 60_000),
+      ],
+      healthDays: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          date: "2026-01-01",
+          status: "fresh",
+          lagBanner: false,
+        },
+        {
+          outletId: north.id,
+          platform: "zomato",
+          date: "2026-01-02",
+          status: "fresh",
+          lagBanner: false,
+        },
+        {
+          outletId: north.id,
+          platform: "zomato",
+          date: "2026-01-03",
+          status: "late",
+          lagBanner: true,
+        },
+        {
+          outletId: north.id,
+          platform: "zomato",
+          date: "2026-01-04",
+          status: "late",
+          lagBanner: true,
+        },
+      ],
+    });
+    expect(result.lastCompleteDay).toBe("2026-01-03");
+    expect(result.headline).toMatchObject({
+      kind: "last_7_days_with_sales",
+      from: "2026-01-01",
+      to: "2026-01-04",
+      lastCompleteDay: "2026-01-03",
+    });
+    expect(result.headline?.values.find((value) => value.key === "delivered_orders")?.value).toBe(
+      15,
+    );
+  });
+
+  it("marks a clipped edge week as partial and leaves an unfinished week out of the trend", () => {
+    const result = read({
+      today: "2026-01-06",
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-01-01",
+        to: "2026-01-12",
+        grain: "week_mon_sun",
+      }),
+      facts: [
+        dayFact("delivered_orders", "2026-01-01", 2),
+        dayFact("delivered_orders", "2026-01-05", 3),
+        dayFact("delivered_orders", "2026-01-08", 4),
+      ],
+    });
+    // 2026-01-01 is Thursday; first bucket is Thu–Sun (4 days). The week starting
+    // Monday 5 Jan ends 12 Jan, which is after today, so it stays out of the trend.
+    expect(result.series).toEqual([
+      expect.objectContaining({
+        from: "2026-01-01",
+        to: "2026-01-05",
+        daysInWeek: 4,
+        isPartialWeek: true,
+      }),
+    ]);
+  });
+
+  it("rejects impossible offer-row order counts as not_available", () => {
+    const base = {
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-01-01",
+        to: "2026-01-02",
+        includeOffers: true,
+      }),
+      facts: [dayFact("delivered_orders", "2026-01-01", 4)],
+    };
+    const fractional = read({
+      ...base,
+      offers: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          periodStart: "2026-01-01",
+          periodEnd: "2026-01-02",
+          offerName: "Demo lunch deal",
+          offerCode: "DEMO10",
+          orders: 999.5,
+          discountPaise: 100,
+          salesPaise: 1_000,
+          source: "zomato_track_offers",
+        },
+      ],
+    });
+    expect(fractional.offers?.[0]?.orders).toBeNull();
+    expect(fractional.offers?.[0]?.status).toBe("not_available");
+
+    const overflow = read({
+      ...base,
+      offers: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          periodStart: "2026-01-01",
+          periodEnd: "2026-01-02",
+          offerName: "Demo lunch deal",
+          offerCode: "DEMO10",
+          orders: 9,
+          discountPaise: 100,
+          salesPaise: 1_000,
+          source: "zomato_track_offers",
+        },
+      ],
+    });
+    expect(overflow.offers?.[0]?.orders).toBeNull();
+    expect(overflow.offers?.[0]?.status).toBe("not_available");
+
+    const negative = read({
+      ...base,
+      offers: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          periodStart: "2026-01-01",
+          periodEnd: "2026-01-02",
+          offerName: "Demo lunch deal",
+          offerCode: "DEMO10",
+          orders: -2,
+          discountPaise: 100,
+          salesPaise: 1_000,
+          source: "zomato_track_offers",
+        },
+      ],
+    });
+    expect(negative.offers?.[0]?.orders).toBeNull();
+    expect(negative.offers?.[0]?.status).toBe("not_available");
+  });
+
+  it("slices offer rows to the requested window when a comparison load is present", () => {
+    const result = read({
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-01-08",
+        to: "2026-01-15",
+        compare: "wow",
+        includeOffers: true,
+      }),
+      facts: [
+        dayFact("delivered_orders", "2026-01-08", 4),
+        dayFact("delivered_orders", "2026-01-01", 2),
+      ],
+      offers: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          periodStart: "2026-01-01",
+          periodEnd: "2026-01-08",
+          offerName: "Prior week deal",
+          offerCode: "OLD",
+          orders: 1,
+          discountPaise: 10,
+          salesPaise: 100,
+          source: "zomato_track_offers",
+        },
+        {
+          outletId: north.id,
+          platform: "zomato",
+          periodStart: "2026-01-08",
+          periodEnd: "2026-01-15",
+          offerName: "This week deal",
+          offerCode: "NEW",
+          orders: 2,
+          discountPaise: 20,
+          salesPaise: 200,
+          source: "zomato_track_offers",
+        },
+      ],
+    });
+    expect(result.offers).toHaveLength(1);
+    expect(result.offers?.[0]?.offerCode).toBe("NEW");
+    expect(result.offers?.[0]?.outletId).toBe(north.id);
+  });
+
+  it("includes outletId on each returned offer row for a multi-outlet read", () => {
+    const result = read({
+      outlets: [north, south],
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-01-01",
+        to: "2026-01-02",
+        includeOffers: true,
+      }),
+      facts: [
+        dayFact("delivered_orders", "2026-01-01", 4, "zomato", north.id),
+        dayFact("delivered_orders", "2026-01-01", 3, "zomato", south.id),
+      ],
+      offers: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          periodStart: "2026-01-01",
+          periodEnd: "2026-01-02",
+          offerName: "North deal",
+          offerCode: "N1",
+          orders: 1,
+          discountPaise: 10,
+          salesPaise: 100,
+          source: "zomato_track_offers",
+        },
+        {
+          outletId: south.id,
+          platform: "zomato",
+          periodStart: "2026-01-01",
+          periodEnd: "2026-01-02",
+          offerName: "South deal",
+          offerCode: "S1",
+          orders: 1,
+          discountPaise: 10,
+          salesPaise: 100,
+          source: "zomato_track_offers",
+        },
+      ],
+    });
+    expect(result.offers?.map((row) => row.outletId).sort()).toEqual([north.id, south.id]);
+  });
+});

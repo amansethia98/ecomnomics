@@ -111,7 +111,7 @@ The same `GET /api/v1/restaurants/:restaurantId/metrics` and `GET /agent/v1/metr
 - **sum** — add across days (and across platforms only when the key is marked cross-platform).
 - **rebuild** — rates, averages (including AOV), and similar figures are rebuilt from their parts. They are never added or simple-averaged.
 - **window_only** — figures the platform only publishes for a matching day, week, or month (for example Swiggy New / Repeat / Dormant customers). A custom range returns `not_available`.
-- **hidden** — `offline_time_hours` is not returned on the owner read, even if the client asks for it. The agent route may still return it when explicitly requested.
+- **hidden** — `offline_time_hours` is not returned on the owner or agent `/metrics` read, even if the client asks for it. `ownerMetricLoadKeys` drops it before load on both paths.
 
 Weeks on this service are Monday–Sunday (`grain=week_mon_sun`). `week_sun_sat` remains as a labelled cross-check only. A custom range may be at most 400 days. `to` is exclusive.
 
@@ -123,7 +123,11 @@ Optional query parameter `compare`:
 - `mom` — the previous calendar month when the range is exactly one month; otherwise the equally long period ending at `from`.
 - `same_weekday` — the same civil dates shifted back seven days.
 
-The response includes a `compare` block with `kind`, `from`, `to`, and `values` built by the same rollup. There is no comparison block when `compare` is omitted. `lastCompleteDay` is exported for later Home use (the last complete civil day in a window). This service does not silently replace a requested late day with that anchor.
+The response includes a `compare` block with `kind`, `from`, `to`, and `values` built by the same rollup. There is no comparison block when `compare` is omitted.
+
+`lastCompleteDay` is the last civil day in the requested window that has a stored figure. A late day *with* a stored figure counts as complete; only an unstored late or missing day is incomplete. The service does not silently replace the requested window with that day. Headline tiles use a separate `headline` block: the last seven complete days that have sales, ending at `lastCompleteDay`. Trailing pending or unstored days stay out of that headline window.
+
+A weekly series (`grain=week_mon_sun` or `week_sun_sat`) marks each bucket with `daysInWeek` and `isPartialWeek` (true when the bucket has fewer than 7 civil days, so a 3–4 day edge week is not mistaken for a full week). A week that has not finished yet as of `today` (bucket `to` is after today) is left out of the trend.
 
 ### Data health on every value
 
@@ -131,7 +135,7 @@ Every value has a `health` field: `fresh`, `late`, `missing`, `restated`, `mixed
 
 - A missing or late day with no stored figure is `null`, never `0`.
 - A genuine `0` on a `fresh` or `restated` day stays `0`.
-- `empty` means a restaurant with no stored history yet (before the first fetch completes).
+- `empty` means there are no stored rows in the loaded window (not that the restaurant has never had a fetch).
 - `lagBanner` is `true` when any included Swiggy day is still inside the 48-hour lag or was clamped off the partner window, `null` on a Zomato-only read, and otherwise `false`. It is metadata only; drawing a banner is Stage 5.
 - `restated` is true when a later fetch replaced a stored day in the window.
 
@@ -139,7 +143,7 @@ Inactive outlets are left out of the default outlet list. An explicit request fo
 
 ### Offers
 
-`includeOffers=true` adds an `offers` array from `offer_campaign_rows`. Missing cells stay `null`, never `0`. Offer **orders** must be a whole number and must not exceed delivered orders; an impossible figure is returned as `not_available`, not invented.
+`includeOffers=true` adds an `offers` array from `offer_campaign_rows`, sliced to the requested `[from, to)` window (a comparison load does not leak earlier offer rows). Each row includes `outletId`. Missing cells stay `null`, never `0`. Offer **orders** on both the metric values and the offer rows must be a whole number and must not exceed delivered orders; an impossible figure is returned as `not_available`, not invented.
 
 Live column names for Zomato Track offers and Swiggy Coupon Performance are confirmed in a later mapping session (outside this PR). Until then the parser keeps using generic English aliases.
 
