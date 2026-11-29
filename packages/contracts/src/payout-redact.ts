@@ -118,4 +118,3 @@ function cellText(value: CellValue): string {
   }
   return "";
 }
-
