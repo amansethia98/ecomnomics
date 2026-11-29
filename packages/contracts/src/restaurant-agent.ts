@@ -69,6 +69,7 @@ export {
   FILE_IDENTITY_ATTEMPT_LIMIT,
   GRANULARITIES,
   isCrossPlatformKey,
+  isHiddenOnOwnerScreen,
   METRIC_DEFINITIONS,
   METRIC_KEYS,
   METRIC_PARSER_VERSION,
@@ -80,6 +81,8 @@ export {
   resolveCheck,
   SWIGGY_DAILY_MAX_DAYS,
 } from "./metric-dictionary.js";
+export * from "./offer-campaigns.js";
+export * from "./mealtime-parse.js";
 export type {
   ExpectedReportIdentity,
   IdentityAssessment,

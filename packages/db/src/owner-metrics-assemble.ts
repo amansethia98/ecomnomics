@@ -16,6 +16,7 @@ import {
   addIsoDays,
   daysBetween,
   isoWeekday,
+  isHiddenOnOwnerScreen,
   metricDefinition,
   NO_CUSTOMER_HASH,
   NO_SETTLED_AMOUNT,
@@ -184,9 +185,10 @@ export interface OwnerMetricsInput {
 }
 
 export function ownerMetricLoadKeys(keys: readonly string[]): string[] {
-  const needed = new Set<string>(keys);
+  const visible = keys.filter((key) => !isHiddenOnOwnerScreen(key));
+  const needed = new Set<string>(visible);
   needed.add("lag_banner");
-  for (const key of keys) {
+  for (const key of visible) {
     const definition = metricDefinition(key);
     if (definition) {
       if (definition.numeratorKey) needed.add(definition.numeratorKey);
