@@ -281,7 +281,6 @@ export function nextPayoutEstimate(input: {
   const groups = new Map<string, Array<(typeof input.cycles)[number]>>();
   for (const cycle of input.cycles) {
     if (cycle.to > input.today) continue;
-    if (cycle.paidAmountPaise == null || cycle.paidAmountPaise <= 0) continue;
     const key = `${cycle.outletId}|${cycle.platform}`;
     const list = groups.get(key);
     if (list) list.push(cycle);
@@ -289,28 +288,34 @@ export function nextPayoutEstimate(input: {
   }
   const streams: NextPayoutStream[] = [];
   for (const group of groups.values()) {
-    const rows = [...group].sort(
+    const closed = [...group].sort(
       (left, right) => right.to.localeCompare(left.to) || right.from.localeCompare(left.from),
     );
-    if (rows.length < MIN_SETTLED_CYCLES_FOR_ESTIMATE) continue;
-    const used = rows.slice(0, ESTIMATE_LOOKBACK_CYCLES);
-    const newest = used[0];
-    if (!newest || newest.paidAmountPaise == null) continue;
+    const paid = closed.filter(
+      (cycle) => cycle.paidAmountPaise != null && cycle.paidAmountPaise > 0,
+    );
+    if (paid.length < MIN_SETTLED_CYCLES_FOR_ESTIMATE) continue;
+    const used = paid.slice(0, ESTIMATE_LOOKBACK_CYCLES);
+    const newestPaid = used[0];
+    const newestClosed = closed[0];
+    if (!newestPaid || newestPaid.paidAmountPaise == null || !newestClosed) continue;
     const paise = Math.round(
       used.reduce((total, row) => total + (row.paidAmountPaise ?? 0), 0) / used.length,
     );
-    const previous = used[1];
-    const measured = previous ? isoSpan(previous.to, newest.to) : isoSpan(newest.from, newest.to);
+    const previousClosed = closed[1];
+    const measured = previousClosed
+      ? isoSpan(previousClosed.to, newestClosed.to)
+      : isoSpan(newestClosed.from, newestClosed.to);
     const cadenceDays = measured > 0 ? measured : DEFAULT_PAYOUT_CADENCE_DAYS;
-    let nextDate = addIsoDays(newest.to, cadenceDays);
+    let nextDate = addIsoDays(newestClosed.to, cadenceDays);
     while (nextDate <= input.today) {
       const stepped = addIsoDays(nextDate, cadenceDays);
       if (stepped <= nextDate) break;
       nextDate = stepped;
     }
     streams.push({
-      outletId: newest.outletId,
-      platform: newest.platform,
+      outletId: newestPaid.outletId,
+      platform: newestPaid.platform,
       paise,
       nextDate,
       settledCyclesUsed: used.length,
@@ -533,7 +538,10 @@ function unallocatedPaise(input: {
     input.complaintsPaise,
     input.gstKind === "deduction" ? input.gstPaise : null,
   ].reduce<number>((total, value) => total + (value ?? 0), 0);
-  const walk = input.grossSalesPaise - deducted + (input.adjustmentPaise ?? 0);
+  // Expected is already net minus every adjustment row, so other adjustments
+  // are subtracted here (not added). Ads belong only in adsPaise, never again
+  // in adjustmentPaise, so they are counted once.
+  const walk = input.grossSalesPaise - deducted - (input.adjustmentPaise ?? 0);
   return input.expectedPaise - walk;
 }
 
@@ -598,15 +606,7 @@ function missingCycleWindows(
     const anchor = anchors.get(key);
     const last = rows[rows.length - 1];
     const previous = rows[rows.length - 2];
-    const sample =
-      last ??
-      (anchor
-        ? {
-            from: anchor.from,
-            to: anchor.to ?? addIsoDays(anchor.from, DEFAULT_PAYOUT_CADENCE_DAYS),
-          }
-        : null);
-    if (!sample || !anchor) continue;
+    if (!anchor) continue;
     const measured = previous
       ? isoSpan(previous.to, last!.to)
       : last

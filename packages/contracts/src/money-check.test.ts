@@ -521,6 +521,39 @@ describe("next payout estimate", () => {
     expect(estimate?.streams[0]?.settledCyclesUsed).toBe(2);
     expect(estimate?.paise).not.toBe(Math.round((999_999 + 100_000) / 2));
   });
+
+  it("measures cadence from all closed cycles so a ₹0 week does not stretch a 7-day cadence to 14", () => {
+    const estimate = nextPayoutEstimate({
+      today: "2026-11-16",
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-09",
+          to: "2026-11-16",
+          paidAmountPaise: 100_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          paidAmountPaise: 0,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-26",
+          to: "2026-11-02",
+          paidAmountPaise: 100_000,
+        },
+      ],
+    });
+    expect(estimate?.paise).toBe(100_000);
+    expect(estimate?.streams[0]?.cadenceDays).toBe(7);
+    expect(estimate?.streams[0]?.cadenceDays).not.toBe(14);
+    expect(estimate?.nextDate).toBe("2026-11-23");
+  });
 });
 
 describe("last 12 weeks reconcile or reason", () => {
@@ -926,7 +959,7 @@ describe("moneyWent unallocated reconciliation", () => {
       80_000 - (100_000 - 10_000 - 2_000 - 1_000 - 500 - 200 - 3_000 - 1_500 - 400),
     );
     const deducted = 10_000 + 2_000 + 1_000 + 500 + 200 + 3_000 + 1_500 + 400;
-    expect(100_000 - deducted + 0 + (unallocated ?? 0)).toBe(80_000);
+    expect(100_000 - deducted - 0 + (unallocated ?? 0)).toBe(80_000);
   });
 
   it("subtracts deducted GST in the walk to expected", () => {
@@ -948,6 +981,100 @@ describe("moneyWent unallocated reconciliation", () => {
     expect(lines.find((line) => line.id === "gst")?.label).toBe("− GST");
     const unallocated = lines.find((line) => line.id === "unallocated")?.paise;
     const deducted = 8_000 + 1_000 + 800 + 200 + 100 + 0 + 500 + 900 + 0;
-    expect(70_000 - deducted + 0 + (unallocated ?? 0)).toBe(50_000);
+    expect(70_000 - deducted - 0 + (unallocated ?? 0)).toBe(50_000);
+  });
+
+  const consistentCycle = (): PaymentCycle => {
+    const commissionPaise = 10_000;
+    const feesPaise = 2_000;
+    const taxesPaise = 1_000;
+    const tdsPaise = 500;
+    const tcsPaise = 200;
+    const adsPaise = 0;
+    const discountsPaise = 1_500;
+    const complaintsPaise = 400;
+    const grossSalesPaise = 100_000;
+    const netPayoutPaise =
+      grossSalesPaise -
+      commissionPaise -
+      feesPaise -
+      taxesPaise -
+      tdsPaise -
+      tcsPaise -
+      adsPaise -
+      discountsPaise -
+      complaintsPaise;
+    return {
+      id: "north-zomato-2026-11-02",
+      outletId: north,
+      platform: "zomato",
+      from: "2026-11-02",
+      to: "2026-11-09",
+      orderCount: 10,
+      grossSalesPaise,
+      netPayoutPaise,
+      paidAmountPaise: netPayoutPaise,
+      outletName: "North Hall",
+      commissionPaise,
+      feesPaise,
+      taxesPaise,
+      tdsPaise,
+      tcsPaise,
+      adsPaise,
+      discountsPaise,
+      gstPaise: 1_800,
+      gstKind: "collected",
+      complaintsPaise,
+      settlementStatus: "settled",
+      utrLast4: "0201",
+    };
+  };
+
+  const unallocatedOf = (adjustments: PaymentAdjustment[]) => {
+    const cycle = consistentCycle();
+    const screen = composeOwnerPayments({
+      cycles: [cycle],
+      orders: [],
+      adjustments,
+      selectedId: cycle.id,
+      today: "2026-11-16",
+    });
+    return screen.moneyWent.find((line) => line.id === "unallocated")?.paise ?? null;
+  };
+
+  it("keeps unallocated at 0 for a consistent ₹7 other-order-level deduction, not −₹14", () => {
+    const paise = unallocatedOf([
+      {
+        cycleId: "north-zomato-2026-11-02",
+        label: "Other order level deductions",
+        amountPaise: 700,
+      },
+    ]);
+    expect(paise).toBe(0);
+    expect(paise).not.toBe(-1_400);
+  });
+
+  it("keeps unallocated at 0 for a consistent −₹7 credit adjustment, not +₹14", () => {
+    const paise = unallocatedOf([
+      {
+        cycleId: "north-zomato-2026-11-02",
+        label: "Credit",
+        amountPaise: -700,
+      },
+    ]);
+    expect(paise).toBe(0);
+    expect(paise).not.toBe(1_400);
+  });
+
+  it("counts a ₹30 ads adjustment once so unallocated stays 0, not −₹30", () => {
+    const paise = unallocatedOf([
+      {
+        cycleId: "north-zomato-2026-11-02",
+        label: "Ads",
+        amountPaise: 3_000,
+      },
+    ]);
+    expect(paise).toBe(0);
+    expect(paise).not.toBe(-3_000);
   });
 });
