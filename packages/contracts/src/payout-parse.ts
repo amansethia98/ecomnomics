@@ -10,8 +10,9 @@ import { detectPayoutLabels } from "./metric-label-change.js";
 import type { ObservedReportIdentity } from "./metric-parse.js";
 import { costPaise, discountPaise, rupeesToPaise, signedPaise } from "./payout-money.js";
 import { openPayoutWorkbook } from "./payout-workbook.js";
+import { utrLast4 as last4 } from "./utr-last4.js";
 
-export const PAYOUT_PARSER_VERSION = "2026-11-15.payout.5";
+export const PAYOUT_PARSER_VERSION = "2026-11-29.payout.6";
 
 export interface PayoutOrderAmounts {
   grossSalesPaise: number | null;
@@ -1873,12 +1874,6 @@ function hashCustomer(id: string, salt: string | null): string | null {
   const trimmed = id.trim();
   if (!trimmed || norm(trimmed) === "#ref!" || !salt) return null;
   return createHmac("sha256", salt).update(trimmed).digest("hex");
-}
-
-function last4(value: string): string | null {
-  const compact = value.replace(/[^A-Za-z0-9]/g, "");
-  if (compact.length < 4) return null;
-  return compact.slice(-4);
 }
 
 function orderStatus(value: string): string {
