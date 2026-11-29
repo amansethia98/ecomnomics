@@ -194,6 +194,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PayoutAdjustment",
   "PayoutCycle",
   "OfferCampaignRow",
+  "DataHealthDay",
   "Report",
   "ReportFile",
   "OpsAlert",

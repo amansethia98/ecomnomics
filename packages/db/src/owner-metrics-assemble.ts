@@ -1,5 +1,6 @@
 import type {
   AggregationKind,
+  DataHealthStatus,
   MetricAccuracy,
   MetricPlatform,
   OwnerAdjustmentLine,
@@ -14,7 +15,9 @@ import type {
 } from "@rakazo/contracts";
 import {
   addIsoDays,
+  DATA_HEALTH_STATUSES,
   daysBetween,
+  indiaCivilDate,
   isHiddenOnOwnerScreen,
   isoWeekday,
   metricDefinition,
@@ -172,6 +175,40 @@ export interface OwnerCycleFact {
   paidAmountPaise: number | null;
 }
 
+export interface OwnerHealthDay {
+  outletId: string;
+  platform: MetricPlatform;
+  date: string;
+  status: DataHealthStatus;
+  lagBanner: boolean;
+}
+
+/** Maps stored data_health_days rows into the assemble input. */
+export function storedHealthDays(
+  rows: readonly {
+    outletId: string;
+    platform: string;
+    date: Date;
+    status: string;
+    lagBanner: boolean;
+  }[],
+): OwnerHealthDay[] {
+  const allowed = new Set<string>(DATA_HEALTH_STATUSES);
+  return rows.flatMap((row) => {
+    if (row.platform !== "zomato" && row.platform !== "swiggy") return [];
+    if (!allowed.has(row.status)) return [];
+    return [
+      {
+        outletId: row.outletId,
+        platform: row.platform,
+        date: indiaCivilDate(row.date),
+        status: row.status as DataHealthStatus,
+        lagBanner: row.lagBanner,
+      },
+    ];
+  });
+}
+
 export interface OwnerMetricsInput {
   query: OwnerMetricsQuery;
   today: string;
@@ -182,6 +219,7 @@ export interface OwnerMetricsInput {
   orders: readonly OwnerOrderFact[];
   adjustments: readonly OwnerAdjustmentFact[];
   cycles: readonly OwnerCycleFact[];
+  healthDays?: readonly OwnerHealthDay[];
 }
 
 export function ownerMetricLoadKeys(keys: readonly string[]): string[] {
@@ -256,6 +294,22 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
         };
       })
     : null;
+  const stored = applyStoredHealth(
+    input,
+    included,
+    query.from,
+    query.to,
+    query.platform,
+    lagBanner(input, query.from, query.to, included),
+    window.values,
+  );
+  if (series) {
+    for (const point of series) {
+      if (window.values.some((value) => value.restated) || stored.restated) {
+        point.restated = point.restated || stored.restated;
+      }
+    }
+  }
   return {
     basis: query.basis,
     platform: query.platform,
@@ -263,8 +317,11 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
     to: query.to,
     grain: query.grain ?? null,
     likeForLike: query.likeForLike,
-    provisional: window.values.some((value) => value.provisional) || window.lagTouches,
-    lagBanner: lagBanner(input, query.from, query.to, included),
+    provisional:
+      window.values.some((value) => value.provisional) ||
+      window.lagTouches ||
+      stored.lagBanner === true,
+    lagBanner: stored.lagBanner,
     outlets: selected,
     note: partialNote(selected, query.likeForLike),
     values: window.values,
@@ -275,6 +332,38 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
       query.basis === "settlement_date" ? settlementsIn(input, query.from, query.to, included) : [],
     categories: categoriesIn(input, query, included),
   };
+}
+
+function applyStoredHealth(
+  input: OwnerMetricsInput,
+  included: ReadonlySet<string>,
+  from: string,
+  to: string,
+  platform: OwnerPlatform,
+  lag: boolean | null,
+  values: OwnerMetricValue[],
+): { lagBanner: boolean | null; restated: boolean } {
+  const rows = (input.healthDays ?? []).filter(
+    (row) =>
+      included.has(row.outletId) &&
+      row.date >= from &&
+      row.date < to &&
+      (platform === "all" || row.platform === platform),
+  );
+  const storedLag = rows.some((row) => row.lagBanner);
+  const restated = rows.some((row) => row.status === "restated");
+  const extraMissing = rows
+    .filter((row) => row.status === "missing" || row.status === "late")
+    .map((row) => row.date);
+  for (const value of values) {
+    if (restated) value.restated = true;
+    if (extraMissing.length > 0) {
+      value.missingDates = [...new Set([...value.missingDates, ...extraMissing])].sort();
+    }
+  }
+  if (platform === "zomato") return { lagBanner: null, restated };
+  if (storedLag) return { lagBanner: true, restated };
+  return { lagBanner: lag, restated };
 }
 
 function resolveOutlets(

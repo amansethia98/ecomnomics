@@ -193,7 +193,8 @@ What the Zomato settlement report contains (verified on real files): sheets `Sum
   `C Government charges (12 Taxes on service & payment mechanism fees, 13 TCS, 14 TDS 194O amount, 15 GST paid by Zomato u/s 9(5))`;
   `D Other order level deductions` (customer compensation/recoupment, rejection penalty, delivery charges recovery,
   credit/debit note, promo recovery, extra inventory ads, loyalty redemption, express order fee, cash received,
-  adjustments from previous weeks); `E Investment in growth services (19 Total Ads (inc. 18% GST), 20 Total Dining Ads
+  adjustments from previous weeks — the stored `complaints_cancellation_charges_paise` figure is the
+  complaints/compensation/recoupment line, not this D total); `E Investment in growth services (19 Total Ads (inc. 18% GST), 20 Total Dining Ads
   (inc. 18% GST), 21 Miscellaneous services)`; `F Investment in Hyperpure`; `G Other Deductions`;
   `H Total Additions (24 Cancellation refund, 25 Tip for kitchen staff, 26 TDS 194H and other Res id level additions,
   27 Restaurant-level service fees rebate)`; `I Net Payout (A − B − C − D − E − F − G + H)`; settlement breakdown

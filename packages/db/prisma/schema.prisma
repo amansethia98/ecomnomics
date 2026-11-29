@@ -2787,6 +2787,7 @@ model Restaurant {
   outletDayAnswers OutletDayAnswer[]
   offerCampaignRows OfferCampaignRow[]
   ownerLicence    OwnerLicence?
+  dataHealthDays  DataHealthDay[]
 
   @@unique([id, spaceId])
   @@map("restaurants")
@@ -2822,6 +2823,7 @@ model Outlet {
   opsAlerts           OpsAlert[]
   outletDayAnswers    OutletDayAnswer[]
   offerCampaignRows   OfferCampaignRow[]
+  dataHealthDays      DataHealthDay[]
 
   @@unique([id, spaceId])
   @@index([spaceId])
@@ -3592,4 +3594,29 @@ model MetricRelabelAttempt {
   @@unique([outletId, findingId, periodStart, night], map: "metric_relabel_attempts_night_key")
   @@index([spaceId], map: "metric_relabel_attempts_space_idx")
   @@map("metric_relabel_attempts")
+}
+
+/// Per restaurant, platform and civil day: fresh, late, missing, or restated.
+/// A missing day must never be shown as zero. Not applied to the live database
+/// until Aman says yes.
+model DataHealthDay {
+  id              String     @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId         String
+  outletId        String
+  outlet          Outlet     @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform        String
+  date            DateTime   @db.Date
+  status          String
+  lagBanner       Boolean    @default(false)
+  fetchId         String?
+  previousFetchId String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+
+  @@unique([outletId, platform, date])
+  @@index([spaceId])
+  @@index([restaurantId, outletId, platform, date])
+  @@map("data_health_days")
 }
