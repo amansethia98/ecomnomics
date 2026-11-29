@@ -272,6 +272,7 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
   const platforms = query.platform === "all" ? (["zomato", "swiggy"] as const) : [query.platform];
   const selected = resolveOutlets(input, days, platforms);
   const included = new Set(selected.filter((outlet) => outlet.included).map((outlet) => outlet.id));
+  const occupied = occupiedDays(input, included);
   const window = readWindow(input, query.from, query.to, included, platforms, days);
   const dayFacts = new Map<string, OwnerMetricFact[]>();
   const otherFacts: OwnerMetricFact[] = [];
@@ -322,7 +323,7 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
     query.platform,
     lagBanner(input, query.from, query.to, included),
     window.values,
-    isBlankWindow(input, included, query.from, query.to),
+    isBlankWindow(input, included, query.from, query.to, occupied),
   );
   if (series) {
     for (const point of series) {
@@ -334,7 +335,7 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
         query.platform,
         lagBanner(input, point.from, point.to, included),
         point.values,
-        isBlankWindow(input, included, point.from, point.to),
+        isBlankWindow(input, included, point.from, point.to, occupied),
       );
       if (window.values.some((value) => value.restated) || stored.restated) {
         point.restated = point.restated || stored.restated;
@@ -348,7 +349,7 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
   const compared = query.compare ? readComparison(input, included, platforms, query.compare) : null;
   const completeDays = completeDayInputs(input, included, platforms, query.from, query.to);
   const lastComplete = lastCompleteDay(completeDays, query.from, query.to);
-  const headline = readHeadline(input, included, platforms, completeDays);
+  const headline = readHeadline(input, included, platforms, completeDays, occupied);
   return {
     basis: query.basis,
     platform: query.platform,
@@ -415,12 +416,49 @@ function applyStoredHealth(
   return { lagBanner: lag, restated };
 }
 
+function occupiedDays(input: OwnerMetricsInput, included: ReadonlySet<string>): Set<string> {
+  const days = new Set<string>();
+  const addRange = (start: string, end: string) => {
+    for (const day of daysBetween(start, end)) days.add(day);
+  };
+  for (const fact of input.facts) {
+    if (!included.has(fact.outletId)) continue;
+    if (fact.granularity === "day") days.add(fact.date);
+    else addRange(fact.date, fact.periodEnd);
+  }
+  for (const fetch of input.fetches) {
+    if (included.has(fetch.outletId)) addRange(fetch.from, fetch.to);
+  }
+  for (const row of input.healthDays ?? []) {
+    if (included.has(row.outletId)) days.add(row.date);
+  }
+  for (const order of input.orders) {
+    if (!included.has(order.outletId)) continue;
+    days.add(order.orderDate);
+    if (order.settlementDate) days.add(order.settlementDate);
+  }
+  for (const cycle of input.cycles) {
+    if (included.has(cycle.outletId) && cycle.settlementDate) days.add(cycle.settlementDate);
+  }
+  for (const mark of input.history) {
+    if (included.has(mark.outletId)) addRange(mark.from, mark.to);
+  }
+  return days;
+}
+
 function isBlankWindow(
   input: OwnerMetricsInput,
   included: ReadonlySet<string>,
   from: string,
   to: string,
+  occupied?: ReadonlySet<string>,
 ): boolean {
+  if (occupied) {
+    for (const day of daysBetween(from, to)) {
+      if (occupied.has(day)) return false;
+    }
+    return true;
+  }
   const inWindow = (start: string, end = addIsoDays(start, 1)) => start < to && end > from;
   const facts = input.facts.some(
     (fact) =>
@@ -586,6 +624,16 @@ function rebuildFunnelRates(
   included: ReadonlySet<string>,
   values: OwnerMetricValue[],
 ): void {
+  if (
+    !values.some(
+      (value) =>
+        value.key === "impressions_to_menu_pct" ||
+        value.key === "menu_to_cart_pct" ||
+        value.key === "cart_to_orders_pct",
+    )
+  ) {
+    return;
+  }
   const drop = new Set(incomparableFunnelDays(funnelReadings(input, included, from, to)));
   const days = daysBetween(from, to);
   for (const value of values) {
@@ -639,29 +687,36 @@ function completeDayInputs(
   from: string,
   to: string,
 ): CompleteDayInput[] {
+  const healthBySlot = new Map<string, DataHealthStatus>();
+  for (const row of input.healthDays ?? []) {
+    if (!included.has(row.outletId) || row.date < from || row.date >= to) continue;
+    healthBySlot.set(`${row.platform}|${row.date}`, row.status);
+  }
+  const valueBySlot = new Map<string, { hasValue: boolean; hasSales: boolean }>();
+  for (const fact of input.facts) {
+    if (!included.has(fact.outletId) || fact.granularity !== "day") continue;
+    if (fact.date < from || fact.date >= to || fact.value == null) continue;
+    const slot = `${fact.platform}|${fact.date}`;
+    const current = valueBySlot.get(slot) ?? { hasValue: false, hasSales: false };
+    current.hasValue = true;
+    if (
+      (fact.key === "delivered_orders" ||
+        fact.key === "ops_sales_paise" ||
+        fact.key === "swiggy_net_sales_paise") &&
+      fact.value > 0
+    ) {
+      current.hasSales = true;
+    }
+    valueBySlot.set(slot, current);
+  }
   const rows: CompleteDayInput[] = [];
   for (const day of daysBetween(from, to)) {
     for (const platform of platforms) {
-      const health = (input.healthDays ?? []).find(
-        (row) => included.has(row.outletId) && row.platform === platform && row.date === day,
-      );
-      let hasValue = false;
-      let hasSales = false;
-      for (const fact of input.facts) {
-        if (!included.has(fact.outletId) || fact.platform !== platform) continue;
-        if (fact.granularity !== "day" || fact.date !== day || fact.value == null) continue;
-        hasValue = true;
-        if (
-          (fact.key === "delivered_orders" ||
-            fact.key === "ops_sales_paise" ||
-            fact.key === "swiggy_net_sales_paise") &&
-          fact.value > 0
-        ) {
-          hasSales = true;
-        }
-      }
-      const status = health?.status ?? (hasValue ? "fresh" : "missing");
-      rows.push({ date: day, status, hasValue, hasSales });
+      const slot = `${platform}|${day}`;
+      const found = valueBySlot.get(slot);
+      const hasValue = found?.hasValue === true;
+      const status = healthBySlot.get(slot) ?? (hasValue ? "fresh" : "missing");
+      rows.push({ date: day, status, hasValue, hasSales: found?.hasSales === true });
     }
   }
   return rows;
@@ -672,6 +727,7 @@ function readHeadline(
   included: ReadonlySet<string>,
   platforms: readonly MetricPlatform[],
   days: readonly CompleteDayInput[],
+  occupied?: ReadonlySet<string>,
 ): OwnerMetricsHeadline | null {
   const range = lastDaysWithSales(days, input.query.from, input.query.to, 7);
   if (!range) return null;
@@ -691,7 +747,7 @@ function readHeadline(
     input.query.platform,
     lagBanner(input, range.from, range.to, included),
     window.values,
-    isBlankWindow(input, included, range.from, range.to),
+    isBlankWindow(input, included, range.from, range.to, occupied),
   );
   sanitizeOfferOrderValues(window.values);
   return {
@@ -773,7 +829,7 @@ function readComparison(
     input.query.platform,
     lagBanner(input, range.from, range.to, included),
     window.values,
-    isBlankWindow(input, included, range.from, range.to),
+    isBlankWindow(input, included, range.from, range.to, occupiedDays(input, included)),
   );
   sanitizeOfferOrderValues(window.values);
   return { kind, from: range.from, to: range.to, values: window.values };
