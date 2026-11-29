@@ -22,6 +22,11 @@ export interface OfferCampaignRow {
   discountPaise: number | null;
   salesPaise: number | null;
   source: OfferCampaignSource;
+  /** Set on /metrics reads so a multi-outlet response can be split by outlet. */
+  outletId?: string;
+  /** Offer orders that fail the sanity check are returned as not_available, never invented. */
+  status?: "ok" | "not_available";
+  reason?: string;
 }
 
 export interface OfferCampaignParse {

@@ -1,5 +1,10 @@
-import type { OwnerMetricsQuery, OwnerMetricsResponse } from "@rakazo/contracts";
-import { civilRangeBounds, indiaCivilDate } from "@rakazo/contracts";
+import type { OfferCampaignRow, OwnerMetricsQuery, OwnerMetricsResponse } from "@rakazo/contracts";
+import {
+  civilRangeBounds,
+  comparisonRange,
+  indiaCivilDate,
+  isHiddenOnOwnerScreen,
+} from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
@@ -41,8 +46,13 @@ export async function readOwnerMetricsForMember(
   if (!restaurant) {
     throw new RestaurantAgentError("not_found", 404, "Restaurant not found.");
   }
+  const keys = query.keys.filter((key) => !isHiddenOnOwnerScreen(key));
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
-    readOwnerMetrics(db, { restaurantId: restaurant.id, spaceId: restaurant.spaceId }, query),
+    readOwnerMetrics(
+      db,
+      { restaurantId: restaurant.id, spaceId: restaurant.spaceId },
+      { ...query, keys },
+    ),
   );
 }
 
@@ -58,18 +68,30 @@ export async function readOwnerMetrics(
 ): Promise<OwnerMetricsResponse> {
   const started = performance.now();
   const outlets = await db.outlet.findMany({
-    where: { restaurantId: scope.restaurantId, spaceId: scope.spaceId },
-    select: { id: true, name: true },
+    where: {
+      restaurantId: scope.restaurantId,
+      spaceId: scope.spaceId,
+      ...(query.outletIds ? { id: { in: query.outletIds } } : { active: true }),
+    },
+    select: { id: true, name: true, active: true },
     orderBy: { name: "asc" },
   });
   const known = new Set(outlets.map((outlet) => outlet.id));
   if (query.outletIds?.some((id) => !known.has(id))) {
     throw new RestaurantAgentError("unknown_outlet", 422, "Outlet is not part of this restaurant.");
   }
+  if (query.outletIds && outlets.some((outlet) => !outlet.active)) {
+    throw new RestaurantAgentError("unknown_outlet", 422, "Outlet is not part of this restaurant.");
+  }
   const outletIds = query.outletIds ?? outlets.map((outlet) => outlet.id);
   await applyLabelAging(db, scope);
   const platforms = query.platform === "all" ? [...PLATFORMS] : [query.platform];
-  const range = civilRangeBounds(query.from, query.to);
+  let loadFrom = query.from;
+  if (query.compare) {
+    const previousStart = comparisonRange(query.from, query.to, query.compare).from;
+    if (previousStart < loadFrom) loadFrom = previousStart;
+  }
+  const range = civilRangeBounds(loadFrom, query.to);
   const keys = ownerMetricLoadKeys(query.keys);
   const where = {
     restaurantId: scope.restaurantId,
@@ -78,121 +100,147 @@ export async function readOwnerMetrics(
     platform: { in: platforms },
     supersededAt: null,
   };
-  const [facts, history, fetches, orders, adjustments, cycles, healthRows] = await Promise.all([
-    loadMetricFacts(db, scope, outletIds, platforms, keys, range.start, range.end),
-    db.metricValue.findMany({
-      where: {
-        restaurantId: scope.restaurantId,
-        spaceId: scope.spaceId,
-        outletId: { in: outletIds },
-        platform: { in: platforms },
-        key: { in: keys },
-        supersededAt: { not: null },
-        periodStart: { lt: range.end },
-        periodEnd: { gt: range.start },
-      },
-      select: {
-        outletId: true,
-        platform: true,
-        key: true,
-        granularity: true,
-        periodStart: true,
-        periodEnd: true,
-      },
-    }),
-    db.metricFetch.findMany({
-      where: {
-        restaurantId: scope.restaurantId,
-        spaceId: scope.spaceId,
-        outletId: { in: outletIds },
-        platform: { in: platforms },
-        status: "stored",
-        requestedPeriodStart: { lt: range.end },
-        requestedPeriodEnd: { gt: range.start },
-      },
-      select: {
-        outletId: true,
-        platform: true,
-        status: true,
-        requestedPeriodStart: true,
-        requestedPeriodEnd: true,
-        missingPeriods: true,
-      },
-    }),
-    db.payoutOrder.findMany({
-      where: {
-        ...where,
-        OR: [
-          { orderDate: { gte: range.start, lt: range.end } },
-          { settlementDate: { gte: range.start, lt: range.end } },
-        ],
-      },
-      select: {
-        outletId: true,
-        platform: true,
-        orderDate: true,
-        settlementStatus: true,
-        settlementDate: true,
-        utrLast4: true,
-        category: true,
-        customerHash: true,
-        grossSalesPaise: true,
-        discountPaise: true,
-        commissionPaise: true,
-        platformFeesPaise: true,
-        taxesPaise: true,
-        tdsPaise: true,
-        tcsPaise: true,
-        cvPaise: true,
-        gstCollectedPaise: true,
-        complaintsCancellationChargesPaise: true,
-        netPayoutPaise: true,
-        paidAmountPaise: true,
-        pendingFields: true,
-      },
-    }),
-    db.payoutAdjustment.findMany({
-      where,
-      select: {
-        outletId: true,
-        platform: true,
-        type: true,
-        periodFrom: true,
-        periodTo: true,
-        amountPaise: true,
-        bookedCycle: true,
-      },
-    }),
-    db.payoutCycle.findMany({
-      where,
-      select: {
-        outletId: true,
-        platform: true,
-        cycleId: true,
-        settlementStatus: true,
-        settlementDate: true,
-        utrLast4: true,
-        platformNetPayoutPaise: true,
-        paidAmountPaise: true,
-      },
-    }),
-    db.dataHealthDay.findMany({
-      where: {
-        restaurantId: scope.restaurantId,
-        spaceId: scope.spaceId,
-        outletId: { in: outletIds },
-        platform: { in: platforms },
-        date: { gte: range.start, lt: range.end },
-      },
-      select: {
-        outletId: true,
-        platform: true,
-        date: true,
-        status: true,
-        lagBanner: true,
-      },
-    }),
-  ]);
+  const [facts, history, fetches, orders, adjustments, cycles, healthRows, offerRows] =
+    await Promise.all([
+      loadMetricFacts(db, scope, outletIds, platforms, keys, range.start, range.end),
+      db.metricValue.findMany({
+        where: {
+          restaurantId: scope.restaurantId,
+          spaceId: scope.spaceId,
+          outletId: { in: outletIds },
+          platform: { in: platforms },
+          key: { in: keys },
+          supersededAt: { not: null },
+          periodStart: { lt: range.end },
+          periodEnd: { gt: range.start },
+        },
+        select: {
+          outletId: true,
+          platform: true,
+          key: true,
+          granularity: true,
+          periodStart: true,
+          periodEnd: true,
+        },
+      }),
+      db.metricFetch.findMany({
+        where: {
+          restaurantId: scope.restaurantId,
+          spaceId: scope.spaceId,
+          outletId: { in: outletIds },
+          platform: { in: platforms },
+          status: "stored",
+          requestedPeriodStart: { lt: range.end },
+          requestedPeriodEnd: { gt: range.start },
+        },
+        select: {
+          outletId: true,
+          platform: true,
+          status: true,
+          requestedPeriodStart: true,
+          requestedPeriodEnd: true,
+          missingPeriods: true,
+        },
+      }),
+      db.payoutOrder.findMany({
+        where: {
+          ...where,
+          OR: [
+            { orderDate: { gte: range.start, lt: range.end } },
+            { settlementDate: { gte: range.start, lt: range.end } },
+          ],
+        },
+        select: {
+          outletId: true,
+          platform: true,
+          orderDate: true,
+          settlementStatus: true,
+          settlementDate: true,
+          utrLast4: true,
+          category: true,
+          customerHash: true,
+          grossSalesPaise: true,
+          discountPaise: true,
+          commissionPaise: true,
+          platformFeesPaise: true,
+          taxesPaise: true,
+          tdsPaise: true,
+          tcsPaise: true,
+          cvPaise: true,
+          gstCollectedPaise: true,
+          complaintsCancellationChargesPaise: true,
+          netPayoutPaise: true,
+          paidAmountPaise: true,
+          pendingFields: true,
+        },
+      }),
+      db.payoutAdjustment.findMany({
+        where,
+        select: {
+          outletId: true,
+          platform: true,
+          type: true,
+          periodFrom: true,
+          periodTo: true,
+          amountPaise: true,
+          bookedCycle: true,
+        },
+      }),
+      db.payoutCycle.findMany({
+        where,
+        select: {
+          outletId: true,
+          platform: true,
+          cycleId: true,
+          settlementStatus: true,
+          settlementDate: true,
+          utrLast4: true,
+          platformNetPayoutPaise: true,
+          paidAmountPaise: true,
+        },
+      }),
+      db.dataHealthDay.findMany({
+        where: {
+          restaurantId: scope.restaurantId,
+          spaceId: scope.spaceId,
+          outletId: { in: outletIds },
+          platform: { in: platforms },
+          date: { gte: range.start, lt: range.end },
+        },
+        select: {
+          outletId: true,
+          platform: true,
+          date: true,
+          status: true,
+          lagBanner: true,
+        },
+      }),
+      query.includeOffers === true
+        ? db.offerCampaignRow.findMany({
+            where: {
+              restaurantId: scope.restaurantId,
+              spaceId: scope.spaceId,
+              outletId: { in: outletIds },
+              platform: { in: platforms },
+              supersededAt: null,
+              periodStart: { lt: range.end },
+              periodEnd: { gt: range.start },
+            },
+            select: {
+              outletId: true,
+              platform: true,
+              periodStart: true,
+              periodEnd: true,
+              offerName: true,
+              offerCode: true,
+              orders: true,
+              discountPaise: true,
+              salesPaise: true,
+              source: true,
+            },
+          })
+        : Promise.resolve([]),
+    ]);
   const cycleById = new Map(cycles.map((cycle) => [cycle.cycleId, cycle]));
   const response = assembleOwnerMetrics({
     query,
@@ -269,6 +317,30 @@ export async function readOwnerMetrics(
       return [cycleFact({ ...row, platform })];
     }),
     healthDays: storedHealthDays(healthRows),
+    offers: offerRows.flatMap((row) => {
+      if (row.platform !== "zomato" && row.platform !== "swiggy") return [];
+      if (
+        row.source !== "zomato_track_offers" &&
+        row.source !== "swiggy_coupon_performance" &&
+        row.source !== "swiggy_discount_summary"
+      ) {
+        return [];
+      }
+      return [
+        {
+          outletId: row.outletId,
+          platform: row.platform,
+          periodStart: indiaCivilDate(row.periodStart),
+          periodEnd: indiaCivilDate(row.periodEnd),
+          offerName: row.offerName,
+          offerCode: row.offerCode,
+          orders: row.orders,
+          discountPaise: row.discountPaise == null ? null : Number(row.discountPaise),
+          salesPaise: row.salesPaise == null ? null : Number(row.salesPaise),
+          source: row.source,
+        } satisfies OfferCampaignRow,
+      ];
+    }),
   });
   getLogger().info("owner.metrics.read", {
     durationMs: Math.round(performance.now() - started),

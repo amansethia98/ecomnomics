@@ -1,4 +1,5 @@
 import * as z from "zod";
+import type { DataHealthStatus } from "./data-health.js";
 import { daysBetween } from "./metric-dates.js";
 import type {
   AggregationKind,
@@ -7,6 +8,9 @@ import type {
   MetricUnit,
 } from "./metric-dictionary.js";
 import { METRIC_KEYS } from "./metric-dictionary.js";
+import type { OfferCampaignRow } from "./offer-campaigns.js";
+import type { OwnerCompare } from "./owner-shown-metrics.js";
+import { OWNER_COMPARES } from "./owner-shown-metrics.js";
 
 const METRIC_BASES = ["order_date", "settlement_date"] as const;
 
@@ -26,6 +30,8 @@ export type OwnerPlatform = (typeof OWNER_PLATFORMS)[number];
 
 export const OWNER_GRAINS = ["day", "week_mon_sun", "week_sun_sat", "month"] as const;
 export type OwnerGrain = (typeof OWNER_GRAINS)[number];
+
+export { OWNER_COMPARES, type OwnerCompare } from "./owner-shown-metrics.js";
 
 export const MAX_OWNER_RANGE_DAYS = 400;
 export const MAX_OWNER_KEYS = 100;
@@ -48,6 +54,12 @@ export const OwnerMetricsQuerySchema = z
       })
       .optional(),
     likeForLike: z.boolean(),
+    compare: z
+      .enum(OWNER_COMPARES, {
+        error: "compare must be wow, mom, or same_weekday.",
+      })
+      .optional(),
+    includeOffers: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -138,6 +150,8 @@ export interface OwnerMetricValue {
   partialDates: string[];
   provisional: boolean;
   restated: boolean;
+  /** From data_health_days for this value's window. empty = no stored rows in this window. */
+  health: DataHealthStatus | "mixed" | "empty";
 }
 
 export interface OwnerAdjustmentLine {
@@ -158,6 +172,26 @@ export interface OwnerMetricsSeriesPoint {
   provisional: boolean;
   values: OwnerMetricValue[];
   adjustments: OwnerAdjustmentLine;
+  /** Civil days in this bucket, on week grains only. */
+  daysInWeek?: number;
+  /** True when a week bucket has fewer than 7 civil days (a clipped edge week). */
+  isPartialWeek?: boolean;
+}
+
+/** Headline tiles use the last seven complete days that have sales. */
+export interface OwnerMetricsHeadline {
+  kind: "last_7_days_with_sales";
+  from: string;
+  to: string;
+  lastCompleteDay: string;
+  values: OwnerMetricValue[];
+}
+
+export interface OwnerMetricsCompare {
+  kind: OwnerCompare;
+  from: string;
+  to: string;
+  values: OwnerMetricValue[];
 }
 
 export interface OwnerMetricsResponse {
@@ -167,6 +201,12 @@ export interface OwnerMetricsResponse {
   to: string;
   grain: OwnerGrain | null;
   likeForLike: boolean;
+  compare: OwnerMetricsCompare | null;
+  includeOffers: boolean;
+  /** Last complete civil day in the requested window. Null when none is complete. */
+  lastCompleteDay: string | null;
+  /** Last seven complete days with sales, ending at lastCompleteDay. Trailing pending days stay out. */
+  headline: OwnerMetricsHeadline | null;
   provisional: boolean;
   lagBanner: boolean | null;
   outlets: Array<{
@@ -194,6 +234,8 @@ export interface OwnerMetricsResponse {
     grossSalesPaise: number;
     netPayoutPaise: number;
   }>;
+  /** Present when includeOffers is true. Missing cells stay null, never 0. */
+  offers: OfferCampaignRow[] | null;
 }
 
 function realDate(value: string): boolean {

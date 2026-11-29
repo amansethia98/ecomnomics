@@ -147,7 +147,9 @@ describePostgres("owner profile read (PostgreSQL)", () => {
     expect(response.status).toBe(200);
     const body = await response.json();
     const text = JSON.stringify(body);
-    expect(text).not.toMatch(/password|cookie|zomatoResId|swiggyRid|900001|900002/i);
+    expect(text).not.toMatch(/password|cookie|zomatoResId|swiggyRid/i);
+    // Partner IDs as JSON string values only — a cuid may contain the same digits.
+    expect(text).not.toMatch(/"(900001|900002)"/);
     expect(body.outlets).toEqual([
       {
         id: outletA,

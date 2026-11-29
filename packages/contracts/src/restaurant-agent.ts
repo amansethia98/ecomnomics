@@ -59,6 +59,8 @@ export {
   swiggyFirstUnclosedDay,
   valueForHealth,
 } from "./data-health.js";
+export type { DashReading, DashState } from "./funnel-gap.js";
+export { incomparableFunnelDays } from "./funnel-gap.js";
 export * from "./mealtime-parse.js";
 export {
   addIsoDays,
@@ -133,8 +135,11 @@ export { planReplaceWindow } from "./metric-window.js";
 export * from "./offer-campaigns.js";
 export type {
   OwnerAdjustmentLine,
+  OwnerCompare,
   OwnerGrain,
+  OwnerMetricsCompare,
   OwnerMetricsGap,
+  OwnerMetricsHeadline,
   OwnerMetricsQuery,
   OwnerMetricsResponse,
   OwnerMetricsSeriesPoint,
@@ -144,11 +149,27 @@ export type {
 export {
   MAX_OWNER_KEYS,
   MAX_OWNER_RANGE_DAYS,
+  OWNER_COMPARES,
   OWNER_GRAINS,
   OWNER_PLATFORMS,
   OwnerMetricsQuerySchema,
   ownerMetricsErrorMessage,
 } from "./owner-metrics.js";
+export type {
+  CompleteDayInput,
+  MetricAddability,
+  OwnerShownMetricKey,
+} from "./owner-shown-metrics.js";
+export {
+  canSumAcrossDays,
+  comparisonRange,
+  isCompleteHealthDay,
+  lastCompleteDay,
+  lastDaysWithSales,
+  metricAddability,
+  OWNER_SHOWN_METRIC_KEYS,
+  saneOfferOrders,
+} from "./owner-shown-metrics.js";
 export {
   NO_CUSTOMER_HASH,
   NO_SETTLED_AMOUNT,

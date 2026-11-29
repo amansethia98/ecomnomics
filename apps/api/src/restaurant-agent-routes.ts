@@ -202,6 +202,8 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
       const namedKeys = requested.length > 0;
       // Omitting keys keeps the previous call: every dictionary key, for the named outlet.
       // The placeholder key lets the shared schema check the dates. The 100-key cap applies when keys are sent.
+      const compare = c.req.query("compare");
+      const includeOffers = c.req.query("includeOffers");
       const input = OwnerMetricsQuerySchema.parse({
         platform: platform === "combined" ? "all" : platform,
         from: c.req.query("from"),
@@ -211,6 +213,10 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
         likeForLike: likeForLike === "true",
         ...(outletIds ? { outletIds } : namedKeys ? {} : { outletIds: [] }),
         ...(grain ? { grain } : {}),
+        ...(compare ? { compare } : {}),
+        ...(includeOffers === "true" || includeOffers === "false"
+          ? { includeOffers: includeOffers === "true" }
+          : {}),
       });
       return c.json(
         await readOwnerMetrics(
