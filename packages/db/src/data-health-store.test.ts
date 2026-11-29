@@ -214,8 +214,11 @@ describe("file-store ingest writes data_health_days", () => {
             null) as never;
         },
         async create(args: { data: Record<string, unknown> }) {
-          const data = { id: `id-${rows.size + 1}`, ...args.data };
-          rows.set(key(String(data.outletId), String(data.platform), data.date as Date), data);
+          const data: Record<string, unknown> = { id: `id-${rows.size + 1}`, ...args.data };
+          rows.set(
+            key(String(data["outletId"]), String(data["platform"]), data["date"] as Date),
+            data,
+          );
         },
         async update(args: { where: { id: string }; data: Record<string, unknown> }) {
           for (const [k, row] of rows) {
