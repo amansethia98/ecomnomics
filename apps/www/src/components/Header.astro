@@ -79,11 +79,13 @@ function isCurrent(href: string): boolean {
       <span aria-hidden="true">★</span>
       <span>{starsLabel}</span>
     </a>
+    {APP_URL ? (
     <div class="site-header__cta">
       <a class="button button--primary button--small" href={APP_URL}>
         {copy.getStarted}
       </a>
     </div>
+    ) : null}
     <details class="site-menu" data-site-menu>
       <summary class="site-menu__toggle" aria-label={copy.menu}>
         <svg class="site-menu__icon site-menu__icon--open" viewBox="0 0 20 20" aria-hidden="true">

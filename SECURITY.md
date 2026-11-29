@@ -2,7 +2,7 @@
 
 ## Reporting vulnerabilities
 
-Email **security@rakazo.com** only. Do not open public GitHub issues for security bugs.
+Do not open public GitHub issues for security bugs. There is no public mailbox listed here.
 
 Please include:
 
@@ -12,14 +12,9 @@ Please include:
 
 We will acknowledge your report and work on a fix. Please do not file a public issue for unfixed vulnerabilities.
 
-## Other contact
-
-- General support: **support@rakazo.com**
-- Maintainer: **elie@rakazo.com**
-
 ## Scope
 
-This policy covers the Rakazo self-hosted product in **this repository**.
+This policy covers the Ecomnomics self-hosted product in **this repository**.
 
 Out of scope:
 

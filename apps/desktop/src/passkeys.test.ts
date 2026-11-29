@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { associatedPasskeyRpIds, PASSKEY_RP_ID, passkeyEntitlements } from "./passkeys.js";
-import { RAKAZO_CLOUD_URL } from "./setup-config.js";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { associatedPasskeyRpIds, PASSKEY_RP_ID } from "./passkeys.js";
 
 const root = path.resolve(import.meta.dirname, "..");
 const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as {
@@ -11,8 +10,8 @@ const pkg = JSON.parse(readFileSync(path.join(root, "package.json"), "utf8")) as
 const base = readFileSync(path.join(root, pkg.build.mac.entitlements), "utf8");
 
 describe("associatedPasskeyRpIds", () => {
-  const resourcesPath = "/Applications/Rakazo.app/Contents/Resources";
-  const profile = "/Applications/Rakazo.app/Contents/embedded.provisionprofile";
+  const resourcesPath = "/Applications/Ecomnomics.app/Contents/Resources";
+  const profile = "/Applications/Ecomnomics.app/Contents/embedded.provisionprofile";
 
   it("lists the hosted domain only for a packaged macOS app with an embedded profile", () => {
     const exists = (file: string) => file === profile;
@@ -37,6 +36,17 @@ describe("associatedPasskeyRpIds", () => {
 });
 
 describe("passkeyEntitlements", () => {
+  let passkeyEntitlements: typeof import("./passkeys.js").passkeyEntitlements;
+  beforeAll(async () => {
+    vi.stubEnv("RAKAZO_PASSKEY_RP_ID", "example.com");
+    vi.resetModules();
+    ({ passkeyEntitlements } = await import("./passkeys.js"));
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
   it("adds the application identifier and webcredentials domain to the base entitlements", () => {
     const plist = passkeyEntitlements(base, "ABCDE12345", pkg.build.appId);
     expect(plist.startsWith(base.slice(0, base.lastIndexOf("</dict>")).trimEnd())).toBe(true);
@@ -44,13 +54,13 @@ describe("passkeyEntitlements", () => {
       "<key>com.apple.application-identifier</key>\n    <string>ABCDE12345.dev.rakazo.desktop</string>",
     );
     expect(plist).toContain(
-      `<key>com.apple.developer.associated-domains</key>\n    <array>\n      <string>webcredentials:${PASSKEY_RP_ID}</string>\n    </array>\n  </dict>\n</plist>`,
+      `<key>com.apple.developer.associated-domains</key>\n    <array>\n      <string>webcredentials:example.com</string>\n    </array>\n  </dict>\n</plist>`,
     );
   });
 
   it("marks a development build that fetches the association itself in developer mode", () => {
     const plist = passkeyEntitlements(base, "ABCDE12345", pkg.build.appId, { developerMode: true });
-    expect(plist).toContain(`<string>webcredentials:${PASSKEY_RP_ID}?mode=developer</string>`);
+    expect(plist).toContain(`<string>webcredentials:example.com?mode=developer</string>`);
     expect(plist).toContain("<key>com.apple.security.get-task-allow</key>\n    <true/>\n  </dict>");
     expect(passkeyEntitlements(base, "ABCDE12345", pkg.build.appId)).not.toContain(
       "get-task-allow",
@@ -87,7 +97,7 @@ describe("self-hosted passkey domain", () => {
 
   it("defaults to the hosted server's domain", async () => {
     const passkeys = await load("");
-    expect(passkeys.PASSKEY_RP_ID).toBe(new URL(RAKAZO_CLOUD_URL).hostname);
+    expect(passkeys.PASSKEY_RP_ID).toBe("");
   });
 
   it("associates the build with RAKAZO_PASSKEY_RP_ID", async () => {

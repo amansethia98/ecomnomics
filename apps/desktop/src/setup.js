@@ -54,10 +54,10 @@
   const PHASE_LABELS = {
     "checking-docker": t("Getting ready…"),
     preparing: t("Getting ready…"),
-    pulling: t("Downloading Rakazo…"),
-    starting: t("Starting Rakazo…"),
+    pulling: t("Downloading Ecomnomics…"),
+    starting: t("Starting Ecomnomics…"),
     "waiting-healthy": t("Almost ready…"),
-    ready: t("Rakazo is ready."),
+    ready: t("Ecomnomics is ready."),
   };
   const TERMINAL_PHASES = new Set([
     "idle",
@@ -339,7 +339,7 @@
       if (generation !== requestGeneration) return result;
       if (result.ok) {
         serverUrl.value = result.url;
-        setStatus(t("Rakazo answered at {url}.", { url: result.url }), "ok");
+        setStatus(t("Ecomnomics answered at {url}.", { url: result.url }), "ok");
       } else {
         setStatus(result.error ?? t("Could not reach that address."), "error");
       }
@@ -445,6 +445,12 @@
       if (state === null) throw new Error("Setup is not active");
       defaultLocalUrl = state.defaultLocalUrl;
       cloudUrl = state.cloudUrl;
+      const cloudChoice = document.querySelector('label[for="mode-cloud"]');
+      const cloudInput = document.getElementById("mode-cloud");
+      if (!cloudUrl) {
+        if (cloudChoice) cloudChoice.hidden = true;
+        if (cloudInput?.checked) document.getElementById("mode-new").checked = true;
+      }
       if (state.saved !== null) {
         const savedCloud = state.saved.mode === "existing" && state.saved.serverUrl === cloudUrl;
         const mode = savedCloud ? "cloud" : state.saved.mode;
@@ -475,7 +481,7 @@
         continueButton.focus();
       }
     } catch {
-      setStatus(t("Setup could not start. Quit Rakazo and try again."), "error");
+      setStatus(t("Setup could not start. Quit Ecomnomics and try again."), "error");
       setBusy(true);
     }
   }

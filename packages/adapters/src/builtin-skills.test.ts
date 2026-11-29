@@ -94,16 +94,18 @@ describe("Payout reconciliation", () => {
   });
 });
 
-describe("Rakazo skill", () => {
+describe("Ecomnomics skill", () => {
   it("links only to published docs pages", () => {
-    const skill = BUILTIN_AGENT_SKILLS.find((s) => s.name === "Rakazo")!;
+    const skill = BUILTIN_AGENT_SKILLS.find((s) => s.name === "Ecomnomics")!;
     const urls = [...skill.content.matchAll(/https?:\/\/\S+/g)].map((match) => match[0]);
     expect(urls).toEqual(RAKAZO_DOCS_URLS);
     for (const url of urls) {
       const slug =
-        url === "https://rakazo.com/docs.md"
+        url === "https://github.com/amansethia98/ecomnomics/blob/main/docs/getting-started.md"
           ? publishedSlugs[0]
-          : /^https:\/\/rakazo\.com\/docs\/([\w-]+)\.md$/.exec(url)?.[1];
+          : /^https:\/\/github\.com\/amansethia98\/ecomnomics\/blob\/main\/docs\/([\w-]+)\.md$/.exec(
+              url,
+            )?.[1];
       expect(publishedSlugs, url).toContain(slug);
       expect(existsSync(repoFile(`docs/${slug}.md`)), url).toBe(true);
     }

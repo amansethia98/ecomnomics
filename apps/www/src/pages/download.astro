@@ -22,15 +22,15 @@ const platforms = [
   })),
   { name: "iPhone, iPhone Duo, and iPad", action: "App Store", href: IOS_APP_URL, attr: "ios" },
   { name: "Android", action: "Google Play", href: ANDROID_APP_STORE_URL, attr: "android" },
-  { name: "Web", action: "Open", href: APP_URL, attr: "web" },
+  ...(APP_URL ? [{ name: "Web", action: "Open", href: APP_URL, attr: "web" }] : []),
 ];
 ---
 
-<BaseLayout title="Download · Rakazo" description="Get Rakazo for macOS, Windows, Linux, iPhone, iPhone Duo, iPad, Android, and the web.">
+<BaseLayout title="Download · Ecomnomics" description="Get Ecomnomics for macOS, Windows, Linux, iPhone, iPhone Duo, iPad, Android, and the web.">
   <div class="container">
     <Header starsLabel={starsLabel} />
     <main id="main" class="privacy-copy">
-      <h1>Download Rakazo</h1>
+      <h1>Download Ecomnomics</h1>
       <ul class="platform-list">
         {
           platforms.map((platform) => (
