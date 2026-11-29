@@ -823,4 +823,160 @@ describe("owner metrics read", () => {
     expect(result.values[0]?.value).toBe(4);
     expect(result.values[0]?.value).not.toBe(0);
   });
+
+  it("welcomes a restaurant that has no history yet with nulls, not zeros", () => {
+    const result = read({
+      query: query({
+        keys: ["delivered_orders", "ops_sales_paise"],
+        from: "2026-11-01",
+        to: "2026-11-08",
+      }),
+    });
+    expect(result.values.length).toBeGreaterThan(0);
+    for (const value of result.values) {
+      expect(value.value).toBeNull();
+      expect(value.health).toBe("empty");
+      expect(value.value).not.toBe(0);
+    }
+  });
+
+  it("leaves an inactive outlet out of the default total", () => {
+    const result = assembleOwnerMetrics({
+      today: "2026-02-01",
+      outlets: [
+        { id: "outlet-north", name: "North" },
+        { id: "outlet-closed", name: "Closed", active: false },
+      ],
+      facts: [
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          key: "delivered_orders",
+          date: "2026-01-01",
+          value: 3,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-01-02",
+        },
+        {
+          outletId: "outlet-closed",
+          platform: "zomato",
+          key: "delivered_orders",
+          date: "2026-01-01",
+          value: 9,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-01-02",
+        },
+      ],
+      fetches: [],
+      history: [],
+      orders: [],
+      adjustments: [],
+      cycles: [],
+      query: query({ keys: ["delivered_orders"], from: "2026-01-01", to: "2026-01-02" }),
+    });
+    expect(result.outlets.map((outlet) => outlet.id)).toEqual(["outlet-north"]);
+    expect(result.values[0]?.value).toBe(3);
+  });
+
+  it("returns a week-over-week block for the previous equal-length period", () => {
+    const result = read({
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-01-08",
+        to: "2026-01-15",
+        compare: "wow",
+      }),
+      facts: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          key: "delivered_orders",
+          date: "2026-01-08",
+          value: 4,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-01-09",
+        },
+        {
+          outletId: north.id,
+          platform: "zomato",
+          key: "delivered_orders",
+          date: "2026-01-01",
+          value: 2,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-01-02",
+        },
+      ],
+    });
+    expect(result.compare).toMatchObject({ kind: "wow", from: "2026-01-01", to: "2026-01-08" });
+    expect(result.compare?.values[0]?.value).toBe(2);
+    expect(result.values[0]?.value).toBe(4);
+  });
+
+  it("does not invent offer orders when they exceed delivered orders", () => {
+    const result = read({
+      query: query({
+        keys: ["delivered_orders", "offer_orders"],
+        from: "2026-01-01",
+        to: "2026-01-02",
+      }),
+      facts: [
+        {
+          outletId: north.id,
+          platform: "zomato",
+          key: "delivered_orders",
+          date: "2026-01-01",
+          value: 4,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-01-02",
+        },
+        {
+          outletId: north.id,
+          platform: "zomato",
+          key: "offer_orders",
+          date: "2026-01-01",
+          value: 9,
+          valueBoolean: null,
+          granularity: "day",
+          periodEnd: "2026-01-02",
+        },
+      ],
+    });
+    const offers = result.values.find((value) => value.key === "offer_orders");
+    expect(offers?.value).toBeNull();
+    expect(offers?.status).toBe("not_available");
+    expect(result.values.find((value) => value.key === "delivered_orders")?.value).toBe(4);
+  });
+
+  it("passes through offer rows without turning a missing cell into zero", () => {
+    const result = read({
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-01-01",
+        to: "2026-01-02",
+        includeOffers: true,
+      }),
+      offers: [
+        {
+          platform: "zomato",
+          periodStart: "2026-01-01",
+          periodEnd: "2026-01-02",
+          offerName: "Demo lunch deal",
+          offerCode: "DEMO10",
+          orders: null,
+          discountPaise: 100,
+          salesPaise: null,
+          source: "zomato_track_offers",
+        },
+      ],
+    });
+    expect(result.offers).toHaveLength(1);
+    expect(result.offers?.[0]?.orders).toBeNull();
+    expect(result.offers?.[0]?.salesPaise).toBeNull();
+    expect(result.offers?.[0]?.discountPaise).toBe(100);
+  });
 });

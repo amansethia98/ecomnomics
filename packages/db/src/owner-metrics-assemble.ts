@@ -3,6 +3,7 @@ import type {
   DataHealthStatus,
   MetricAccuracy,
   MetricPlatform,
+  OfferCampaignRow,
   OwnerAdjustmentLine,
   OwnerGrain,
   OwnerMetricsGap,
@@ -15,6 +16,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   addIsoDays,
+  comparisonRange,
   DATA_HEALTH_STATUSES,
   daysBetween,
   indiaCivilDate,
@@ -27,6 +29,7 @@ import {
   NOT_SETTLEMENT_FIGURE,
   NOT_ZOMATO_CUSTOMERS,
   rollupMetrics,
+  saneOfferOrders,
 } from "@rakazo/contracts";
 
 const DERIVED_DEPENDENCIES: Record<string, readonly string[]> = {
@@ -97,6 +100,8 @@ const PER_OUTLET_KINDS = new Set<AggregationKind>([
 export interface OwnerOutletRef {
   id: string;
   name: string;
+  /** When false, the outlet is left out of default reads. Omitted means active. */
+  active?: boolean;
 }
 
 export interface OwnerMetricFact {
@@ -220,6 +225,7 @@ export interface OwnerMetricsInput {
   adjustments: readonly OwnerAdjustmentFact[];
   cycles: readonly OwnerCycleFact[];
   healthDays?: readonly OwnerHealthDay[];
+  offers?: readonly OfferCampaignRow[];
 }
 
 export function ownerMetricLoadKeys(keys: readonly string[]): string[] {
@@ -302,14 +308,30 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
     query.platform,
     lagBanner(input, query.from, query.to, included),
     window.values,
+    isBlankRestaurant(input),
   );
   if (series) {
     for (const point of series) {
+      applyStoredHealth(
+        input,
+        included,
+        point.from,
+        point.to,
+        query.platform,
+        lagBanner(input, point.from, point.to, included),
+        point.values,
+        isBlankRestaurant(input),
+      );
       if (window.values.some((value) => value.restated) || stored.restated) {
         point.restated = point.restated || stored.restated;
       }
     }
   }
+  sanitizeOfferOrderValues(window.values);
+  if (series) {
+    for (const point of series) sanitizeOfferOrderValues(point.values);
+  }
+  const compared = query.compare ? readComparison(input, included, platforms, query.compare) : null;
   return {
     basis: query.basis,
     platform: query.platform,
@@ -317,6 +339,8 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
     to: query.to,
     grain: query.grain ?? null,
     likeForLike: query.likeForLike,
+    compare: compared,
+    includeOffers: query.includeOffers === true,
     provisional:
       window.values.some((value) => value.provisional) ||
       window.lagTouches ||
@@ -331,6 +355,7 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
     settlements:
       query.basis === "settlement_date" ? settlementsIn(input, query.from, query.to, included) : [],
     categories: categoriesIn(input, query, included),
+    offers: query.includeOffers === true ? [...(input.offers ?? [])] : null,
   };
 }
 
@@ -342,6 +367,7 @@ function applyStoredHealth(
   platform: OwnerPlatform,
   lag: boolean | null,
   values: OwnerMetricValue[],
+  blank = false,
 ): { lagBanner: boolean | null; restated: boolean } {
   const rows = (input.healthDays ?? []).filter(
     (row) =>
@@ -360,10 +386,116 @@ function applyStoredHealth(
     if (extraMissing.length > 0) {
       value.missingDates = [...new Set([...value.missingDates, ...extraMissing])].sort();
     }
+    assignValueHealth(value, rows, blank);
   }
   if (platform === "zomato") return { lagBanner: null, restated };
   if (storedLag) return { lagBanner: true, restated };
   return { lagBanner: lag, restated };
+}
+
+function isBlankRestaurant(input: OwnerMetricsInput): boolean {
+  return (
+    input.facts.length === 0 &&
+    input.fetches.length === 0 &&
+    (input.healthDays?.length ?? 0) === 0 &&
+    input.orders.length === 0 &&
+    input.cycles.length === 0 &&
+    input.history.length === 0
+  );
+}
+
+function assignValueHealth(
+  value: OwnerMetricValue,
+  rows: readonly { date: string; status: DataHealthStatus; platform: MetricPlatform }[],
+  blank: boolean,
+): void {
+  if (blank) {
+    value.health = "empty";
+    if (value.value == null || value.value === 0) {
+      value.value = null;
+      if (value.status === "ok") {
+        value.status = "not_available";
+        value.reason = "No stored days in this range yet.";
+      }
+    }
+    return;
+  }
+  const statuses = new Set<DataHealthStatus>();
+  for (const row of rows) {
+    if (value.platform === "all" || row.platform === value.platform) statuses.add(row.status);
+  }
+  for (const date of value.missingDates) {
+    const known = rows.some(
+      (row) => row.date === date && (value.platform === "all" || row.platform === value.platform),
+    );
+    if (!known) statuses.add("missing");
+  }
+  if (statuses.size === 0) {
+    value.health =
+      value.missingDates.length === value.expectedDays && value.expectedDays > 0
+        ? "missing"
+        : "fresh";
+  } else if (statuses.size === 1) {
+    value.health = [...statuses][0] ?? "fresh";
+  } else {
+    value.health = "mixed";
+  }
+  const onlyAbsent = [...statuses].every((status) => status === "missing" || status === "late");
+  if (
+    onlyAbsent &&
+    statuses.size > 0 &&
+    value.coverageDays === 0 &&
+    (value.value == null || value.value === 0)
+  ) {
+    value.value = null;
+    if (value.status === "ok") {
+      value.status = "not_available";
+      value.reason =
+        value.health === "late" ? "This period is not in yet." : "This period was not reported.";
+    }
+  }
+}
+
+function sanitizeOfferOrderValues(values: OwnerMetricValue[]): void {
+  const delivered = new Map<string, number | null>();
+  for (const value of values) {
+    if (value.key === "delivered_orders") delivered.set(value.platform, value.value);
+  }
+  for (const value of values) {
+    if (value.key !== "offer_orders" || value.value == null) continue;
+    const checked = saneOfferOrders(
+      value.value,
+      delivered.get(value.platform) ?? delivered.get("all") ?? null,
+    );
+    if (checked.value == null) {
+      value.value = null;
+      value.status = "not_available";
+      value.reason = checked.reason;
+    }
+  }
+}
+
+function readComparison(
+  input: OwnerMetricsInput,
+  included: ReadonlySet<string>,
+  platforms: readonly MetricPlatform[],
+  kind: NonNullable<OwnerMetricsQuery["compare"]>,
+): OwnerMetricsResponse["compare"] {
+  const range = comparisonRange(input.query.from, input.query.to, kind);
+  const days = daysBetween(range.from, range.to);
+  const window = readWindow(input, range.from, range.to, included, platforms, days);
+  applyStoredHealth(
+    input,
+    included,
+    range.from,
+    range.to,
+    input.query.platform,
+    lagBanner(input, range.from, range.to, included),
+    window.values,
+    isBlankRestaurant(input),
+  );
+  sanitizeOfferOrderValues(window.values);
+  return { kind, from: range.from, to: range.to, values: window.values };
 }
 
 function resolveOutlets(
@@ -371,9 +503,11 @@ function resolveOutlets(
   days: readonly string[],
   platforms: readonly MetricPlatform[],
 ): OwnerMetricsResponse["outlets"] {
-  const listed = input.query.outletIds
-    ? input.outlets.filter((outlet) => input.query.outletIds?.includes(outlet.id))
-    : input.outlets;
+  const listed = (
+    input.query.outletIds
+      ? input.outlets.filter((outlet) => input.query.outletIds?.includes(outlet.id))
+      : input.outlets
+  ).filter((outlet) => outlet.active !== false);
   return listed.map((outlet) => {
     const partialDates = uncoveredDays(input, outlet.id, days, platforms);
     const partial = partialDates.length > 0;
@@ -1564,6 +1698,7 @@ function fromRollup(value: RollupValue, expectedDays: number): OwnerMetricValue 
     partialDates: value.partialDays,
     provisional: false,
     restated: false,
+    health: "fresh",
   };
 }
 
@@ -1592,6 +1727,7 @@ function okValue(
     partialDates: [],
     provisional: false,
     restated: false,
+    health: "fresh",
   };
 }
 
@@ -1618,6 +1754,7 @@ function unavailable(
     partialDates: [],
     provisional: false,
     restated: false,
+    health: "missing",
   };
 }
 

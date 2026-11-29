@@ -133,7 +133,9 @@ export { planReplaceWindow } from "./metric-window.js";
 export * from "./offer-campaigns.js";
 export type {
   OwnerAdjustmentLine,
+  OwnerCompare,
   OwnerGrain,
+  OwnerMetricsCompare,
   OwnerMetricsGap,
   OwnerMetricsQuery,
   OwnerMetricsResponse,
@@ -144,11 +146,21 @@ export type {
 export {
   MAX_OWNER_KEYS,
   MAX_OWNER_RANGE_DAYS,
+  OWNER_COMPARES,
   OWNER_GRAINS,
   OWNER_PLATFORMS,
   OwnerMetricsQuerySchema,
   ownerMetricsErrorMessage,
 } from "./owner-metrics.js";
+export type { OwnerShownMetricKey } from "./owner-shown-metrics.js";
+export {
+  canSumAcrossDays,
+  comparisonRange,
+  lastCompleteDay,
+  metricAddability,
+  OWNER_SHOWN_METRIC_KEYS,
+  saneOfferOrders,
+} from "./owner-shown-metrics.js";
 export {
   NO_CUSTOMER_HASH,
   NO_SETTLED_AMOUNT,
@@ -590,3 +602,14 @@ export function restaurantComputerEnv(token: string, apiBaseUrl: string): Record
     [RESTAURANT_AGENT_API_BASE_URL_ENV]: apiBaseUrl,
   };
 }
+
+export {
+  GOLDEN_28_EXPECTED,
+  GOLDEN_FROM,
+  GOLDEN_OUTLET,
+  GOLDEN_TO,
+  GOLDEN_TODAY,
+  goldenFacts,
+  goldenFetches,
+  goldenHealth,
+} from "./golden-28-days.js";
