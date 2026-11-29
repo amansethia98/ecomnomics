@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { latestMenuWindows, resolvePaymentOutletIds } from "./owner-desk.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
@@ -36,4 +39,21 @@ it("keeps inactive outlets out of the default payments list and rejects an expli
     expect((error as RestaurantAgentError).message).toBe("Outlet is not part of this restaurant.");
   }
   expect(resolvePaymentOutletIds([], undefined)).toEqual([]);
+});
+
+it("loads the 12-week window and earliest cycle per stream without an 80-row cap", () => {
+  const source = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "owner-desk.ts"),
+    "utf8",
+  );
+  const start = source.indexOf("export async function readPaymentsForMember");
+  const end = source.indexOf("export async function", start + 1);
+  const paymentsFn = source.slice(start, end === -1 ? undefined : end);
+  expect(start).toBeGreaterThan(-1);
+  expect(paymentsFn).toContain("windowFrom");
+  expect(paymentsFn).toContain("MONEY_CHECK_WEEKS");
+  expect(paymentsFn).toContain("earliestStored");
+  expect(paymentsFn).toContain('distinct: ["outletId", "platform"]');
+  expect(paymentsFn).not.toMatch(/take:\s*80\b/);
+  expect(paymentsFn).not.toContain("lookbackFrom");
 });

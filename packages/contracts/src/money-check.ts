@@ -29,8 +29,14 @@ export const MONEY_CHECK_WEEKS = 12;
 /** A next-payout estimate needs at least this many bank-settled cycles. */
 export const MIN_SETTLED_CYCLES_FOR_ESTIMATE = 2;
 
-/** Newest settled paid amounts averaged for the estimate. */
+/** Newest settled paid amounts averaged for the estimate, per stream. */
 export const ESTIMATE_LOOKBACK_CYCLES = 4;
+
+/** Paid and expected within this many paise count as matched. */
+export const MATCH_TOLERANCE_PAISE = 100;
+
+/** Fallback cycle length when a stream has no pair of dates to measure. */
+export const DEFAULT_PAYOUT_CADENCE_DAYS = 7;
 
 export type MoneyWentId =
   | "commission"
@@ -42,7 +48,8 @@ export type MoneyWentId =
   | "discounts"
   | "gst"
   | "complaints"
-  | "adjustments";
+  | "adjustments"
+  | "unallocated";
 
 export interface MoneyWentLine {
   id: MoneyWentId;
@@ -71,11 +78,29 @@ export interface MoneyCheckResult {
   reason: string | null;
 }
 
+export interface NextPayoutStream {
+  outletId: string;
+  platform: "zomato" | "swiggy";
+  paise: number;
+  nextDate: string;
+  settledCyclesUsed: number;
+  cadenceDays: number;
+}
+
 export interface NextPayoutEstimate {
   isEstimate: true;
   paise: number;
   nextDate: string;
   settledCyclesUsed: number;
+  /** One entry per qualifying (platform, outlet) stream. `paise` above is their sum. */
+  streams: NextPayoutStream[];
+}
+
+export interface StoredCycleAnchor {
+  outletId: string;
+  platform: "zomato" | "swiggy";
+  from: string;
+  to?: string;
 }
 
 export interface MoneyCheckWeekRow {
@@ -174,8 +199,20 @@ export function checkMoney(input: MoneyCheckInput): MoneyCheckResult {
       reason: "The bank or settled figure is not in yet.",
     };
   }
-  if (deltaPaise === 0) {
-    return { ...base, deltaPaise: 0, status: "matched", reason: null };
+  if (expectedPaise < 0 && paidPaise === 0) {
+    return {
+      ...base,
+      status: "cannot_tell",
+      reason:
+        "The expected net is a charge (negative), so a ₹0 payment cannot be checked as overpaid.",
+    };
+  }
+  if (deltaPaise != null && Math.abs(deltaPaise) <= MATCH_TOLERANCE_PAISE) {
+    return {
+      ...base,
+      status: "matched",
+      reason: deltaPaise === 0 ? null : "Matched within ₹1 rounding difference.",
+    };
   }
   if (deltaPaise != null && deltaPaise < 0) {
     return {
@@ -205,6 +242,8 @@ export function whereMoneyWent(input: {
   complaintsPaise: number | null;
   /** Non-ads adjustments, including "Other order level deductions". */
   adjustmentPaise: number | null;
+  grossSalesPaise?: number | null;
+  expectedPaise?: number | null;
 }): MoneyWentLine[] {
   return [
     { id: "commission", label: "Commission", paise: input.commissionPaise },
@@ -221,21 +260,73 @@ export function whereMoneyWent(input: {
       paise: input.complaintsPaise,
     },
     { id: "adjustments", label: "Other adjustments", paise: input.adjustmentPaise },
+    {
+      id: "unallocated",
+      label: "Unallocated",
+      paise: unallocatedPaise(input),
+    },
   ];
 }
 
 export function nextPayoutEstimate(input: {
   today: string;
-  settledPaidPaise: readonly number[];
+  cycles: ReadonlyArray<{
+    outletId: string;
+    platform: "zomato" | "swiggy";
+    from: string;
+    to: string;
+    paidAmountPaise: number | null;
+  }>;
 }): NextPayoutEstimate | null {
-  if (input.settledPaidPaise.length < MIN_SETTLED_CYCLES_FOR_ESTIMATE) return null;
-  const used = input.settledPaidPaise.slice(0, ESTIMATE_LOOKBACK_CYCLES);
-  const paise = Math.round(used.reduce((total, value) => total + value, 0) / used.length);
+  const groups = new Map<string, Array<(typeof input.cycles)[number]>>();
+  for (const cycle of input.cycles) {
+    if (cycle.to > input.today) continue;
+    if (cycle.paidAmountPaise == null || cycle.paidAmountPaise <= 0) continue;
+    const key = `${cycle.outletId}|${cycle.platform}`;
+    const list = groups.get(key);
+    if (list) list.push(cycle);
+    else groups.set(key, [cycle]);
+  }
+  const streams: NextPayoutStream[] = [];
+  for (const group of groups.values()) {
+    const rows = [...group].sort(
+      (left, right) => right.to.localeCompare(left.to) || right.from.localeCompare(left.from),
+    );
+    if (rows.length < MIN_SETTLED_CYCLES_FOR_ESTIMATE) continue;
+    const used = rows.slice(0, ESTIMATE_LOOKBACK_CYCLES);
+    const newest = used[0];
+    if (!newest || newest.paidAmountPaise == null) continue;
+    const paise = Math.round(
+      used.reduce((total, row) => total + (row.paidAmountPaise ?? 0), 0) / used.length,
+    );
+    const previous = used[1];
+    const measured = previous ? isoSpan(previous.to, newest.to) : isoSpan(newest.from, newest.to);
+    const cadenceDays = measured > 0 ? measured : DEFAULT_PAYOUT_CADENCE_DAYS;
+    let nextDate = addIsoDays(newest.to, cadenceDays);
+    while (nextDate <= input.today) {
+      const stepped = addIsoDays(nextDate, cadenceDays);
+      if (stepped <= nextDate) break;
+      nextDate = stepped;
+    }
+    streams.push({
+      outletId: newest.outletId,
+      platform: newest.platform,
+      paise,
+      nextDate,
+      settledCyclesUsed: used.length,
+      cadenceDays,
+    });
+  }
+  if (streams.length === 0) return null;
+  const soonest = [...streams].sort((left, right) =>
+    left.nextDate.localeCompare(right.nextDate),
+  )[0];
   return {
     isEstimate: true,
-    paise,
-    nextDate: nextThursday(input.today),
-    settledCyclesUsed: used.length,
+    paise: streams.reduce((total, stream) => total + stream.paise, 0),
+    nextDate: soonest?.nextDate ?? addIsoDays(input.today, DEFAULT_PAYOUT_CADENCE_DAYS),
+    settledCyclesUsed: streams.reduce((total, stream) => total + stream.settledCyclesUsed, 0),
+    streams,
   };
 }
 
@@ -257,6 +348,7 @@ export function moneyCheckWeeks(input: {
     status: MoneyCheckStatus;
     reason: string | null;
   }>;
+  earliestStored?: ReadonlyArray<StoredCycleAnchor>;
 }): MoneyCheckWeeks {
   const window = moneyCheckWindow(input.today);
   const cycles = input.payouts.filter(
@@ -276,7 +368,13 @@ export function moneyCheckWeeks(input: {
       status: payout.status,
       reason: payout.reason,
     })),
-    ...missingCycleWindows(cycles, window.from, window.to, input.today),
+    ...missingCycleWindows(
+      input.payouts,
+      window.from,
+      window.to,
+      input.today,
+      input.earliestStored ?? [],
+    ),
   ].sort(
     (left, right) =>
       right.from.localeCompare(left.from) ||
@@ -385,12 +483,6 @@ function gstLineLabel(kind: "collected" | "deduction" | undefined): string {
   return "GST";
 }
 
-function nextThursday(today: string): string {
-  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
-  const days = weekday === 4 ? 7 : (4 - weekday + 7) % 7;
-  return addIsoDays(today, days);
-}
-
 function isAdsLabel(label: string): boolean {
   return /\b(ads?|advertis\w*|cpc|sponsored|hyperboost|marketing)\b|top picks|co-branded/i.test(
     label,
@@ -414,6 +506,50 @@ function isoSpan(from: string, to: string): number {
   return Math.round((end - start) / 86_400_000);
 }
 
+function unallocatedPaise(input: {
+  commissionPaise: number | null;
+  feesPaise: number | null;
+  taxesPaise: number | null;
+  tdsPaise: number | null;
+  tcsPaise: number | null;
+  adsPaise: number | null;
+  discountsPaise: number | null;
+  gstPaise: number | null;
+  gstKind?: "collected" | "deduction";
+  complaintsPaise: number | null;
+  adjustmentPaise: number | null;
+  grossSalesPaise?: number | null;
+  expectedPaise?: number | null;
+}): number | null {
+  if (input.grossSalesPaise == null || input.expectedPaise == null) return null;
+  const deducted = [
+    input.discountsPaise,
+    input.commissionPaise,
+    input.feesPaise,
+    input.taxesPaise,
+    input.tdsPaise,
+    input.tcsPaise,
+    input.adsPaise,
+    input.complaintsPaise,
+    input.gstKind === "deduction" ? input.gstPaise : null,
+  ].reduce<number>((total, value) => total + (value ?? 0), 0);
+  const walk = input.grossSalesPaise - deducted + (input.adjustmentPaise ?? 0);
+  return input.expectedPaise - walk;
+}
+
+/** Exclusive-adjacent (`to === next.from`) or a 1-day inclusive seam (`to + 1 day === next.from`). */
+function isAdjacentPeriod(previousTo: string, nextFrom: string): boolean {
+  return nextFrom <= previousTo || nextFrom === addIsoDays(previousTo, 1);
+}
+
+function gapOverlapsCycle(
+  from: string,
+  to: string,
+  cycles: ReadonlyArray<{ from: string; to: string }>,
+): boolean {
+  return cycles.some((cycle) => from < cycle.to && to > cycle.from);
+}
+
 function missingCycleWindows(
   payouts: ReadonlyArray<{
     outletId: string;
@@ -424,6 +560,7 @@ function missingCycleWindows(
   windowFrom: string,
   windowTo: string,
   today: string,
+  earliestStored: ReadonlyArray<StoredCycleAnchor>,
 ): MoneyCheckWeekRow[] {
   const groups = new Map<string, Array<(typeof payouts)[number]>>();
   for (const payout of payouts) {
@@ -432,50 +569,122 @@ function missingCycleWindows(
     if (list) list.push(payout);
     else groups.set(key, [payout]);
   }
+  for (const anchor of earliestStored) {
+    const key = `${anchor.outletId}|${anchor.platform}`;
+    if (!groups.has(key)) groups.set(key, []);
+  }
+  const anchors = new Map<string, StoredCycleAnchor>();
+  for (const payout of payouts) {
+    const key = `${payout.outletId}|${payout.platform}`;
+    const current = anchors.get(key);
+    if (!current || payout.from < current.from) {
+      anchors.set(key, {
+        outletId: payout.outletId,
+        platform: payout.platform,
+        from: payout.from,
+        to: payout.to,
+      });
+    }
+  }
+  for (const anchor of earliestStored) {
+    const key = `${anchor.outletId}|${anchor.platform}`;
+    const current = anchors.get(key);
+    if (!current || anchor.from < current.from) anchors.set(key, anchor);
+  }
+
   const missing: MoneyCheckWeekRow[] = [];
-  for (const group of groups.values()) {
+  for (const [key, group] of groups) {
     const rows = [...group].sort((left, right) => left.from.localeCompare(right.from));
+    const anchor = anchors.get(key);
     const last = rows[rows.length - 1];
     const previous = rows[rows.length - 2];
-    if (!last) continue;
-    const cadence = previous ? isoSpan(previous.to, last.to) : isoSpan(last.from, last.to);
-    if (cadence <= 0) continue;
-    const starts = new Set(rows.map((row) => row.from));
-    const pushGap = (from: string, to: string) => {
-      if (from < windowFrom || from >= windowTo || from >= today) return;
-      if (starts.has(from)) return;
+    const sample =
+      last ??
+      (anchor
+        ? {
+            from: anchor.from,
+            to: anchor.to ?? addIsoDays(anchor.from, DEFAULT_PAYOUT_CADENCE_DAYS),
+          }
+        : null);
+    if (!sample || !anchor) continue;
+    const measured = previous
+      ? isoSpan(previous.to, last!.to)
+      : last
+        ? isoSpan(last.from, last.to)
+        : isoSpan(anchor.from, anchor.to ?? addIsoDays(anchor.from, DEFAULT_PAYOUT_CADENCE_DAYS));
+    const cadence = measured > 0 ? measured : DEFAULT_PAYOUT_CADENCE_DAYS;
+    const outletId = last?.outletId ?? anchor.outletId;
+    const platform = last?.platform ?? anchor.platform;
+
+    const pushGap = (from: string, to: string, status: MoneyCheckStatus, reason: string) => {
+      if (to <= from) return;
+      if (from >= windowTo || to <= windowFrom) return;
+      if (gapOverlapsCycle(from, to, rows)) return;
+      const clippedFrom = from < windowFrom ? windowFrom : from;
+      const clippedTo = to > windowTo ? windowTo : to;
+      if (clippedTo <= clippedFrom) return;
       missing.push({
         kind: "missing",
         id: null,
-        outletId: last.outletId,
-        platform: last.platform,
-        from,
-        to,
+        outletId,
+        platform,
+        from: clippedFrom,
+        to: clippedTo,
         expectedPaise: null,
         paidPaise: null,
         deltaPaise: null,
-        status: "cannot_tell",
-        reason: "The payout file is not in yet.",
+        status,
+        reason,
       });
     };
+
+    const reasonFor = (_from: string, to: string): { status: MoneyCheckStatus; reason: string } => {
+      if (to > today) {
+        return { status: "pending_settlement", reason: "This payout window is still open." };
+      }
+      return { status: "cannot_tell", reason: "The payout file is not in yet." };
+    };
+
+    const walkGaps = (start: string, end: string) => {
+      if (isAdjacentPeriod(start, end) || end <= start) return;
+      let from = start;
+      while (from < end) {
+        const rawTo = addIsoDays(from, cadence);
+        const to = rawTo < end ? rawTo : end;
+        if (isAdjacentPeriod(from, end) && to === end && addIsoDays(from, 1) >= end) break;
+        const { status, reason } = reasonFor(from, to);
+        if (from < today || (from < windowTo && to > today)) pushGap(from, to, status, reason);
+        if (to <= from) break;
+        from = to;
+      }
+    };
+
+    const coverageStart = anchor.from < windowFrom ? windowFrom : anchor.from;
+    const first = rows[0];
+    if (!first) {
+      walkGaps(coverageStart, today < windowTo ? windowTo : addIsoDays(today, cadence));
+      continue;
+    }
+    if (!isAdjacentPeriod(coverageStart, first.from) && coverageStart < first.from) {
+      // Align leading gaps to the stream cadence starting at the actual earliest cycle.
+      let cursor = anchor.from;
+      while (addIsoDays(cursor, cadence) <= coverageStart) {
+        const next = addIsoDays(cursor, cadence);
+        if (next <= cursor) break;
+        cursor = next;
+      }
+      walkGaps(cursor.localeCompare(coverageStart) < 0 ? coverageStart : cursor, first.from);
+    }
     for (let index = 0; index < rows.length - 1; index += 1) {
       const current = rows[index];
       const next = rows[index + 1];
       if (!current || !next) continue;
-      let from = current.to;
-      while (from < next.from && from < windowTo) {
-        const to = addIsoDays(from, cadence);
-        pushGap(from, to);
-        if (to <= from) break;
-        from = to;
-      }
+      if (isAdjacentPeriod(current.to, next.from)) continue;
+      walkGaps(current.to, next.from);
     }
-    let from = last.to;
-    while (from < today && from < windowTo) {
-      const to = addIsoDays(from, cadence);
-      pushGap(from, to);
-      if (to <= from) break;
-      from = to;
+    const trailingFrom = last?.to ?? coverageStart;
+    if (trailingFrom < today || trailingFrom < windowTo) {
+      walkGaps(trailingFrom, today < windowTo ? addIsoDays(today, cadence) : windowTo);
     }
   }
   return missing;

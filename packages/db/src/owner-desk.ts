@@ -60,7 +60,8 @@ export async function readPaymentsForMember(
   const restaurant = await memberRestaurant(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     const today = indiaCivilDate(new Date());
-    const lookbackFrom = addIsoDays(today, -(MONEY_CHECK_WEEKS * 7 + 28));
+    const windowFrom = addIsoDays(today, -(MONEY_CHECK_WEEKS * 7));
+    const windowTo = addIsoDays(today, 1);
     const outlets = await db.outlet.findMany({
       where: { restaurantId, spaceId: restaurant.spaceId },
       select: { id: true, active: true },
@@ -75,18 +76,34 @@ export async function readPaymentsForMember(
         today,
       });
     }
-    const cycles = await db.payoutCycle.findMany({
-      where: {
-        restaurantId,
-        spaceId: restaurant.spaceId,
-        supersededAt: null,
-        outletId: { in: outletIds },
-        cycleEnd: { gte: utcMidnight(lookbackFrom) },
-      },
-      orderBy: { cycleEnd: "desc" },
-      take: 80,
-      include: { outlet: { select: { name: true } } },
-    });
+    const cycleScope = {
+      restaurantId,
+      spaceId: restaurant.spaceId,
+      supersededAt: null,
+      outletId: { in: outletIds },
+    };
+    const [cycles, earliestRows] = await Promise.all([
+      db.payoutCycle.findMany({
+        where: {
+          ...cycleScope,
+          cycleStart: { lt: utcMidnight(windowTo) },
+          cycleEnd: { gt: utcMidnight(windowFrom) },
+        },
+        orderBy: { cycleEnd: "desc" },
+        include: { outlet: { select: { name: true } } },
+      }),
+      db.payoutCycle.findMany({
+        where: cycleScope,
+        orderBy: { cycleStart: "asc" },
+        distinct: ["outletId", "platform"],
+        select: {
+          outletId: true,
+          platform: true,
+          cycleStart: true,
+          cycleEnd: true,
+        },
+      }),
+    ]);
     const mapped = cycles.flatMap((cycle) => {
       const platform = namedPlatform(cycle.platform);
       if (!platform) return [];
@@ -206,12 +223,25 @@ export async function readPaymentsForMember(
         },
       ];
     });
+    const earliestStored = earliestRows.flatMap((row) => {
+      const platform = namedPlatform(row.platform);
+      if (!platform) return [];
+      return [
+        {
+          outletId: row.outletId,
+          platform,
+          from: indiaCivilDate(row.cycleStart),
+          to: indiaCivilDate(row.cycleEnd),
+        },
+      ];
+    });
     return composeOwnerPayments({
       cycles: mapped,
       orders: orderRows,
       adjustments: adjustmentRows,
       selectedId: selected?.id ?? null,
       today,
+      earliestStored,
     });
   });
 }

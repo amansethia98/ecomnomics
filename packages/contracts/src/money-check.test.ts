@@ -3,6 +3,7 @@ import {
   adsPaiseFrom,
   checkMoney,
   ESTIMATE_LOOKBACK_CYCLES,
+  MATCH_TOLERANCE_PAISE,
   MIN_SETTLED_CYCLES_FOR_ESTIMATE,
   MONEY_CHECK_STATUSES,
   MONEY_CHECK_WEEKS,
@@ -287,6 +288,7 @@ describe("where the money went", () => {
       "gst",
       "complaints",
       "adjustments",
+      "unallocated",
     ]);
     expect(lines.find((line) => line.id === "complaints")).toMatchObject({
       label: "Complaints and cancellations",
@@ -340,23 +342,184 @@ describe("Swiggy Toing and train categories", () => {
 });
 
 describe("next payout estimate", () => {
-  it("returns a labelled estimate from settled paid history", () => {
+  it("returns a labelled per-stream estimate from closed bank-settled history", () => {
     const estimate = nextPayoutEstimate({
       today: "2026-11-16",
-      settledPaidPaise: [80_000, 82_000, 78_000, 84_000, 10_000],
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-12",
+          to: "2026-10-19",
+          paidAmountPaise: 10_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-19",
+          to: "2026-10-26",
+          paidAmountPaise: 84_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-26",
+          to: "2026-11-02",
+          paidAmountPaise: 78_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          paidAmountPaise: 82_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-09",
+          to: "2026-11-16",
+          paidAmountPaise: 80_000,
+        },
+      ],
     });
-    expect(estimate).toEqual({
-      isEstimate: true,
-      paise: 81_000,
-      nextDate: "2026-11-19",
-      settledCyclesUsed: ESTIMATE_LOOKBACK_CYCLES,
-    });
+    expect(estimate?.isEstimate).toBe(true);
+    expect(estimate?.paise).toBe(81_000);
+    expect(estimate?.settledCyclesUsed).toBe(ESTIMATE_LOOKBACK_CYCLES);
+    expect(estimate?.streams).toHaveLength(1);
+    expect(estimate?.streams[0]?.cadenceDays).toBe(7);
+    expect(estimate?.nextDate).toBe("2026-11-23");
   });
 
   it("is omitted when there is not enough settled history", () => {
-    expect(nextPayoutEstimate({ today: "2026-11-16", settledPaidPaise: [80_000] })).toBeNull();
-    expect(nextPayoutEstimate({ today: "2026-11-16", settledPaidPaise: [] })).toBeNull();
+    expect(
+      nextPayoutEstimate({
+        today: "2026-11-16",
+        cycles: [
+          {
+            outletId: "outlet-north",
+            platform: "zomato",
+            from: "2026-11-02",
+            to: "2026-11-09",
+            paidAmountPaise: 80_000,
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect(nextPayoutEstimate({ today: "2026-11-16", cycles: [] })).toBeNull();
     expect(MIN_SETTLED_CYCLES_FOR_ESTIMATE).toBe(2);
+  });
+
+  it("sums qualifying platform streams and ignores a ₹0 cycle, without mixing averages", () => {
+    const estimate = nextPayoutEstimate({
+      today: "2026-11-16",
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          paidAmountPaise: 100_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-26",
+          to: "2026-11-02",
+          paidAmountPaise: 100_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-19",
+          to: "2026-10-26",
+          paidAmountPaise: 0,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          paidAmountPaise: 20_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-10-26",
+          to: "2026-11-02",
+          paidAmountPaise: 20_000,
+        },
+      ],
+    });
+    expect(estimate?.paise).toBe(120_000);
+    expect(estimate?.streams.map((stream) => [stream.platform, stream.paise])).toEqual([
+      ["zomato", 100_000],
+      ["swiggy", 20_000],
+    ]);
+  });
+
+  it("does not let a stream with fewer than two positive settled cycles change the other stream", () => {
+    const estimate = nextPayoutEstimate({
+      today: "2026-11-16",
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          paidAmountPaise: 100_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-26",
+          to: "2026-11-02",
+          paidAmountPaise: 100_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          paidAmountPaise: 20_000,
+        },
+      ],
+    });
+    expect(estimate?.paise).toBe(100_000);
+    expect(estimate?.streams).toHaveLength(1);
+    expect(estimate?.streams[0]?.platform).toBe("zomato");
+  });
+
+  it("excludes an open cycle even when it already has a paid figure", () => {
+    const estimate = nextPayoutEstimate({
+      today: "2026-11-16",
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-16",
+          to: "2026-11-23",
+          paidAmountPaise: 999_999,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          paidAmountPaise: 100_000,
+        },
+        {
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-26",
+          to: "2026-11-02",
+          paidAmountPaise: 100_000,
+        },
+      ],
+    });
+    expect(estimate?.paise).toBe(100_000);
+    expect(estimate?.streams[0]?.settledCyclesUsed).toBe(2);
+    expect(estimate?.paise).not.toBe(Math.round((999_999 + 100_000) / 2));
   });
 });
 
@@ -382,7 +545,7 @@ describe("last 12 weeks reconcile or reason", () => {
     expect(rows.length).toBeGreaterThanOrEqual(12);
     for (const row of rows) {
       expect(row.status).toBeTruthy();
-      if (row.status === "matched") expect(row.reason).toBeNull();
+      if (row.status === "matched" && row.deltaPaise === 0) expect(row.reason).toBeNull();
       else expect(row.reason).toEqual(expect.any(String));
     }
 
@@ -404,7 +567,9 @@ describe("last 12 weeks reconcile or reason", () => {
     expect(screen.summary.shortPaidCount).toBe(1);
     expect(screen.summary.overpaidCount).toBe(1);
     expect(screen.nextPayout?.isEstimate).toBe(true);
-    expect(screen.nextPayout?.nextDate).toBe("2026-11-19");
+    expect(screen.nextPayout?.nextDate && screen.nextPayout.nextDate > GOLDEN_MONEY_TODAY).toBe(
+      true,
+    );
     expect(screen.summary.nextPayout).toEqual(screen.nextPayout);
   });
 
@@ -532,5 +697,257 @@ describe("moneyCheckSummary", () => {
       pendingSettlementCount: 0,
       cannotTellCount: 1,
     });
+  });
+});
+
+describe("rounding tolerance", () => {
+  const base = {
+    from: "2026-11-02",
+    to: "2026-11-09",
+    orderCount: 10,
+    today: "2026-11-16",
+    expectedPaise: 80_000,
+  };
+
+  it("matches a 1-paisa delta with a rounding note, never a ₹0 short or over reason", () => {
+    const short = checkMoney({ ...base, paidAmountPaise: 79_999 });
+    expect(short.status).toBe("matched");
+    expect(short.deltaPaise).toBe(-1);
+    expect(short.reason).toBe("Matched within ₹1 rounding difference.");
+    expect(short.reason).not.toContain("₹0");
+    const over = checkMoney({ ...base, paidAmountPaise: 80_001 });
+    expect(over.status).toBe("matched");
+    expect(over.deltaPaise).toBe(1);
+    expect(over.reason).toBe("Matched within ₹1 rounding difference.");
+    expect(over.reason).not.toContain("₹0");
+  });
+
+  it("treats 100 paise as matched and 101 paise as short_paid or overpaid", () => {
+    expect(MATCH_TOLERANCE_PAISE).toBe(100);
+    expect(checkMoney({ ...base, paidAmountPaise: 79_900 }).status).toBe("matched");
+    expect(checkMoney({ ...base, paidAmountPaise: 80_100 }).status).toBe("matched");
+    const short = checkMoney({ ...base, paidAmountPaise: 79_899 });
+    expect(short.status).toBe("short_paid");
+    expect(short.reason).toBe("Paid is ₹1 less than expected.");
+    const over = checkMoney({ ...base, paidAmountPaise: 80_101 });
+    expect(over.status).toBe("overpaid");
+    expect(over.reason).toBe("Paid is ₹1 more than expected.");
+  });
+});
+
+describe("negative expected net", () => {
+  it("cannot tell when expected is a charge and paid is ₹0, rather than calling it overpaid", () => {
+    const result = checkMoney({
+      from: "2026-11-02",
+      to: "2026-11-09",
+      orderCount: 0,
+      today: "2026-11-16",
+      expectedPaise: -5_000,
+      paidAmountPaise: 0,
+    });
+    expect(result.status).toBe("cannot_tell");
+    expect(result.reason).toBe(
+      "The expected net is a charge (negative), so a ₹0 payment cannot be checked as overpaid.",
+    );
+  });
+});
+
+describe("12-week leading gaps and anchors", () => {
+  it("fills leading missing weeks after the later of 12 weeks ago and the earliest stored cycle", () => {
+    const weeks = moneyCheckWeeks({
+      today: "2026-11-16",
+      payouts: [
+        {
+          id: "z-late",
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-09-21",
+          to: "2026-09-28",
+          expectedPaise: 80_000,
+          paidPaise: 80_000,
+          deltaPaise: 0,
+          status: "matched",
+          reason: null,
+        },
+      ],
+      earliestStored: [
+        { outletId: "outlet-north", platform: "zomato", from: "2026-08-10", to: "2026-08-17" },
+      ],
+    });
+    const leading = weeks.rows.filter(
+      (row) => row.kind === "missing" && row.from < "2026-09-21" && row.from >= "2026-08-24",
+    );
+    expect(leading.length).toBeGreaterThan(0);
+    expect(leading.every((row) => row.reason === "The payout file is not in yet.")).toBe(true);
+    expect(weeks.rows.some((row) => row.from < "2026-08-10")).toBe(false);
+  });
+
+  it("uses an older-than-12-weeks cycle as the anchor even when it is not a window row", () => {
+    const weeks = moneyCheckWeeks({
+      today: "2026-11-16",
+      payouts: [
+        {
+          id: "z-old",
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-08-10",
+          to: "2026-08-17",
+          expectedPaise: 80_000,
+          paidPaise: 80_000,
+          deltaPaise: 0,
+          status: "matched",
+          reason: null,
+        },
+        {
+          id: "z-late",
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-10-26",
+          to: "2026-11-02",
+          expectedPaise: 80_000,
+          paidPaise: 80_000,
+          deltaPaise: 0,
+          status: "matched",
+          reason: null,
+        },
+      ],
+    });
+    expect(weeks.rows.some((row) => row.id === "z-old")).toBe(false);
+    const leading = weeks.rows.filter(
+      (row) => row.kind === "missing" && row.from >= "2026-08-24" && row.from < "2026-10-26",
+    );
+    expect(leading.length).toBeGreaterThan(0);
+  });
+
+  it("writes reasons for a platform with stored history but no cycles in the 12-week window", () => {
+    const weeks = moneyCheckWeeks({
+      today: "2026-11-16",
+      payouts: [],
+      earliestStored: [
+        { outletId: "outlet-north", platform: "swiggy", from: "2026-08-10", to: "2026-08-17" },
+      ],
+    });
+    const swiggy = weeks.rows.filter((row) => row.platform === "swiggy");
+    expect(swiggy.length).toBeGreaterThan(0);
+    expect(swiggy.every((row) => row.kind === "missing")).toBe(true);
+    expect(swiggy.every((row) => row.reason)).toBeTruthy();
+    expect(weeks.emptyReason).toBeNull();
+  });
+});
+
+describe("1-day cycle seams", () => {
+  it("does not emit a missing week when one cycle ends on 11 Oct and the next starts on 12 Oct", () => {
+    const weeks = moneyCheckWeeks({
+      today: "2026-11-16",
+      payouts: [
+        {
+          id: "s1",
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-10-05",
+          to: "2026-10-11",
+          expectedPaise: 20_000,
+          paidPaise: 20_000,
+          deltaPaise: 0,
+          status: "matched",
+          reason: null,
+        },
+        {
+          id: "s2",
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-10-12",
+          to: "2026-10-18",
+          expectedPaise: 20_000,
+          paidPaise: 20_000,
+          deltaPaise: 0,
+          status: "matched",
+          reason: null,
+        },
+      ],
+    });
+    const overlaps = weeks.rows.filter(
+      (row) => row.kind === "missing" && row.from < "2026-10-18" && row.to > "2026-10-05",
+    );
+    expect(overlaps).toEqual([]);
+    expect(weeks.rows.filter((row) => row.kind === "cycle")).toHaveLength(2);
+  });
+});
+
+describe("open trailing missing week", () => {
+  it("marks the current still-open trailing week as pending_settlement, not a missing file", () => {
+    const weeks = moneyCheckWeeks({
+      today: "2026-11-18",
+      payouts: [
+        {
+          id: "z",
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-02",
+          to: "2026-11-09",
+          expectedPaise: 80_000,
+          paidPaise: 80_000,
+          deltaPaise: 0,
+          status: "matched",
+          reason: null,
+        },
+      ],
+      earliestStored: [
+        { outletId: "outlet-north", platform: "zomato", from: "2026-11-02", to: "2026-11-09" },
+      ],
+    });
+    const open = weeks.rows.find((row) => row.kind === "missing" && row.to > "2026-11-18");
+    expect(open?.status).toBe("pending_settlement");
+    expect(open?.reason).toBe("This payout window is still open.");
+    expect(open?.reason).not.toBe("The payout file is not in yet.");
+  });
+});
+
+describe("moneyWent unallocated reconciliation", () => {
+  it("leaves collected GST out of the walk and balances unallocated to expected", () => {
+    const lines = whereMoneyWent({
+      commissionPaise: 10_000,
+      feesPaise: 2_000,
+      taxesPaise: 1_000,
+      tdsPaise: 500,
+      tcsPaise: 200,
+      adsPaise: 3_000,
+      discountsPaise: 1_500,
+      gstPaise: 1_800,
+      gstKind: "collected",
+      complaintsPaise: 400,
+      adjustmentPaise: 0,
+      grossSalesPaise: 100_000,
+      expectedPaise: 80_000,
+    });
+    expect(lines.find((line) => line.id === "gst")?.label).toBe("GST collected");
+    const unallocated = lines.find((line) => line.id === "unallocated")?.paise;
+    expect(unallocated).toBe(
+      80_000 - (100_000 - 10_000 - 2_000 - 1_000 - 500 - 200 - 3_000 - 1_500 - 400),
+    );
+    const deducted = 10_000 + 2_000 + 1_000 + 500 + 200 + 3_000 + 1_500 + 400;
+    expect(100_000 - deducted + 0 + (unallocated ?? 0)).toBe(80_000);
+  });
+
+  it("subtracts deducted GST in the walk to expected", () => {
+    const lines = whereMoneyWent({
+      commissionPaise: 8_000,
+      feesPaise: 1_000,
+      taxesPaise: 800,
+      tdsPaise: 200,
+      tcsPaise: 100,
+      adsPaise: 0,
+      discountsPaise: 500,
+      gstPaise: 900,
+      gstKind: "deduction",
+      complaintsPaise: 0,
+      adjustmentPaise: 0,
+      grossSalesPaise: 70_000,
+      expectedPaise: 50_000,
+    });
+    expect(lines.find((line) => line.id === "gst")?.label).toBe("− GST");
+    const unallocated = lines.find((line) => line.id === "unallocated")?.paise;
+    const deducted = 8_000 + 1_000 + 800 + 200 + 100 + 0 + 500 + 900 + 0;
+    expect(70_000 - deducted + 0 + (unallocated ?? 0)).toBe(50_000);
   });
 });

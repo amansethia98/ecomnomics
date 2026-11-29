@@ -270,6 +270,12 @@ export function composeOwnerPayments(input: {
   adjustments: readonly PaymentAdjustment[];
   selectedId: string | null;
   today?: string;
+  earliestStored?: ReadonlyArray<{
+    outletId: string;
+    platform: "zomato" | "swiggy";
+    from: string;
+    to?: string;
+  }>;
 }): OwnerPayments {
   const filled = new Map(
     input.cycles.map((cycle) => [
@@ -353,14 +359,12 @@ export function composeOwnerPayments(input: {
         gstKind: cycle.gstKind,
         complaintsPaise: cycle.complaintsPaise,
         adjustmentPaise: otherAdjustmentPaise(selectedAdjustments),
+        grossSalesPaise: cycle.grossSalesPaise,
+        expectedPaise: selected?.expectedPaise ?? null,
       })
     : [];
-  const settledPaid = payouts
-    .filter((payout) => payout.paidAmountPaise != null)
-    .map((payout) => payout.paidAmountPaise)
-    .filter((value): value is number => value != null);
   const nextPayout = input.today
-    ? nextPayoutEstimate({ today: input.today, settledPaidPaise: settledPaid })
+    ? nextPayoutEstimate({ today: input.today, cycles: payouts })
     : null;
   const weeks = input.today
     ? moneyCheckWeeks({
@@ -377,6 +381,7 @@ export function composeOwnerPayments(input: {
           status: payout.status,
           reason: payout.reason,
         })),
+        earliestStored: input.earliestStored,
       })
     : {
         from: "",
