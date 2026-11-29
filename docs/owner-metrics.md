@@ -147,6 +147,60 @@ Inactive outlets are left out of the default outlet list. An explicit request fo
 
 Live column names for Zomato Track offers and Swiggy Coupon Performance are confirmed in a later mapping session (outside this PR). Until then the parser keeps using generic English aliases.
 
-### What the next PR (money check) will add
+### Money check
 
-This PR does not finish payment reconciliation. `GET /api/v1/restaurants/:restaurantId/payments` still marks cycles as `pending_check`. The next Stage 2 PR will add expected vs paid, a short-paid flag, "where your money went," a next-payout estimate, and a reconcile-or-reason result for the last 12 weeks. Q29 stays locked to the placed day (`Order Date`).
+`GET /api/v1/restaurants/:restaurantId/payments` is the money-check contract. Home and bots later read the same payload, including the `summary` block. There is no second numbers service and no payments screen in this PR. Query `outletId` to scope one outlet; omit it or pass `all` to include every active outlet. Query `cycle` to select one cycle id.
+
+Q29 stays locked to the placed day (`Order Date`). Swiggy Toing and train orders stay inside that restaurant's Swiggy totals and are also listed on `categories`. `utrLast4` is four characters or `null`. A full bank reference is never returned.
+
+Each item in `payouts` has:
+
+- `expectedPaise` — the file net after adjustments: `netPayoutPaise` minus the sum of stored adjustment rows for that cycle. `null` when the file net is missing.
+- `paidAmountPaise` — the bank figure from the payout file. `null` when that figure is not in yet. This is the only paid amount used for the check (the file-net fallback used on `bankBasis: "net"` is not treated as paid).
+- `deltaPaise` — `paidAmountPaise - expectedPaise`. `null` when either figure is missing, or when the payout window is still open.
+- `status` — `matched`, `short_paid`, `overpaid`, `pending_settlement`, or `cannot_tell`.
+- `reason` — a plain-English sentence when status is not an exact `matched` figure. `null` on an exact match. When status is `matched` within the ₹1 (100 paise) rounding tolerance and `deltaPaise` is not `0`, the reason is "Matched within ₹1 rounding difference."
+- `utrLast4` — four characters, or `null`.
+- `bankBasis` — `paid`, `net`, or `missing`, same meaning as before.
+
+Status rules, in order:
+
+1. `pending_settlement` — "This payout window is still open." when cycle `to` (exclusive) is after `today`.
+2. `pending_settlement` — "This payout has not settled yet." when `settlementStatus` is `pending`, `unsettled`, or `processing`, and `paidAmountPaise` is `null`.
+3. `cannot_tell` — "A payout column is still waiting to be stored." when `pendingFields` still includes a net or paid column.
+4. `cannot_tell` — "This cycle has no orders and no payout figures yet." when `orderCount` is `0` and both expected and paid are `null`.
+5. `cannot_tell` — "The payout file is not in yet." when both expected and paid are `null`.
+6. `cannot_tell` — "The file's expected net is missing, so paid cannot be checked." when expected is `null` and paid is present.
+7. `cannot_tell` — "The bank or settled figure is not in yet." when paid is `null` and expected is present.
+8. `cannot_tell` — "The expected net is a charge (negative), so a ₹0 payment cannot be checked as overpaid." when `expectedPaise` is negative and `paidAmountPaise` is `0`. This is not `overpaid`.
+9. `matched` — paid equals expected, or `Math.abs(deltaPaise)` is at most 100 paise (₹1). An exact match has `reason` `null`. A nonzero delta inside the tolerance has the rounding reason above, never "Paid is ₹0 less than expected." or "Paid is ₹0 more than expected." A zero-order cycle where both figures are `0` is an exact match.
+10. `short_paid` — "Paid is ₹X less than expected." when paid is more than 100 paise below expected. `deltaPaise` is negative. 101 paise short is `short_paid`; 100 paise short is `matched`.
+11. `overpaid` — "Paid is ₹X more than expected." when paid is more than 100 paise above expected. `deltaPaise` is positive. 101 paise over is `overpaid`; 100 paise over is `matched`.
+
+`moneyWent` is the "where your money went" breakdown for the selected cycle. Lines, in order: `commission`, `fees`, `taxes`, `tds`, `tcs`, `ads`, `discounts`, `gst`, `complaints`, `adjustments`, `unallocated`. Missing amounts stay `null`, never a stand-in zero. `complaints` is the locked line-C amount (`complaintsCancellationChargesPaise` / `complaintsPaise`) labelled "Complaints and cancellations". The wider Zomato "Other order level deductions" line (D) is not added to complaints; it is included on `adjustments` ("Other adjustments").
+
+`gst` uses "GST collected", "− GST", or "GST" from `gstKind`. Collected GST is shown for information and is **not** deducted in the gross-to-expected walk (it is not a payout deduction). When `gstKind` is `deduction`, GST is subtracted with the other deductions. `unallocated` is the remainder that makes this identity hold when both gross sales and expected are present:
+
+`expectedPaise` = `grossSalesPaise` − (discounts + commission + fees + taxes + TDS + TCS + ads + deducted GST + complaints) − other adjustments + `unallocated`.
+
+Expected is already the file net minus every stored adjustment row, so other adjustments are subtracted in this walk, not added. Ads appear only on the ads line (the cycle ads figure or an ads adjustment row, not both). An ads adjustment is not counted again as "other adjustments".
+
+If gross or expected is missing, `unallocated` is `null`.
+
+`nextPayout` is `{ isEstimate: true, paise, nextDate, settledCyclesUsed, streams }` or `null`. The estimate is computed **per (platform, outlet) stream**, then summed for a combined multi-outlet or multi-platform read. A stream qualifies only when it has at least two **closed-window** (`to` is not after `today`) cycles with a bank `paidAmountPaise` greater than `0`. ₹0 paid cycles and still-open cycles are excluded and do not drag down or inflate another stream. A stream with fewer than two qualifying cycles is omitted from the sum. Each qualifying stream's `paise` is the rounded average of its newest up to four qualifying paid amounts.
+
+`nextDate` is **not** a hardcoded Thursday for every platform. Each stream's cadence is measured from **all closed cycles** on that stream (including a ₹0 paid week), not only the bank-settled paid ones, so a ₹0 week does not turn a 7-day cadence into 14 days. It is the spacing between the exclusive ends of the newest two closed cycles, or that latest closed cycle's own length, falling back to 7 days if the spacing cannot be measured. The stream's `nextDate` is that latest closed end plus one cadence, stepped forward until it is after `today`. The top-level `nextDate` is the soonest of those stream dates. `streams` lists each contributing stream with `outletId`, `platform`, `paise`, `nextDate`, `settledCyclesUsed`, and `cadenceDays`. `settledCyclesUsed` on the top-level object is the sum of the stream counts.
+
+Typical Zomato and Swiggy restaurant payouts are often weekly (and often land on a Thursday), but this estimate always follows the restaurant's own stored cycle dates rather than assuming a weekday. `summary.nextPayout` is the same object, for Home and bots that only need the single figure. `summary` also counts `matchedCount`, `shortPaidCount`, `overpaidCount`, `pendingSettlementCount`, and `cannotTellCount` over the loaded payouts. `nextPayout` is `null` when no stream qualifies.
+
+`weeks` covers the last 12 weeks: `from` is `today` minus 84 days, `to` is `today` plus one day (exclusive). Every `rows` entry is a stored `kind: "cycle"` or a `kind: "missing"` placeholder, each with a `status` and a `reason` when not an exact `matched`. The coverage start for each (platform, outlet) stream is the later of the 12-week window start and that stream's **actual earliest stored cycle**, including a cycle older than 12 weeks (the read keeps that earliest date as the anchor even when the cycle itself sits outside the window). Leading missing weeks after that anchor, mid-range holes, a platform or outlet with stored cycle history but no cycles inside the 12-week window, and trailing completed weeks with no file are `cannot_tell` with "The payout file is not in yet." A still-open trailing week (`to` after `today`) is `pending_settlement` with "This payout window is still open." Weeks before a stream's first stored cycle are not invented.
+
+Missing rows cover only genuinely uncovered days. A 1-day seam (one cycle ending on 11 Oct and the next starting on 12 Oct, or exclusive ends that meet on the same day) is not a gap and must not emit a week-long missing row that overlaps a real cycle.
+
+When there are no stored payouts and no earlier anchor in the range, `rows` is empty, `allReconciled` is `true`, and `emptyReason` is "No stored payouts in this range yet." Otherwise `emptyReason` is `null` and `allReconciled` is `true` only when every row is `matched`. The payments read loads every cycle that overlaps the 12-week window (no fixed row cap) plus the earliest stored cycle date per stream, so three or more outlets on both platforms over 12 weeks are not truncated.
+
+`categories` lists channels on the selected cycle, including Swiggy `Toing` and `TRAIN_ORDER`, with `orders`, `grossSalesPaise`, and `netPayoutPaise`. Those orders remain inside the cycle totals.
+
+Inactive outlets are left out of the default outlet list, same as `/metrics`. An explicit request for an inactive or unknown outlet returns 422 with `unknown_outlet` and "Outlet is not part of this restaurant." Reads run as the signed-in member in that restaurant's tenant, so another restaurant's cycles are not visible.
+
+Existing `breakdown` and `deductions` arrays stay on the response for the selected cycle. They are not a second source of truth for the money check; `moneyWent`, `payouts[].status`, `nextPayout`, `weeks`, and `summary` are.

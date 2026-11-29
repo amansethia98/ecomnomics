@@ -8,7 +8,6 @@ import {
   composeOwnerRatings,
   LicencePatchSchema,
   largestRemainderRupees,
-  PAYOUT_CHECK,
   parseDisplayDate,
   paymentPeriodLabel,
   paymentPeriods,
@@ -53,9 +52,15 @@ describe("owner payments", () => {
         { cycleId: "older", orderId: "o-2", date: "2026-11-01", netPayoutPaise: 15_000 },
       ],
       adjustments: [{ cycleId: "newer", label: "Ad credit", amountPaise: -500 }],
+      today: "2026-11-20",
       selectedId: null,
     });
-    expect(screen.payouts.map((payout) => payout.status)).toEqual([PAYOUT_CHECK, PAYOUT_CHECK]);
+    expect(screen.payouts.map((payout) => payout.status)).toEqual(["cannot_tell", "cannot_tell"]);
+    expect(
+      screen.payouts.every(
+        (payout) => payout.reason === "The bank or settled figure is not in yet.",
+      ),
+    ).toBe(true);
     expect(screen.selectedId).toBe("newer");
     expect(screen.orders.map((order) => order.orderId)).toEqual(["o-1"]);
     expect(screen.adjustments).toHaveLength(1);
@@ -100,6 +105,7 @@ describe("owner payments", () => {
       ],
       orders: [],
       adjustments: [{ cycleId: "c", label: "Credit", amountPaise: -400 }],
+      today: "2026-11-20",
       selectedId: null,
     });
     const tax = screen.breakdown.find((row) => row.id === "tax")?.paise;
@@ -135,6 +141,7 @@ describe("owner payments", () => {
         { cycleId: "c", label: "ADS", amountPaise: summary },
         { cycleId: "c", label: "ADS", amountPaise: extra },
       ],
+      today: "2026-11-20",
       selectedId: null,
     });
     expect(screen.breakdown.find((row) => row.id === "ads")?.paise).toBe(summary + extra);
@@ -171,6 +178,7 @@ describe("owner payments", () => {
         { cycleId: "c", label: "Ads", amountPaise: 4_000 },
         { cycleId: "c", label: "Credit", amountPaise: -1_000 },
       ],
+      today: "2026-11-20",
       selectedId: null,
     });
     expect(screen.breakdown.find((row) => row.id === "ads")?.paise).toBe(4_000);
@@ -192,6 +200,7 @@ describe("owner payments", () => {
       cycles: [],
       orders: [],
       adjustments: [],
+      today: "2026-11-20",
       selectedId: "missing",
     });
     expect(screen.payouts).toEqual([]);
@@ -203,6 +212,7 @@ describe("owner payments", () => {
       cycles: [cycle("paid", "2026-11-09", { paidAmountPaise: 60_000, netPayoutPaise: 80_000 })],
       orders: [],
       adjustments: [],
+      today: "2026-11-20",
       selectedId: null,
     });
     expect(screen.payouts[0]?.bankBasis).toBe("paid");
@@ -238,6 +248,7 @@ describe("owner payments", () => {
       ],
       orders: [],
       adjustments: [{ cycleId: "z", label: "ADS", amountPaise: 2_270_143 }],
+      today: "2026-11-20",
       selectedId: "s",
     });
     expect(screen.payouts.find((payout) => payout.id === "z")?.expectedPaise).toBe(8_091_334);
@@ -308,6 +319,7 @@ describe("owner payments", () => {
         { cycleId: "z", label: "ADS", amountPaise: 52_800 },
         { cycleId: "z", label: "Packaging recovery", amountPaise: 15_000 },
       ],
+      today: "2026-11-20",
       selectedId: "z",
     });
     const paise = (id: string) => screen.breakdown.find((row) => row.id === id)?.paise;
@@ -387,6 +399,7 @@ describe("owner payments", () => {
         },
       ],
       adjustments: [],
+      today: "2026-11-20",
       selectedId: "z",
     });
     expect(deduction.breakdown.find((row) => row.id === "gst")?.label).toBe("− GST");
@@ -433,6 +446,7 @@ describe("owner payments", () => {
       ],
       orders: [],
       adjustments: [],
+      today: "2026-11-20",
       selectedId: null,
     });
     expect(screen.breakdown.find((row) => row.id === "other")).toMatchObject({
