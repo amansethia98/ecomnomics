@@ -1,5 +1,6 @@
 import type { Cell, CellValue } from "exceljs";
 import { openPayoutWorkbook } from "./payout-workbook.js";
+import { utrLast4 } from "./utr-last4.js";
 
 const PHONE = /(?:\+91[\s-]?)?[6-9]\d{9}/g;
 
@@ -118,8 +119,3 @@ function cellText(value: CellValue): string {
   return "";
 }
 
-function utrLast4(value: string): string | null {
-  const compact = value.replace(/[^a-z0-9]/gi, "");
-  if (compact.length < 4) return null;
-  return compact.slice(-4);
-}
