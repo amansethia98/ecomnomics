@@ -211,6 +211,30 @@ describe("checkMoney statuses", () => {
     expect(result.reason).toBe("This payout has not settled yet.");
   });
 
+  it("marks pending_settlement, not short_paid, when a pending cycle stored a zero paid figure", () => {
+    const result = checkMoney({
+      ...base,
+      expectedPaise: 80_000,
+      paidAmountPaise: 0,
+      settlementStatus: "pending",
+    });
+    expect(result.status).toBe("pending_settlement");
+    expect(result.reason).toBe("This payout has not settled yet.");
+    expect(result.deltaPaise).toBeNull();
+  });
+
+  it("marks pending_settlement when unsettled amounts are still outstanding", () => {
+    const result = checkMoney({
+      ...base,
+      expectedPaise: 80_000,
+      paidAmountPaise: 10_000,
+      unsettledPaise: 5_000,
+    });
+    expect(result.status).toBe("pending_settlement");
+    expect(result.reason).toBe("This payout has not settled yet.");
+    expect(result.deltaPaise).toBeNull();
+  });
+
   it("marks cannot_tell when the bank figure is missing", () => {
     const result = checkMoney({ ...base, expectedPaise: 80_000, paidAmountPaise: null });
     expect(result.status).toBe("cannot_tell");

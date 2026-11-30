@@ -1008,23 +1008,67 @@ describe("zomato paid amount and ingest UTR", () => {
     const parsed = await parsePayoutWorkbook(await zomatoD59FormulaWorkbook(), "zomato", SALT);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
-    // D59 = 100 + (80-20) + (50-10) + 15 - 30 - 5 - 8 = 172
+    // D59 = 100.004 + 80.004 + 50 + 15 - 30 - 5 - 8 = 202.008
     // E59 = 25 (CANCELLED settled refund, excluded from D59)
-    // F59 = 197. A raw sum of settled payouts would be 125, or 205 without ads/unsettled.
-    expect(parsed.payout.totals.paidAmountPaise).toBe(19_700);
-    expect(parsed.payout.totals.paidAmountPaise).not.toBe(12_500);
-    expect(parsed.payout.totals.paidAmountPaise).not.toBe(20_500);
-    expect(parsed.payout.totals.paidAmountPaise).not.toBe(15_200);
+    // F59 = 227.008 → 22,701 paise when rupees are summed before rounding.
+    // Rounding each row first would drift to 22,700. Using the
+    // "Total Deductions (A) + (B) + (C)" decoy as deductions would be 12,801.
+    expect(parsed.payout.totals.paidAmountPaise).toBe(22_701);
+    expect(parsed.payout.totals.paidAmountPaise).not.toBe(22_700);
+    expect(parsed.payout.totals.paidAmountPaise).not.toBe(12_801);
+    expect(parsed.payout.totals.paidAmountPaise).not.toBe(25_501);
+    expect(parsed.payout.settlementStatus).toBe("settled");
     const money = checkMoney({
-      expectedPaise: 19_700,
+      expectedPaise: 22_701,
       paidAmountPaise: parsed.payout.totals.paidAmountPaise,
       from: "2026-10-26",
       to: "2026-11-02",
       today: "2026-11-10",
       orderCount: 4,
+      settlementStatus: parsed.payout.settlementStatus,
     });
     expect(money.status).toBe("matched");
     expect(money.deltaPaise).toBe(0);
+  });
+
+  it("leaves paid null and pending_settlement on an all-pending Zomato workbook", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoAllPendingWorkbook(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.totals.paidAmountPaise).toBeNull();
+    expect(parsed.payout.settlementStatus).toBe("pending");
+    const money = checkMoney({
+      expectedPaise: 20_000,
+      paidAmountPaise: parsed.payout.totals.paidAmountPaise,
+      from: "2026-10-26",
+      to: "2026-11-02",
+      today: "2026-11-10",
+      orderCount: 2,
+      settlementStatus: parsed.payout.settlementStatus,
+    });
+    expect(money.status).toBe("pending_settlement");
+    expect(money.reason).toBe("This payout has not settled yet.");
+    expect(money.deltaPaise).toBeNull();
+  });
+
+  it("leaves paid null and pending_settlement when a Zomato cycle is only partially pending", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoPartialPendingWorkbook(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.totals.paidAmountPaise).toBeNull();
+    expect(parsed.payout.settlementStatus).toBe("pending");
+    const money = checkMoney({
+      expectedPaise: 18_000,
+      paidAmountPaise: parsed.payout.totals.paidAmountPaise,
+      from: "2026-10-26",
+      to: "2026-11-02",
+      today: "2026-11-10",
+      orderCount: 2,
+      settlementStatus: parsed.payout.settlementStatus,
+    });
+    expect(money.status).toBe("pending_settlement");
+    expect(money.reason).toBe("This payout has not settled yet.");
+    expect(money.deltaPaise).toBeNull();
   });
 
   it("keeps a genuine numeric 0 Amount Settled instead of overwriting it", async () => {
@@ -1033,6 +1077,7 @@ describe("zomato paid amount and ingest UTR", () => {
     if (!parsed.ok) return;
     expect(parsed.payout.totals.paidAmountPaise).toBe(0);
     expect(parsed.payout.totals.paidAmountPaise).not.toBe(13_000);
+    expect(parsed.payout.settlementStatus).toBe("settled");
   });
 
   it("does not run the Zomato order-sum fallback on a Swiggy annexure with no paid figure", async () => {
@@ -1107,9 +1152,9 @@ function zomatoD59FormulaWorkbook(): Promise<Uint8Array> {
       "Settlement status",
       "Unsettled Amount",
     ]);
-    orders.addRow(["9600001", "2026-10-26", "DELIVERED", "100.00", "Settled", "0.00"]);
-    orders.addRow(["9600002", "2026-10-27", "DELIVERED", "80.00", "Partial", "20.00"]);
-    orders.addRow(["9600003", "2026-10-28", "DELIVERED", "50.00", "Pending", "10.00"]);
+    orders.addRow(["9600001", "2026-10-26", "DELIVERED", "100.004", "Settled", "0.00"]);
+    orders.addRow(["9600002", "2026-10-27", "DELIVERED", "80.004", "Settled", "0.00"]);
+    orders.addRow(["9600003", "2026-10-28", "DELIVERED", "50.00", "Settled", "0.00"]);
     orders.addRow(["9600004", "2026-10-29", "CANCELLED", "25.00", "Settled", "0.00"]);
     const additions = book.addWorksheet("Addition Deductions Details");
     additions.addRow([
@@ -1123,7 +1168,56 @@ function zomatoD59FormulaWorkbook(): Promise<Uint8Array> {
     additions.addRow(["Total Additions", "", "", "15.00", "15.00", "0.00"]);
     additions.addRow(["Total Ads & miscellaneous services", "", "", "30.00", "30.00", "0.00"]);
     additions.addRow(["Total Hyperpure", "", "", "5.00", "5.00", "0.00"]);
+    additions.addRow(["Total Deductions (A) + (B) + (C)", "", "", "99.00", "99.00", "0.00"]);
     additions.addRow(["Total deductions", "", "", "8.00", "8.00", "0.00"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "0", "0", "0"]);
+    const settled = breakup.addRow(["Amount Settled", 0, 0, 0]);
+    setStaleFormula(settled.getCell(2));
+    setStaleFormula(settled.getCell(3));
+    setStaleFormula(settled.getCell(4));
+  });
+}
+
+function zomatoAllPendingWorkbook(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900011");
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Order level payout",
+      "Settlement status",
+      "Unsettled Amount",
+    ]);
+    orders.addRow(["9610001", "2026-10-26", "DELIVERED", "120.00", "Pending", "120.00"]);
+    orders.addRow(["9610002", "2026-10-27", "DELIVERED", "80.00", "Pending", "80.00"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "0", "0", "0"]);
+    const settled = breakup.addRow(["Amount Settled", 0, 0, 0]);
+    setStaleFormula(settled.getCell(2));
+    setStaleFormula(settled.getCell(3));
+    setStaleFormula(settled.getCell(4));
+  });
+}
+
+function zomatoPartialPendingWorkbook(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900012");
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Order level payout",
+      "Settlement status",
+      "Unsettled Amount",
+    ]);
+    orders.addRow(["9620001", "2026-10-26", "DELIVERED", "100.00", "Settled", "0.00"]);
+    orders.addRow(["9620002", "2026-10-27", "DELIVERED", "80.00", "Pending", "80.00"]);
     const breakup = book.addWorksheet("Payout Breakup");
     breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
     breakup.addRow(["Net Payout", "0", "0", "0"]);
@@ -1144,9 +1238,10 @@ function zomatoGenuineZeroSettled(): Promise<Uint8Array> {
       "Order status",
       "Order level payout",
       "Settlement status",
+      "Unsettled Amount",
     ]);
-    orders.addRow(["9400001", "2026-10-26", "DELIVERED", "80.00", "settled"]);
-    orders.addRow(["9400002", "2026-10-27", "DELIVERED", "50.00", "settled"]);
+    orders.addRow(["9400001", "2026-10-26", "DELIVERED", "80.00", "settled", "0.00"]);
+    orders.addRow(["9400002", "2026-10-27", "DELIVERED", "50.00", "settled", "0.00"]);
     const breakup = book.addWorksheet("Payout Breakup");
     breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
     breakup.addRow(["Net Payout", "130.00", "0.00", "130.00"]);

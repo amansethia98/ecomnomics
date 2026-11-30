@@ -81,6 +81,8 @@ export interface MoneyCheckInput {
   today?: string;
   /** Known bank settlement date for this cycle, when stored. */
   settlementDate?: string | null;
+  /** Outstanding unsettled amount still sitting on the cycle, when known. */
+  unsettledPaise?: number | null;
 }
 
 export interface MoneyCheckResult {
@@ -199,9 +201,10 @@ export function checkMoney(input: MoneyCheckInput): MoneyCheckResult {
       reason: "This payout window is still open.",
     };
   }
-  if (isPendingSettlement(input.settlementStatus) && paidPaise == null) {
+  if (isPendingSettlement(input.settlementStatus) || (input.unsettledPaise ?? 0) > 0) {
     return {
       ...base,
+      deltaPaise: null,
       status: "pending_settlement",
       reason: "This payout has not settled yet.",
     };

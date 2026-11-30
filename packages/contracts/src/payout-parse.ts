@@ -8,12 +8,19 @@ import { resolveColumn, resolveColumns } from "./metric-label.js";
 import type { LabelChangeFinding } from "./metric-label-change.js";
 import { detectPayoutLabels } from "./metric-label-change.js";
 import type { ObservedReportIdentity } from "./metric-parse.js";
-import { costPaise, discountPaise, rupeesToPaise, signedPaise } from "./payout-money.js";
+import {
+  costPaise,
+  discountPaise,
+  rupeesToPaise,
+  rupeesToScaled,
+  scaledRupeesToPaise,
+  signedPaise,
+} from "./payout-money.js";
 import { isZomatoComplaintCancellationLine, swiggyChannelCategory } from "./payout-rules.js";
 import { openPayoutWorkbook } from "./payout-workbook.js";
 import { utrLast4 as last4 } from "./utr-last4.js";
 
-export const PAYOUT_PARSER_VERSION = "2026-11-30.payout.7";
+export const PAYOUT_PARSER_VERSION = "2026-11-30.payout.8";
 
 export interface PayoutOrderAmounts {
   grossSalesPaise: number | null;
@@ -1792,6 +1799,11 @@ function applyZomatoPaidTotal(
   worksheets: Map<string, Worksheet>,
   summary: number | null,
 ): void {
+  const orderRows = sheets.get("order level") ?? sheetNamed(sheets, "order", "level") ?? [];
+  if (zomatoHasOutstandingSettlement(orderRows)) {
+    totals.paidAmountPaise = null;
+    return;
+  }
   const breakup = worksheetNamed(worksheets, "payout breakup");
   const printed = readAmountSettledCell(breakup);
   if (printed.kind === "number") {
@@ -1836,18 +1848,18 @@ function recoverZomatoAmountSettled(orders: string[][], additions: string[][]): 
   if (statusCol == null || payoutCol == null) return null;
   const settleCol = colIncludes(header.header, "settlement status");
   const unsettledCol = colIncludes(header.header, "unsettled amount");
-  let delivered = 0;
-  let cancelled = 0;
+  let delivered = 0n;
+  let cancelled = 0n;
   let sawPayout = false;
   for (const row of orders.slice(header.index + 1)) {
     const status = norm(cell(row, statusCol));
     if (!status) continue;
-    const payout = rupeesToPaise(cell(row, payoutCol));
+    const payout = rupeesToScaled(cell(row, payoutCol));
     if (payout == null && !cell(row, payoutCol).trim()) continue;
     sawPayout = true;
-    const amount = payout ?? 0;
+    const amount = payout ?? 0n;
     const settle = settleCol == null ? "settled" : norm(cell(row, settleCol));
-    const unsettled = unsettledCol == null ? 0 : (rupeesToPaise(cell(row, unsettledCol)) ?? 0);
+    const unsettled = unsettledCol == null ? 0n : (rupeesToScaled(cell(row, unsettledCol)) ?? 0n);
     const settledPortion = settledPayoutPortion(settle, amount, unsettled);
     if (settledPortion == null) continue;
     if (status === "delivered") delivered += settledPortion;
@@ -1856,27 +1868,27 @@ function recoverZomatoAmountSettled(orders: string[][], additions: string[][]): 
     }
   }
   if (!sawPayout) return null;
-  const added = additionAdjustedPaise(additions, "total additions");
-  const ads = additionAdjustedPaise(additions, "total ads & miscellaneous services");
-  const hyperpure = additionAdjustedPaise(additions, "total hyperpure");
-  const deductions = additionAdjustedPaise(additions, "total deductions");
-  return delivered + cancelled + added - ads - hyperpure - deductions;
+  const added = additionAdjustedScaled(additions, "total additions");
+  const ads = additionAdjustedScaled(additions, "total ads & miscellaneous services");
+  const hyperpure = additionAdjustedScaled(additions, "total hyperpure");
+  const deductions = additionAdjustedScaled(additions, "total deductions");
+  return scaledRupeesToPaise(delivered + cancelled + added - ads - hyperpure - deductions);
 }
 
 function settledPayoutPortion(
   settlement: string,
-  payoutPaise: number,
-  unsettledPaise: number,
-): number | null {
-  if (settlement === "settled") return payoutPaise;
-  if (settlement === "partial" || settlement === "pending") return payoutPaise - unsettledPaise;
+  payoutScaled: bigint,
+  unsettledScaled: bigint,
+): bigint | null {
+  if (settlement === "settled") return payoutScaled;
+  if (settlement === "partial" || settlement === "pending") return payoutScaled - unsettledScaled;
   return null;
 }
 
-function additionAdjustedPaise(rows: string[][], label: string): number {
-  if (rows.length === 0) return 0;
+function additionAdjustedScaled(rows: string[][], label: string): bigint {
+  if (rows.length === 0) return 0n;
   let header: string[] | null = null;
-  let total = 0;
+  let total = 0n;
   let found = false;
   for (const row of rows) {
     if (col(row, "type") != null && (col(row, "adjusted") != null || col(row, "amount") != null)) {
@@ -1889,12 +1901,35 @@ function additionAdjustedPaise(rows: string[][], label: string): number {
     if (type !== label) continue;
     const amount = header
       ? cell(row, col(header, "adjusted") ?? col(header, "amount") ?? -1)
-      : (row.find((value, index) => index > 0 && rupeesToPaise(value) != null) ?? "");
-    const paise = signedPaise(amount);
-    total += paise;
+      : (row.find((value, index) => index > 0 && rupeesToScaled(value) != null) ?? "");
+    const scaled = rupeesToScaled(amount);
+    if (scaled != null) total += scaled;
     found = true;
   }
-  return found ? total : 0;
+  return found ? total : 0n;
+}
+
+/** True when any order is still pending/partial or still carries an unsettled amount. */
+function zomatoHasOutstandingSettlement(orders: string[][]): boolean {
+  const header = headerRow(orders, "order status");
+  if (!header) return false;
+  const settleCol = colIncludes(header.header, "settlement status");
+  const unsettledCol = colIncludes(header.header, "unsettled amount");
+  if (settleCol == null && unsettledCol == null) return false;
+  for (const row of orders.slice(header.index + 1)) {
+    const settle = settleCol == null ? "" : norm(cell(row, settleCol));
+    if (
+      settle === "pending" ||
+      settle === "partial" ||
+      settle === "unsettled" ||
+      settle === "processing"
+    ) {
+      return true;
+    }
+    const unsettled = unsettledCol == null ? 0n : (rupeesToScaled(cell(row, unsettledCol)) ?? 0n);
+    if (unsettled > 0n) return true;
+  }
+  return false;
 }
 
 function readAmountSettledCell(sheet: Worksheet | undefined): {
