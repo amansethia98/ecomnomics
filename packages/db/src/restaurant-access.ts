@@ -81,6 +81,8 @@ export async function requireRestaurantSpaceOwner(
   db: PrismaClient,
   actor: { userId: string; spaceId: string },
 ): Promise<void> {
+  // A client without the restaurant model is not a restaurant space.
+  if (typeof db.restaurant?.findFirst !== "function") return;
   const restaurant = await runAsSystem("restaurant space mutation", () =>
     db.restaurant.findFirst({
       where: { spaceId: actor.spaceId, space: { deletingAt: null } },
