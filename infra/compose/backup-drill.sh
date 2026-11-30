@@ -4,7 +4,7 @@
 set -euo pipefail
 SNAPSHOT="${1:?usage: backup-drill.sh SNAPSHOT_DIR AGE_IDENTITY_FILE}"
 IDENTITY="${2:?usage: backup-drill.sh SNAPSHOT_DIR AGE_IDENTITY_FILE}"
-for tool in age pg_restore sha256sum tar; do
+for tool in age sha256sum tar pg_restore; do
   command -v "${tool}" >/dev/null || { echo "${tool} is required" >&2; exit 1; }
 done
 

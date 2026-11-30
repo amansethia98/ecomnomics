@@ -6,13 +6,17 @@ PROJECT_DIR="${RAKAZO_DEPLOY_DIR:-/srv/rakazo}"
 [[ "${PROJECT_DIR}" == /* ]] || { echo "RAKAZO_DEPLOY_DIR must be an absolute path" >&2; exit 1; }
 COMPOSE_FILE="${PROJECT_DIR}/infra/compose/docker-compose.prod.yml"
 ENV_FILE="${PROJECT_DIR}/.env"
-BACKUP_ROOT="/var/backups/rakazo"
+BACKUP_ROOT="${RAKAZO_BACKUP_ROOT:-/var/backups/rakazo}"
+[[ "${BACKUP_ROOT}" == /* ]] || { echo "RAKAZO_BACKUP_ROOT must be an absolute path" >&2; exit 1; }
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 SNAPSHOT_DIR="${BACKUP_ROOT}/${STAMP}"
 # Verified snapshots kept on this host.
 KEEP="${RAKAZO_BACKUP_KEEP:-3}"
 [[ "${KEEP}" =~ ^[1-9][0-9]*$ ]] || { echo "RAKAZO_BACKUP_KEEP must be a positive whole number" >&2; exit 1; }
 OFFSITE="${RAKAZO_BACKUP_OFFSITE_REMOTE:-}"
+# Optional operator hook (tests, or a wrapper around rclone). Receives the snapshot
+# directory as $1 and the off-site destination (if any) as $2. No tokens belong in the repo.
+UPLOAD_HOOK="${RAKAZO_BACKUP_UPLOAD_HOOK:-}"
 # Off-site snapshots to keep; 0 leaves pruning to the destination's own lifecycle rules.
 OFFSITE_KEEP="${RAKAZO_BACKUP_OFFSITE_KEEP:-14}"
 [[ "${OFFSITE_KEEP}" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "RAKAZO_BACKUP_OFFSITE_KEEP must be a whole number" >&2; exit 1; }
@@ -238,13 +242,24 @@ done < <(snapshots)
 
 echo "Verified Ecomnomics backup written to ${SNAPSHOT_DIR}"
 
-# Optional off-site copy through any rclone remote (S3-compatible storage, SFTP, ...), configured
-# with rclone's own settings. A failure here keeps the verified local snapshot but fails the run.
-[[ -n "${OFFSITE}" ]] || exit 0
+# Optional off-site copy through a hook or any rclone remote (Google Drive, S3, SFTP, ...).
+# Configure rclone's own settings (or RCLONE_CONFIG) outside the repo; never commit tokens.
+# A failure here keeps the verified local snapshot but fails the run.
+[[ -n "${OFFSITE}" || -n "${UPLOAD_HOOK}" ]] || exit 0
 offsite_failed() { echo "Off-site copy failed: $1" >&2; exit 1; }
 [[ -n "${suffix}" ]] || offsite_failed "off-site copies require RAKAZO_BACKUP_AGE_RECIPIENTS"
+
+if [[ -n "${UPLOAD_HOOK}" ]]; then
+  [[ -f "${UPLOAD_HOOK}" && -x "${UPLOAD_HOOK}" ]] || offsite_failed "upload hook is missing or not executable"
+  "${UPLOAD_HOOK}" "${SNAPSHOT_DIR}" "${OFFSITE}" || offsite_failed "upload"
+  echo "Copied via upload hook"
+  # The hook is responsible for any remote retention when it replaces rclone.
+  exit 0
+fi
+
 command -v rclone >/dev/null || offsite_failed "rclone is not installed"
-# Accept "remote:", "remote:path" and "remote:path/".
+# Accept "remote:", "remote:path" and "remote:path/". Google Drive example:
+# RAKAZO_BACKUP_OFFSITE_REMOTE=gdrive:Ecomnomics/server-backups
 remote="${OFFSITE%/}"
 [[ "${remote}" == *: ]] || remote+="/"
 # The checksum file goes only after the data checks out, so a remote snapshot with SHA256SUMS is

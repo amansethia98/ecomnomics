@@ -1,0 +1,11 @@
+[Unit]
+Description=Ecomnomics restaurant fetch retry (08:00 IST)
+Documentation=file:///srv/rakazo/docs/self-host-restaurant-ops.md
+
+[Service]
+Type=oneshot
+Environment=TZ=Asia/Kolkata
+EnvironmentFile=-/etc/ecomnomics/fetch.env
+ExecStart=/usr/local/sbin/ecomnomics-fetch --mode retry
+TimeoutStartSec=55m
+Nice=10

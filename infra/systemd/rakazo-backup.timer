@@ -1,10 +1,11 @@
 [Unit]
-Description=Run the Rakazo production backup nightly
+Description=Run the Rakazo production backup at 08:30 IST (03:00 UTC), after the 08:00 retry
 
 [Timer]
-OnCalendar=*-*-* 02:15:00 UTC
-RandomizedDelaySec=15m
-Persistent=true
+# 08:30 Asia/Kolkata year-round (IST is UTC+05:30, no daylight-saving shift).
+OnCalendar=*-*-* 03:00:00 UTC
+AccuracySec=1s
+Persistent=false
 
 [Install]
 WantedBy=timers.target

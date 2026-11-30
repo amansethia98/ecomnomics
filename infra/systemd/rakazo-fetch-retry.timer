@@ -1,0 +1,13 @@
+[Unit]
+Description=Start the Ecomnomics restaurant fetch retry at 08:00 IST (02:30 UTC)
+Documentation=file:///srv/rakazo/docs/self-host-restaurant-ops.md
+
+[Timer]
+# 08:00 Asia/Kolkata year-round (IST is UTC+05:30, no daylight-saving shift).
+OnCalendar=*-*-* 02:30:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=rakazo-fetch-retry.service
+
+[Install]
+WantedBy=timers.target

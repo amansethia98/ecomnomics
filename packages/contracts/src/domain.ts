@@ -388,7 +388,7 @@ export const SpaceSchema = z.object({
 });
 export type Space = z.infer<typeof SpaceSchema>;
 
-export const SpaceRoleSchema = z.enum(["owner", "member"]);
+export const SpaceRoleSchema = z.enum(["owner", "staff", "member"]);
 export type SpaceRole = z.infer<typeof SpaceRoleSchema>;
 
 export const SpaceMemberSchema = z.object({

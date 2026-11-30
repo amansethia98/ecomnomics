@@ -1,0 +1,13 @@
+[Unit]
+Description=Start the Ecomnomics restaurant fetch at 05:30 IST (00:00 UTC)
+Documentation=file:///srv/rakazo/docs/self-host-restaurant-ops.md
+
+[Timer]
+# 05:30 Asia/Kolkata year-round (IST is UTC+05:30, no daylight-saving shift).
+OnCalendar=*-*-* 00:00:00 UTC
+AccuracySec=1s
+Persistent=false
+Unit=rakazo-fetch-nightly.service
+
+[Install]
+WantedBy=timers.target

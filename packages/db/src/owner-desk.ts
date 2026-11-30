@@ -12,24 +12,14 @@ import {
   utcMidnight,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import { requireRestaurantOwner, requireRestaurantViewer } from "./restaurant-access.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
-import { runAsSystem, runAsTenant } from "./row-security.js";
+import { runAsTenant } from "./row-security.js";
 
 interface LicencePatch {
   reference: string | null;
   expiresOn: string | null;
   gstin: string | null;
-}
-
-async function memberRestaurant(db: PrismaClient, userId: string, restaurantId: string) {
-  const restaurant = await runAsSystem("owner desk membership", () =>
-    db.restaurant.findFirst({
-      where: { id: restaurantId, space: { deletingAt: null, memberships: { some: { userId } } } },
-      select: { id: true, spaceId: true },
-    }),
-  );
-  if (!restaurant) throw new RestaurantAgentError("not_found", 404, "Restaurant not found.");
-  return { restaurantId: restaurant.id, spaceId: restaurant.spaceId };
 }
 
 export function resolvePaymentOutletIds(
@@ -57,7 +47,7 @@ export async function readPaymentsForMember(
   outletId: string | undefined,
   selectedId: string | null | undefined,
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     const today = indiaCivilDate(new Date());
     const windowFrom = addIsoDays(today, -(MONEY_CHECK_WEEKS * 7));
@@ -252,7 +242,7 @@ export async function readDocumentsForMember(
   userId: string,
   restaurantId: string,
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
     readDocumentsInside(db, restaurant, indiaCivilDate(new Date())),
   );
@@ -264,7 +254,7 @@ export async function saveLicenceForMember(
   restaurantId: string,
   patch: LicencePatch,
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantOwner(db, userId, restaurantId);
   const expiresOn = civilDateOrNull(patch.expiresOn);
   if (patch.expiresOn != null && expiresOn == null) {
     throw new RestaurantAgentError("invalid_body", 400, "That licence date is not valid.");
@@ -333,7 +323,7 @@ export async function readMenuForMember(
   restaurantId: string,
   outletId: string | undefined,
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     const stamps = await db.platformWindowItem.findMany({
       where: {
@@ -376,7 +366,7 @@ export async function readRatingsForMember(
   restaurantId: string,
   outletId: string | undefined,
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     const today = indiaCivilDate(new Date());
     const rows = await db.metricValue.findMany({

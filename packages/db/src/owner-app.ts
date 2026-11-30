@@ -1,22 +1,12 @@
 import type { OwnerProfile, OwnerProfilePatch } from "@rakazo/contracts";
 import { connectionStatus, displayOutletName } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import { requireRestaurantOwner, requireRestaurantViewer } from "./restaurant-access.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
+import { canViewRestaurant } from "./restaurant-roles.js";
 import { runAsSystem, runAsTenant } from "./row-security.js";
 
 const PLATFORMS = ["zomato", "swiggy"] as const;
-
-async function restaurantForMember(db: PrismaClient, userId: string, restaurantId: string) {
-  return runAsSystem("owner profile membership", () =>
-    db.restaurant.findFirst({
-      where: {
-        id: restaurantId,
-        space: { deletingAt: null, memberships: { some: { userId } } },
-      },
-      select: { id: true, spaceId: true },
-    }),
-  );
-}
 
 function missingRestaurant(): never {
   throw new RestaurantAgentError("not_found", 404, "Restaurant not found.");
@@ -30,11 +20,12 @@ export async function listOwnerRestaurants(
   const spaces = await runAsSystem("owner restaurant list", () =>
     db.spaceMember.findMany({
       where: { userId, space: { deletingAt: null } },
-      select: { spaceId: true },
+      select: { spaceId: true, role: true },
     }),
   );
   const restaurants: { id: string; name: string }[] = [];
   for (const space of spaces) {
+    if (!canViewRestaurant(space.role)) continue;
     const rows = await runAsTenant({ spaceId: space.spaceId, userId }, () =>
       db.restaurant.findMany({
         where: { spaceId: space.spaceId },
@@ -106,10 +97,9 @@ export async function readOwnerProfileForMember(
   userId: string,
   restaurantId: string,
 ): Promise<OwnerProfile> {
-  const restaurant = await restaurantForMember(db, userId, restaurantId);
-  if (!restaurant) missingRestaurant();
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
-    readProfile(db, userId, restaurant.id, restaurant.spaceId),
+    readProfile(db, userId, restaurant.restaurantId, restaurant.spaceId),
   );
 }
 
@@ -119,12 +109,11 @@ export async function updateOwnerProfileForMember(
   restaurantId: string,
   patch: OwnerProfilePatch,
 ): Promise<OwnerProfile> {
-  const restaurant = await restaurantForMember(db, userId, restaurantId);
-  if (!restaurant) missingRestaurant();
+  const restaurant = await requireRestaurantOwner(db, userId, restaurantId);
   await runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     if (patch.outlets && patch.outlets.length > 0) {
       const known = await db.outlet.findMany({
-        where: { restaurantId: restaurant.id, spaceId: restaurant.spaceId },
+        where: { restaurantId: restaurant.restaurantId, spaceId: restaurant.spaceId },
         select: { id: true },
       });
       const ids = new Set(known.map((outlet) => outlet.id));
@@ -148,7 +137,7 @@ export async function updateOwnerProfileForMember(
       }
       if (patch.restaurantName !== undefined) {
         await tx.restaurant.update({
-          where: { id: restaurant.id },
+          where: { id: restaurant.restaurantId },
           data: { name: patch.restaurantName },
         });
       }

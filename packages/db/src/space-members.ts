@@ -7,6 +7,7 @@ import { computerScopeKey, userControlHeldBy } from "./computers.js";
 import { appendEventInTransaction } from "./events.js";
 import type { RunTeardownTarget } from "./groups.js";
 import { snapshotRunTeardownTargets } from "./groups.js";
+import { listedSpaceRole, RESTAURANT_STAFF_ROLE } from "./restaurant-roles.js";
 import { runAsSystem } from "./row-security.js";
 import {
   lockSpaceDeletion,
@@ -117,7 +118,7 @@ export async function listSpaceMembers(
     name: string;
     email: string;
     image: string | null;
-    role: "owner" | "member";
+    role: "owner" | "staff" | "member";
   }>;
   canManage: boolean;
   openInvites: number;
@@ -140,7 +141,7 @@ export async function listSpaceMembers(
       name: row.member.user.name,
       email: row.member.user.email,
       image: row.member.user.image,
-      role: isOwnerRole(row.role) ? ("owner" as const) : ("member" as const),
+      role: listedSpaceRole(row.role),
     }))
     .sort((a, b) => Number(b.role === "owner") - Number(a.role === "owner"));
   const canManage = isOwnerRole(self.role);
@@ -202,7 +203,13 @@ type InviteRow = {
   acceptedAt: Date | null;
   acceptedByUserId: string | null;
   createdBy: { name: string };
-  space: { name: string; organizationId: string; isDefault: boolean; deletingAt: Date | null };
+  space: {
+    name: string;
+    organizationId: string;
+    isDefault: boolean;
+    deletingAt: Date | null;
+    restaurant: { id: string } | null;
+  };
 };
 
 async function findInvite(
@@ -220,7 +227,13 @@ async function findInvite(
       acceptedByUserId: true,
       createdBy: { select: { name: true } },
       space: {
-        select: { name: true, organizationId: true, isDefault: true, deletingAt: true },
+        select: {
+          name: true,
+          organizationId: true,
+          isDefault: true,
+          deletingAt: true,
+          restaurant: { select: { id: true } },
+        },
       },
     },
   });
@@ -301,6 +314,7 @@ export async function acceptSpaceInvite(
             });
           }
         }
+        const role = invite.space.restaurant ? RESTAURANT_STAFF_ROLE : "member";
         await tx.spaceMember.upsert({
           where: { spaceId_userId: { spaceId: invite.spaceId, userId: input.userId } },
           create: {
@@ -308,11 +322,11 @@ export async function acceptSpaceInvite(
             spaceId: invite.spaceId,
             organizationId,
             userId: input.userId,
-            role: "member",
+            role,
             createdAt: now,
           },
           // An invite into the default Space finds the trigger's row, which copied the org role.
-          update: { role: "member" },
+          update: { role },
         });
         return { ...result, joined: true };
       },

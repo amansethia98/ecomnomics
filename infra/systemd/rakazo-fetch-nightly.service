@@ -1,0 +1,12 @@
+[Unit]
+Description=Ecomnomics restaurant fetch (05:30 IST nightly)
+Documentation=file:///srv/rakazo/docs/self-host-restaurant-ops.md
+
+[Service]
+Type=oneshot
+Environment=TZ=Asia/Kolkata
+EnvironmentFile=-/etc/ecomnomics/fetch.env
+ExecStart=/usr/local/sbin/ecomnomics-fetch --mode nightly
+TimeoutStartSec=55m
+Nice=10
+# The fetch-job lives outside this checkout; only the runner and lock are in the repo.

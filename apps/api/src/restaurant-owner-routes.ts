@@ -218,7 +218,7 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
       const message = ownerMetricsErrorMessage(error);
       if (message) return ownerError(c, 400, "invalid_body", message);
       if (error instanceof RestaurantAgentError) {
-        const status = error.status === 404 || error.status === 422 ? error.status : 400;
+        const status = ownerStatus(error.status);
         return ownerError(c, status, error.code, error.message);
       }
       throw error;
@@ -339,11 +339,15 @@ function listQuery(c: Context, name: string): string[] | undefined {
   return present.length > 0 ? present : undefined;
 }
 
+function ownerStatus(status: number): 400 | 403 | 404 | 422 {
+  if (status === 403 || status === 404 || status === 422) return status;
+  return 400;
+}
+
 function ownerFailure(c: Context, error: unknown) {
   if (error instanceof RestaurantAgentError) {
-    const status =
-      error.status === 404 || error.status === 422 || error.status === 409 ? error.status : 400;
-    return ownerError(c, status === 409 ? 400 : status, error.code, error.message);
+    const status = ownerStatus(error.status);
+    return ownerError(c, status, error.code, error.message);
   }
   if (error instanceof Error && error.name === "ZodError") {
     return ownerError(c, 400, "invalid_body", "Invalid request.");
