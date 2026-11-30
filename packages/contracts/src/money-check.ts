@@ -176,10 +176,9 @@ export function isInsideSettlementGrace(input: {
   lagDays?: number;
 }): boolean {
   if (!input.today || input.to > input.today) return false;
-  const lag = input.lagDays ?? DEFAULT_SETTLEMENT_LAG_DAYS;
-  const due = input.settlementDate
-    ? input.settlementDate
-    : addIsoDays(input.to, Math.max(lag, SETTLEMENT_GRACE_DAYS));
+  const graceFromTo = addIsoDays(input.to, SETTLEMENT_GRACE_DAYS);
+  const due =
+    input.settlementDate && input.settlementDate > graceFromTo ? input.settlementDate : graceFromTo;
   return input.today < due;
 }
 
@@ -366,7 +365,7 @@ export function nextPayoutEstimate(input: {
     ];
     const lagDays = measuredLag ?? DEFAULT_SETTLEMENT_LAG_DAYS;
     let nextDate = expectedSettlementDate(newestClosed.to, lagDays, newestClosed.settlementDate);
-    while (nextDate <= input.today) {
+    while (nextDate < input.today) {
       const stepped = addIsoDays(nextDate, cadenceDays);
       if (stepped <= nextDate) break;
       nextDate = stepped;

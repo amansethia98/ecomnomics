@@ -1848,6 +1848,7 @@ function latestStoredSwiggyDay(
   }
   for (const row of input.healthDays ?? []) {
     if (row.platform !== "swiggy" || !included.has(row.outletId)) continue;
+    if (row.status === "missing") continue;
     consider(row.date);
   }
   return latest;

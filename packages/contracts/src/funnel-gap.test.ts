@@ -7,16 +7,31 @@ function day(from: string, platform: "zomato" | "swiggy", key: string, value: nu
 }
 
 describe("incomparableFunnelDays", () => {
-  it("drops a day where orders exceed carts, and a day where carts are zero", () => {
+  it("drops a day where orders exceed carts", () => {
     const readings = [
       day("2026-11-16", "zomato", "cart_builds", 8),
       day("2026-11-16", "zomato", "placed_orders", 19),
       day("2026-11-15", "zomato", "cart_builds", 40),
       day("2026-11-15", "zomato", "placed_orders", 20),
-      day("2026-11-14", "zomato", "cart_builds", 0),
-      day("2026-11-14", "zomato", "placed_orders", 0),
     ];
-    expect(incomparableFunnelDays(readings)).toEqual(["2026-11-14", "2026-11-16"]);
+    expect(incomparableFunnelDays(readings)).toEqual(["2026-11-16"]);
+  });
+
+  it("keeps a genuine quiet day and only drops carts === 0 when delivered > 0", () => {
+    const readings = [
+      day("2026-11-20", "swiggy", "impressions", 200),
+      day("2026-11-20", "swiggy", "menu_opens", 20),
+      day("2026-11-20", "swiggy", "cart_builds", 0),
+      day("2026-11-20", "swiggy", "swiggy_funnel_orders", 0),
+      day("2026-11-20", "swiggy", "delivered_orders", 0),
+      day("2026-11-21", "swiggy", "impressions", 400),
+      day("2026-11-21", "swiggy", "menu_opens", 40),
+      day("2026-11-21", "swiggy", "cart_builds", 0),
+      day("2026-11-21", "swiggy", "swiggy_funnel_orders", 0),
+      day("2026-11-21", "swiggy", "delivered_orders", 12),
+    ];
+    expect(incomparableFunnelDays(readings)).toEqual(["2026-11-21"]);
+    expect(incomparableFunnelDays(readings)).not.toContain("2026-11-20");
   });
 
   it("drops a delivered day whose carts or funnel orders were stored as zero", () => {

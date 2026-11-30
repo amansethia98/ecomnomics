@@ -1448,4 +1448,60 @@ describe("stage 2 real-data lag banner and funnel rates", () => {
     expect(result.values.find((value) => value.key === "menu_to_cart_pct")?.value).toBe(50);
     expect(result.values.find((value) => value.key === "cart_to_orders_pct")?.value).toBe(50);
   });
+
+  it("keeps a genuine zero-order quiet day in impressions-to-menu and menu-to-cart rates", () => {
+    const result = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "swiggy",
+        keys: ["impressions_to_menu_pct", "menu_to_cart_pct", "cart_to_orders_pct"],
+        from: "2026-11-25",
+        to: "2026-11-27",
+      }),
+      facts: [
+        dayFact("impressions", "2026-11-25", 500, "swiggy"),
+        dayFact("menu_opens", "2026-11-25", 50, "swiggy"),
+        dayFact("cart_builds", "2026-11-25", 0, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-11-25", 0, "swiggy"),
+        dayFact("delivered_orders", "2026-11-25", 0, "swiggy"),
+        dayFact("impressions", "2026-11-26", 1000, "swiggy"),
+        dayFact("menu_opens", "2026-11-26", 80, "swiggy"),
+        dayFact("cart_builds", "2026-11-26", 40, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-11-26", 20, "swiggy"),
+        dayFact("delivered_orders", "2026-11-26", 18, "swiggy"),
+      ],
+    });
+    expect(
+      result.values.find((value) => value.key === "impressions_to_menu_pct")?.value,
+    ).toBeCloseTo((130 / 1500) * 100);
+    expect(result.values.find((value) => value.key === "menu_to_cart_pct")?.value).toBeCloseTo(
+      (40 / 130) * 100,
+    );
+    expect(result.values.find((value) => value.key === "impressions_to_menu_pct")?.value).not.toBe(
+      8,
+    );
+  });
+
+  it("ignores data_health_days rows marked missing when finding the latest stored Swiggy day", () => {
+    const result = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "swiggy",
+        keys: ["delivered_orders"],
+        from: "2026-11-20",
+        to: "2026-11-29",
+      }),
+      facts: [dayFact("delivered_orders", "2026-11-20", 8, "swiggy")],
+      healthDays: [
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          date: "2026-11-28",
+          status: "missing",
+          lagBanner: false,
+        },
+      ],
+    });
+    expect(result.lagBanner).toBe(true);
+  });
 });

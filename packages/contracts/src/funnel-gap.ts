@@ -56,7 +56,8 @@ export function incomparableFunnelDays(readings: readonly DashReading[]): string
     const carts = readingValue("cart_builds");
     const orders = readingValue(platform === "swiggy" ? "swiggy_funnel_orders" : "placed_orders");
     const delivered = readingValue("delivered_orders");
-    if (carts != null && carts === 0) dates.add(from);
+    // Only drop carts === 0 when the day had deliveries. A genuine quiet day
+    // (delivered, carts, and orders all 0) stays in impressions/menu rates.
     if (orders != null && delivered != null && delivered > 0 && orders === 0) dates.add(from);
     if (delivered != null && delivered > 0 && carts === 0) dates.add(from);
     if (carts != null && orders != null && orders > carts) dates.add(from);

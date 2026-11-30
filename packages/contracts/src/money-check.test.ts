@@ -3,6 +3,7 @@ import {
   adsPaiseFrom,
   checkMoney,
   ESTIMATE_LOOKBACK_CYCLES,
+  isInsideSettlementGrace,
   MATCH_TOLERANCE_PAISE,
   MIN_SETTLED_CYCLES_FOR_ESTIMATE,
   MONEY_CHECK_STATUSES,
@@ -241,6 +242,30 @@ describe("checkMoney statuses", () => {
     expect(result.reason).toBe(
       "This payout usually settles in a few days. The file is not in yet.",
     );
+  });
+
+  it("uses max(to + 4 days, settlementDate) for the settlement grace window", () => {
+    expect(
+      isInsideSettlementGrace({
+        to: "2026-11-20",
+        settlementDate: "2026-11-22",
+        today: "2026-11-23",
+      }),
+    ).toBe(true);
+    expect(
+      isInsideSettlementGrace({
+        to: "2026-11-20",
+        settlementDate: "2026-11-22",
+        today: "2026-11-24",
+      }),
+    ).toBe(false);
+    expect(
+      isInsideSettlementGrace({
+        to: "2026-11-20",
+        settlementDate: "2026-11-28",
+        today: "2026-11-27",
+      }),
+    ).toBe(true);
   });
 
   it("marks cannot_tell when the payout file is overdue past the settlement grace window", () => {
@@ -607,6 +632,31 @@ describe("next payout estimate", () => {
     expect(estimate?.streams[0]?.cadenceDays).toBe(7);
     expect(estimate?.nextDate).toBe("2026-12-01");
     expect(estimate?.nextDate).not.toBe("2026-12-06");
+  });
+
+  it("keeps nextDate on the due day instead of stepping a full cadence ahead", () => {
+    const estimate = nextPayoutEstimate({
+      today: "2026-12-01",
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-15",
+          to: "2026-11-22",
+          paidAmountPaise: 90_000,
+          settlementDate: "2026-11-24",
+        },
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-22",
+          to: "2026-11-29",
+          paidAmountPaise: 88_000,
+        },
+      ],
+    });
+    expect(estimate?.nextDate).toBe("2026-12-01");
+    expect(estimate?.nextDate).not.toBe("2026-12-08");
   });
 });
 
