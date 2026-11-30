@@ -65,30 +65,19 @@ if [[ "${RAKAZO_BACKUP_REQUIRE_VOLUME:-0}" == 1 ]]; then
   }
 fi
 
-TEST_SOURCE="${RAKAZO_BACKUP_TEST_SOURCE:-}"
-TEST_DUMP="${RAKAZO_BACKUP_TEST_DUMP:-}"
-if [[ -n "${TEST_SOURCE}" ]]; then
-  [[ -d "${TEST_SOURCE}" ]] || { echo "RAKAZO_BACKUP_TEST_SOURCE must be a directory" >&2; exit 1; }
-  [[ -n "${TEST_DUMP}" && -s "${TEST_DUMP}" ]] || {
-    echo "RAKAZO_BACKUP_TEST_DUMP must be a non-empty file" >&2; exit 1;
-  }
-  appdata="${TEST_SOURCE}"
-  compose=()
-else
-  compose=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
+compose=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
 
-  # Archive the appdata volume from the host, not through `compose exec api`: the cap-dropped
-  # api user cannot read the root-owned mode-600 bot homes, so its archive would miss the bot
-  # state a restore needs.
-  #
-  # Ask the running container where /data is rather than rebuilding the volume name: `compose
-  # config` ignores an operator's `-p`/COMPOSE_PROJECT_NAME and would archive the wrong volume.
-  api="$("${compose[@]}" ps -q api)"
-  [[ -n "${api}" ]] || { echo "the api service is not running; cannot locate /data" >&2; exit 1; }
-  appdata="$(docker inspect "${api}" \
-    --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')"
-  [[ -n "${appdata}" ]] || { echo "the api container has no /data mount" >&2; exit 1; }
-fi
+# Archive the appdata volume from the host, not through `compose exec api`: the cap-dropped
+# api user cannot read the root-owned mode-600 bot homes, so its archive would miss the bot
+# state a restore needs.
+#
+# Ask the running container where /data is rather than rebuilding the volume name: `compose
+# config` ignores an operator's `-p`/COMPOSE_PROJECT_NAME and would archive the wrong volume.
+api="$("${compose[@]}" ps -q api)"
+[[ -n "${api}" ]] || { echo "the api service is not running; cannot locate /data" >&2; exit 1; }
+appdata="$(docker inspect "${api}" \
+  --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')"
+[[ -n "${appdata}" ]] || { echo "the api container has no /data mount" >&2; exit 1; }
 
 install -d -m 700 "${BACKUP_ROOT}"
 # One backup at a time, so cleanup never removes a snapshot another run is still writing.
@@ -178,23 +167,11 @@ seal() {
   if [[ -n "${suffix}" ]]; then age --encrypt "${age_args[@]}" -o "$1"; else cat >"$1"; fi
 }
 dump_database() {
-  if [[ -n "${TEST_DUMP}" ]]; then
-    cat "${TEST_DUMP}"
-    return
-  fi
   "${compose[@]}" exec -T postgres sh -c \
     'pg_dump --format=custom --no-owner --no-privileges -U "$POSTGRES_USER" "$POSTGRES_DB"'
 }
 # Verifiers read the plaintext stream to its end, so verification needs no private key.
 verify_database() {
-  if [[ -n "${TEST_DUMP}" ]]; then
-    # Test mode: require a non-empty stream (production uses pg_restore --list).
-    local chunk
-    IFS= read -r -n 1 chunk || true
-    [[ -n "${chunk}" ]] || return 1
-    cat >/dev/null
-    return 0
-  fi
   "${compose[@]}" exec -T postgres sh -c 'pg_restore --list >/dev/null && cat >/dev/null'
 }
 archive_appdata() { tar -czf - --numeric-owner -C "${appdata}" .; }

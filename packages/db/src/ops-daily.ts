@@ -44,10 +44,10 @@ import { recordAuditEvent } from "./audit-events.js";
 import type { PrismaClient } from "./client.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import { parseMissingPeriods } from "./owner-metrics-assemble.js";
-import { requireRestaurantOwner } from "./restaurant-access.js";
+import { requireRestaurantOwner, requireRestaurantViewer } from "./restaurant-access.js";
 import type { RestaurantScope } from "./restaurant-agent.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
-import { runAsSystem, runAsTenant } from "./row-security.js";
+import { runAsTenant } from "./row-security.js";
 
 const DAILY_KEYS = [
   "ops_sales_paise",
@@ -448,7 +448,7 @@ export async function listOpsFeedForMember(
   restaurantId: string,
   query: { from?: string; to?: string; kind?: string },
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     const rows = await db.report.findMany({
       where: {
@@ -487,7 +487,7 @@ export async function readOpsReportForMember(
   restaurantId: string,
   reportId: string,
 ): Promise<OpsReport> {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
     readOpsReport(db, { restaurantId, spaceId: restaurant.spaceId }, reportId),
   );
@@ -499,7 +499,7 @@ export async function listOpsAlertsForMember(
   restaurantId: string,
   query: { status?: string; severity?: string; outletId?: string },
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
     listOpsAlerts(db, { restaurantId, spaceId: restaurant.spaceId }, query),
   );
@@ -609,20 +609,6 @@ async function changeAlert(
     });
     return toView(next.alert);
   });
-}
-
-async function memberRestaurant(db: PrismaClient, userId: string, restaurantId: string) {
-  const restaurant = await runAsSystem("ops membership", () =>
-    db.restaurant.findFirst({
-      where: {
-        id: restaurantId,
-        space: { deletingAt: null, memberships: { some: { userId } } },
-      },
-      select: { id: true, spaceId: true, name: true },
-    }),
-  );
-  if (!restaurant) throw new RestaurantAgentError("not_found", 404, "Restaurant not found.");
-  return restaurant;
 }
 
 async function loadDaily(db: PrismaClient, scope: RestaurantScope, date: string) {

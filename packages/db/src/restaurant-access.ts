@@ -1,7 +1,8 @@
 import type { PrismaClient } from "./client.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
-import { canManageRestaurant } from "./restaurant-roles.js";
+import { canManageRestaurant, canViewRestaurant } from "./restaurant-roles.js";
 import { runAsSystem } from "./row-security.js";
+import { SpaceOwnerRequiredError } from "./space-members.js";
 
 export interface RestaurantMembership {
   restaurantId: string;
@@ -54,4 +55,46 @@ export async function requireRestaurantOwner(
     throw new RestaurantAgentError("forbidden", 403, "Only an owner can change this restaurant.");
   }
   return membership;
+}
+
+export async function requireRestaurantViewer(
+  db: PrismaClient,
+  userId: string,
+  restaurantId: string,
+): Promise<RestaurantMembership> {
+  const membership = await requireRestaurantMembership(db, userId, restaurantId);
+  if (!canViewRestaurant(membership.role)) {
+    throw new RestaurantAgentError(
+      "forbidden",
+      403,
+      "Only an owner or staff member can view this restaurant.",
+    );
+  }
+  return membership;
+}
+
+/**
+ * In a restaurant space, only an owner may archive or mutate bots and other
+ * space-level settings. Generic spaces are left to their existing rules.
+ */
+export async function requireRestaurantSpaceOwner(
+  db: PrismaClient,
+  actor: { userId: string; spaceId: string },
+): Promise<void> {
+  const restaurant = await runAsSystem("restaurant space mutation", () =>
+    db.restaurant.findFirst({
+      where: { spaceId: actor.spaceId, space: { deletingAt: null } },
+      select: { id: true },
+    }),
+  );
+  if (!restaurant) return;
+  const membership = await runAsSystem("restaurant space owner", () =>
+    db.spaceMember.findUnique({
+      where: { spaceId_userId: { spaceId: actor.spaceId, userId: actor.userId } },
+      select: { role: true },
+    }),
+  );
+  if (!membership || !canManageRestaurant(membership.role)) {
+    throw new SpaceOwnerRequiredError();
+  }
 }

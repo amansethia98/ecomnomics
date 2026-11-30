@@ -1,23 +1,12 @@
 import type { OwnerProfile, OwnerProfilePatch } from "@rakazo/contracts";
 import { connectionStatus, displayOutletName } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
-import { requireRestaurantOwner } from "./restaurant-access.js";
+import { requireRestaurantOwner, requireRestaurantViewer } from "./restaurant-access.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
+import { canViewRestaurant } from "./restaurant-roles.js";
 import { runAsSystem, runAsTenant } from "./row-security.js";
 
 const PLATFORMS = ["zomato", "swiggy"] as const;
-
-async function restaurantForMember(db: PrismaClient, userId: string, restaurantId: string) {
-  return runAsSystem("owner profile membership", () =>
-    db.restaurant.findFirst({
-      where: {
-        id: restaurantId,
-        space: { deletingAt: null, memberships: { some: { userId } } },
-      },
-      select: { id: true, spaceId: true },
-    }),
-  );
-}
 
 function missingRestaurant(): never {
   throw new RestaurantAgentError("not_found", 404, "Restaurant not found.");
@@ -31,11 +20,12 @@ export async function listOwnerRestaurants(
   const spaces = await runAsSystem("owner restaurant list", () =>
     db.spaceMember.findMany({
       where: { userId, space: { deletingAt: null } },
-      select: { spaceId: true },
+      select: { spaceId: true, role: true },
     }),
   );
   const restaurants: { id: string; name: string }[] = [];
   for (const space of spaces) {
+    if (!canViewRestaurant(space.role)) continue;
     const rows = await runAsTenant({ spaceId: space.spaceId, userId }, () =>
       db.restaurant.findMany({
         where: { spaceId: space.spaceId },
@@ -107,10 +97,9 @@ export async function readOwnerProfileForMember(
   userId: string,
   restaurantId: string,
 ): Promise<OwnerProfile> {
-  const restaurant = await restaurantForMember(db, userId, restaurantId);
-  if (!restaurant) missingRestaurant();
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
-    readProfile(db, userId, restaurant.id, restaurant.spaceId),
+    readProfile(db, userId, restaurant.restaurantId, restaurant.spaceId),
   );
 }
 

@@ -8,6 +8,7 @@ import {
   ensureRestaurant,
   listSpaceMembers,
   removeSpaceMember,
+  requireRestaurantSpaceOwner,
   runAsSystem,
   SpaceOwnerRequiredError,
 } from "@rakazo/db";
@@ -29,6 +30,8 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
   const ids = {
     ownerA: `iso-oa-${suffix}`,
     staffA: `iso-sa-${suffix}`,
+    memberA: `iso-ma-${suffix}`,
+    guestA: `iso-ga-${suffix}`,
     revokedA: `iso-ra-${suffix}`,
     ownerB: `iso-ob-${suffix}`,
     staffB: `iso-sb-${suffix}`,
@@ -68,6 +71,16 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
       [ids.staffA]: {
         userId: ids.staffA,
         email: `${ids.staffA}@ecomnomics.test`,
+        emailVerified: true,
+      },
+      [ids.memberA]: {
+        userId: ids.memberA,
+        email: `${ids.memberA}@ecomnomics.test`,
+        emailVerified: true,
+      },
+      [ids.guestA]: {
+        userId: ids.guestA,
+        email: `${ids.guestA}@ecomnomics.test`,
         emailVerified: true,
       },
       [ids.revokedA]: {
@@ -275,6 +288,48 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
           },
         ],
       });
+
+      for (const [userId, role] of [
+        [ids.memberA, "member"],
+        [ids.guestA, "guest"],
+      ] as const) {
+        await ownerDb.user.create({
+          data: {
+            id: userId,
+            name: userId,
+            email: `${userId}@ecomnomics.test`,
+            emailVerified: true,
+          },
+        });
+        await ownerDb.member.create({
+          data: {
+            id: `${userId}-org`,
+            organizationId: ids.orgA,
+            userId,
+            role: "member",
+            createdAt: new Date(),
+          },
+        });
+        await ownerDb.spaceMember.create({
+          data: {
+            id: `${userId}-space`,
+            spaceId: ids.spaceA,
+            userId,
+            organizationId: ids.orgA,
+            role,
+            createdAt: new Date(),
+          },
+        });
+      }
+      await ownerDb.bot.create({
+        data: {
+          id: `iso-bot-${suffix}`,
+          spaceId: ids.spaceA,
+          userId: ids.ownerA,
+          name: "Kitchen bot",
+          color: "blue",
+        },
+      });
     });
   });
 
@@ -318,6 +373,12 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
   const payments = (id: string) => `/api/v1/restaurants/${id}/payments`;
   const profile = (id: string) => `/api/v1/restaurants/${id}/profile`;
   const documents = (id: string) => `/api/v1/restaurants/${id}/documents`;
+  const opsFeed = (id: string) => `/api/v1/restaurants/${id}/ops/feed`;
+  const opsAlerts = (id: string) => `/api/v1/restaurants/${id}/ops/alerts`;
+  const menu = (id: string) => `/api/v1/restaurants/${id}/menu`;
+  const ratings = (id: string) => `/api/v1/restaurants/${id}/ratings`;
+  const dismiss = (id: string) => `/api/v1/restaurants/${id}/ops/alerts/alert-1/dismiss`;
+  const propose = (id: string) => `/api/v1/restaurants/${id}/ops/alerts/alert-1/propose-action`;
 
   function expectBlocked(result: { status: number; text: string }, allowed: number[]) {
     expect(allowed).toContain(result.status);
@@ -355,6 +416,10 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
         payments(restaurantB),
         profile(restaurantB),
         documents(restaurantB),
+        opsFeed(restaurantB),
+        opsAlerts(restaurantB),
+        menu(restaurantB),
+        ratings(restaurantB),
       ]) {
         expectBlocked(await call("GET", path, user), [403, 404]);
       }
@@ -401,6 +466,16 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
       },
     );
     expect(staffSnooze.status).toBe(403);
+
+    const staffDismiss = await call("POST", dismiss(restaurantA), ids.staffA);
+    expect(staffDismiss.status).toBe(403);
+    const staffPropose = await call("POST", propose(restaurantA), ids.staffA);
+    expect(staffPropose.status).toBe(403);
+
+    await expect(
+      requireRestaurantSpaceOwner(ownerDb, { userId: ids.staffA, spaceId: ids.spaceA }),
+    ).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
+    await requireRestaurantSpaceOwner(ownerDb, { userId: ids.ownerA, spaceId: ids.spaceA });
 
     await expect(
       createSpaceInvite(ownerDb, { spaceId: ids.spaceA, userId: ids.staffA }),
@@ -472,6 +547,91 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
     const allowed = await call("GET", "/admin/v1/restaurants", ids.admin);
     expect(allowed.status).toBe(200);
     expect(allowed.text).toContain("listed-from-admin");
+  });
+
+  it("treats the legacy member role as view-only and blocks writes and bot archive", async () => {
+    const memberMetrics = await call("GET", metrics(restaurantA), ids.memberA);
+    const reads = [
+      memberMetrics,
+      await call("GET", payments(restaurantA), ids.memberA),
+      await call("GET", profile(restaurantA), ids.memberA),
+      await call("GET", documents(restaurantA), ids.memberA),
+      await call("GET", opsFeed(restaurantA), ids.memberA),
+      await call("GET", opsAlerts(restaurantA), ids.memberA),
+      await call("GET", menu(restaurantA), ids.memberA),
+      await call("GET", ratings(restaurantA), ids.memberA),
+    ];
+    for (const result of reads) {
+      expect(result.status).toBe(200);
+      expect(result.text).not.toContain("97");
+      expect(result.text).not.toContain("Kitchen B");
+    }
+    expect(memberMetrics.text).toContain("41");
+
+    const list = await call("GET", "/api/v1/restaurants", ids.memberA);
+    expect(list.status).toBe(200);
+    expect(list.text).toContain(restaurantA);
+    expect(list.text).not.toContain(restaurantB);
+
+    expect(
+      (await call("PATCH", profile(restaurantA), ids.memberA, { restaurantName: "Member Rename" }))
+        .status,
+    ).toBe(403);
+    expect(
+      (
+        await call("PATCH", documents(restaurantA), ids.memberA, {
+          reference: "MEMBER",
+          expiresOn: null,
+          gstin: null,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(
+          "POST",
+          `/api/v1/restaurants/${restaurantA}/ops/alerts/alert-1/snooze`,
+          ids.memberA,
+          { days: 1 },
+        )
+      ).status,
+    ).toBe(403);
+    expect((await call("POST", dismiss(restaurantA), ids.memberA)).status).toBe(403);
+    expect((await call("POST", propose(restaurantA), ids.memberA)).status).toBe(403);
+
+    await expect(
+      requireRestaurantSpaceOwner(ownerDb, { userId: ids.memberA, spaceId: ids.spaceA }),
+    ).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
+    await expect(
+      createSpaceInvite(ownerDb, { spaceId: ids.spaceA, userId: ids.memberA }),
+    ).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
+  });
+
+  it("rejects a guest on restaurant read routes with 403", async () => {
+    for (const path of [
+      metrics(restaurantA),
+      payments(restaurantA),
+      profile(restaurantA),
+      documents(restaurantA),
+      opsFeed(restaurantA),
+      opsAlerts(restaurantA),
+      menu(restaurantA),
+      ratings(restaurantA),
+    ]) {
+      const result = await call("GET", path, ids.guestA);
+      expect(result.status).toBe(403);
+      expect(result.text).not.toContain("41");
+      expect(result.text).not.toContain("97");
+      expect(result.text).not.toContain("Kitchen A");
+      expect(result.text).not.toContain(restaurantA);
+    }
+    const listed = await call("GET", "/api/v1/restaurants", ids.guestA);
+    expect(listed.status).toBe(200);
+    expect(listed.text).not.toContain(restaurantA);
+    expect(listed.text).not.toContain("41");
+    await expect(
+      requireRestaurantSpaceOwner(ownerDb, { userId: ids.guestA, spaceId: ids.spaceA }),
+    ).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
   });
 
   it("revokes access immediately after a member is removed", async () => {

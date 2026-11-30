@@ -1,7 +1,7 @@
 import { destroyBot } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import type { createRepos } from "@rakazo/db";
-import { requireSpaceOwner } from "@rakazo/db";
+import { requireRestaurantSpaceOwner, requireSpaceOwner } from "@rakazo/db";
 import type { RouterDeps } from "./router.js";
 
 export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof createRepos>) {
@@ -11,7 +11,10 @@ export function createBotRemoval(deps: RouterDeps, repos: ReturnType<typeof crea
     options: Parameters<typeof destroyBot>[3],
   ) => {
     const bot = await repos.getBot(actor, botId, { includeArchived: true });
-    // Any member can archive; only the bot's creator or the space owner deletes for good.
+    // In a restaurant space, only an owner may archive or delete a bot.
+    // In a generic space, any member can archive; only the bot's creator or the
+    // space owner deletes for good.
+    await requireRestaurantSpaceOwner(deps.prisma, actor);
     if (bot.userId !== actor.userId) await requireSpaceOwner(deps.prisma, actor);
     await destroyBot(
       {

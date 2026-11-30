@@ -43,6 +43,7 @@ import {
   isRecordNotFound,
   recordComputerRunEnd,
   recordSecurityEvent,
+  requireRestaurantSpaceOwner,
   restoreBotUnderComputerQuota,
   SharedMachineSandboxError,
   SpaceDeletionInProgressError,
@@ -605,6 +606,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       archive: authed.bots.archive.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         await archiveBot(
           {
             prisma: deps.prisma,
@@ -621,6 +623,7 @@ export function botsRoutes(ctx: RouterContext) {
       }),
       restore: authed.bots.restore.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId, { includeArchived: true });
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         if (!bot.archivedAt) return { ok: true as const };
         try {
           if (bot.computer) {

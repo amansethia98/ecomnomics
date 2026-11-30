@@ -17,9 +17,10 @@ import {
   parseMissingPeriods,
   storedHealthDays,
 } from "./owner-metrics-assemble.js";
+import { requireRestaurantViewer } from "./restaurant-access.js";
 import type { RestaurantScope } from "./restaurant-agent.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
-import { runAsSystem, runAsTenant } from "./row-security.js";
+import { runAsTenant } from "./row-security.js";
 
 const PLATFORMS = ["zomato", "swiggy"] as const;
 
@@ -34,23 +35,12 @@ export async function readOwnerMetricsForMember(
   restaurantId: string,
   query: OwnerMetricsQuery,
 ): Promise<OwnerMetricsResponse> {
-  const restaurant = await runAsSystem("restaurant metrics membership", () =>
-    db.restaurant.findFirst({
-      where: {
-        id: restaurantId,
-        space: { deletingAt: null, memberships: { some: { userId } } },
-      },
-      select: { id: true, spaceId: true },
-    }),
-  );
-  if (!restaurant) {
-    throw new RestaurantAgentError("not_found", 404, "Restaurant not found.");
-  }
+  const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   const keys = query.keys.filter((key) => !isHiddenOnOwnerScreen(key));
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
     readOwnerMetrics(
       db,
-      { restaurantId: restaurant.id, spaceId: restaurant.spaceId },
+      { restaurantId: restaurant.restaurantId, spaceId: restaurant.spaceId },
       { ...query, keys },
     ),
   );

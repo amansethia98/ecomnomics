@@ -12,4 +12,7 @@ IOSchedulingClass=best-effort
 IOSchedulingPriority=7
 PrivateTmp=true
 ProtectSystem=strict
-ReadWritePaths=/var/backups
+# rclone may refresh Drive OAuth tokens in its config. /etc/rakazo is the
+# operator config dir (backup.env, optional RCLONE_CONFIG). The leading '-'
+# ignores a missing default rclone config path.
+ReadWritePaths=/var/backups /etc/rakazo -/root/.config/rclone

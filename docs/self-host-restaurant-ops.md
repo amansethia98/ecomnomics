@@ -43,7 +43,8 @@ set to UTC still fires at the IST minute.
    TZ=Asia/Kolkata
    ECOMNOMICS_FETCH_JOB=/opt/ecomnomics/fetch-job/run.sh
    ECOMNOMICS_FETCH_LOCK=/var/lock/ecomnomics-fetch.lock
-   ECOMNOMICS_FETCH_LOCK_STALE_SECONDS=3600
+   # Optional. Seconds to wait for a still-running fetch (default 1200).
+   # ECOMNOMICS_FETCH_LOCK_WAIT_SECONDS=1200
    ```
 
 3. Enable the timers and confirm they are due at 00:00 UTC and 02:30 UTC:
@@ -56,13 +57,42 @@ set to UTC still fires at the IST minute.
    bash infra/ops/fetch-schedule.sh
    ```
 
-`run-fetch-job.sh` sets `TZ=Asia/Kolkata` and starts the job under `infra/ops/runlock.sh`. The
-nightly run and the 08:00 retry share one lock, so they can never overlap. A leftover lock from a
-crash is taken over when the process is gone, the machine has rebooted (boot id changed), or the
-lock is older than 60 minutes.
+`run-fetch-job.sh` sets `TZ=Asia/Kolkata`, checks that the fetch-job is executable, and starts it
+under `infra/ops/runlock.sh` with `--mode nightly` or `--mode retry` (the systemd units pass that
+flag). The nightly run and the 08:00 retry share one `flock` on the lock file, so they can never
+overlap. The kernel releases the lock when the process exits, including after a crash or reboot; a
+live holder can never have the lock stolen. If the other run is still going, `runlock.sh` waits up
+to 20 minutes (`RUNLOCK_WAIT_SECONDS`, default 1200) and then exits `75` with a `lock_wait_timeout`
+log line. The oneshot fetch services also set `TimeoutStartSec=55m` so a hung run cannot block the
+08:00 retry forever. Both fetch timers use `AccuracySec=1s` and `Persistent=false`, so a missed
+night never fires late or together with another run at boot.
 
 Swiggy password-only re-login stays inside the 07:55–09:00 IST window in the private fetch-job; the
 timer never sends an OTP.
+
+## Staggered side-by-side nights (3-night validation)
+
+For the three side-by-side nights, the server must not collide with the box routines in Swiggy.
+Install the drop-ins in `infra/ops/systemd/staggered-side-by-side/` so the server starts at
+**05:50 IST** and **08:20 IST** (`00:20 UTC` and `02:50 UTC`) and the fetch job receives
+`ECOM_LOGIN_OWNER=0`:
+
+```bash
+for unit in rakazo-fetch-nightly.timer rakazo-fetch-retry.timer \
+            rakazo-fetch-nightly.service rakazo-fetch-retry.service; do
+  sudo install -d "/etc/systemd/system/${unit}.d"
+  sudo install -m 644 "infra/ops/systemd/staggered-side-by-side/${unit}.d/override.conf" \
+    "/etc/systemd/system/${unit}.d/override.conf"
+done
+sudo systemctl daemon-reload
+sudo systemctl restart rakazo-fetch-nightly.timer rakazo-fetch-retry.timer
+systemctl cat rakazo-fetch-nightly.timer rakazo-fetch-retry.timer \
+  rakazo-fetch-nightly.service rakazo-fetch-retry.service
+```
+
+Confirm the merged units show `00:20:00 UTC`, `02:50:00 UTC`, and `Environment=ECOM_LOGIN_OWNER=0`.
+After the three nights, remove those drop-ins, run `daemon-reload`, and restart the timers so the
+schedule returns to 05:30 / 08:00 IST before the on-time verification below.
 
 ## Three on-time 05:30 IST starts after cutover
 
@@ -74,11 +104,13 @@ A late start, a skipped night, or a night that only ran at 08:00 does not count 
 
 ## Nightly backup to Google Drive
 
-Install `infra/compose/backup-prod.sh` as in [Backup and restore](./self-host-backups.md). Schedule
-it after the fetch so the snapshot includes that night's rows. Encrypt with age first (the private
-key stays off the server). When `RAKAZO_BACKUP_OFFSITE_REMOTE` or `RAKAZO_BACKUP_UPLOAD_HOOK` is set,
-the script copies the verified encrypted snapshot off-site. A failed upload keeps the last good
-local snapshot and exits non-zero so the backup alert fires.
+Install `infra/compose/backup-prod.sh` as in [Backup and restore](./self-host-backups.md). The
+supplied `rakazo-backup.timer` fires at **08:30 IST** (`03:00 UTC`, after the 08:00 retry) with
+`AccuracySec=1s` and `Persistent=false`, so the snapshot includes that night's rows and a missed
+run never fires late at boot. Encrypt with age first (the private key stays off the server). When
+`RAKAZO_BACKUP_OFFSITE_REMOTE` or `RAKAZO_BACKUP_UPLOAD_HOOK` is set, the script copies the verified
+encrypted snapshot off-site. A failed upload keeps the last good local snapshot and exits non-zero
+so the backup alert fires.
 
 For Google Drive, create an rclone remote on the server (OAuth token in rclone's own config, not in
 this repository or in a world-readable file):
@@ -86,6 +118,11 @@ this repository or in a world-readable file):
 ```bash
 rclone config   # type drive, name it gdrive, grant a dedicated Drive account
 ```
+
+The backup service uses `ProtectSystem=strict` and allows writes to `/var/backups`, `/etc/rakazo`,
+and `/root/.config/rclone` (the last path is ignored if it does not exist) so rclone can refresh
+Drive OAuth tokens in its config. If `RCLONE_CONFIG` points somewhere else, add that directory in a
+systemd drop-in `ReadWritePaths=`.
 
 Then in `/etc/rakazo/backup.env`:
 
