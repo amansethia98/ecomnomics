@@ -5,9 +5,11 @@ import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import type { LabelBook } from "./metric-label.js";
 import { seedLabelBook } from "./metric-label-seed.js";
 import { checkObservedIdentity } from "./metric-parse.js";
 import { rollupMetrics } from "./metric-rollup.js";
+import { checkMoney } from "./money-check.js";
 import type { ParsedPayoutFile } from "./payout-parse.js";
 import { parsePayoutWorkbook } from "./payout-parse.js";
 import type { PayoutAdjustmentFact, PayoutCycleFact, PayoutOrderFact } from "./payout-read.js";
@@ -574,7 +576,8 @@ describe("payout workbooks", () => {
 const require = createRequire(import.meta.url);
 
 interface SyntheticSheet {
-  addRow(values: unknown[]): void;
+  addRow(values: unknown[]): { getCell(index: number): { value: unknown } };
+  getCell(address: string): { value: unknown };
 }
 
 function swiggyAnnexure(growthRows: unknown[][]): Promise<Uint8Array> {
@@ -998,4 +1001,403 @@ function zomatoBreakupComplaintsAndOther(): Promise<Uint8Array> {
 
 function zomatoBreakupOtherDeductionsOnly(): Promise<Uint8Array> {
   return zomatoBreakupBook([["D Other order level deductions", "999.00"]]);
+}
+
+describe("zomato paid amount and ingest UTR", () => {
+  it("recovers Amount Settled with Zomato's F59 = D59 + E59 formula and matches expected", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoD59FormulaWorkbook(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    // D59 = 100.004 + 80.004 + 50 + 15 - 30 - 5 - 8 = 202.008
+    // E59 = 25 (CANCELLED settled refund, excluded from D59)
+    // F59 = 227.008 → 22,701 paise when rupees are summed before rounding.
+    // Rounding each row first would drift to 22,700. Using the
+    // "Total Deductions (A) + (B) + (C)" decoy as deductions would be 12,801.
+    expect(parsed.payout.totals.paidAmountPaise).toBe(22_701);
+    expect(parsed.payout.totals.paidAmountPaise).not.toBe(22_700);
+    expect(parsed.payout.totals.paidAmountPaise).not.toBe(12_801);
+    expect(parsed.payout.totals.paidAmountPaise).not.toBe(25_501);
+    expect(parsed.payout.settlementStatus).toBe("settled");
+    const money = checkMoney({
+      expectedPaise: 22_701,
+      paidAmountPaise: parsed.payout.totals.paidAmountPaise,
+      from: "2026-10-26",
+      to: "2026-11-02",
+      today: "2026-11-10",
+      orderCount: 4,
+      settlementStatus: parsed.payout.settlementStatus,
+    });
+    expect(money.status).toBe("matched");
+    expect(money.deltaPaise).toBe(0);
+  });
+
+  it("leaves paid null and pending_settlement on an all-pending Zomato workbook", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoAllPendingWorkbook(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.totals.paidAmountPaise).toBeNull();
+    expect(parsed.payout.settlementStatus).toBe("pending");
+    const money = checkMoney({
+      expectedPaise: 20_000,
+      paidAmountPaise: parsed.payout.totals.paidAmountPaise,
+      from: "2026-10-26",
+      to: "2026-11-02",
+      today: "2026-11-10",
+      orderCount: 2,
+      settlementStatus: parsed.payout.settlementStatus,
+    });
+    expect(money.status).toBe("pending_settlement");
+    expect(money.reason).toBe("This payout has not settled yet.");
+    expect(money.deltaPaise).toBeNull();
+  });
+
+  it("leaves paid null and pending_settlement when a Zomato cycle is only partially pending", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoPartialPendingWorkbook(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.totals.paidAmountPaise).toBeNull();
+    expect(parsed.payout.settlementStatus).toBe("pending");
+    const money = checkMoney({
+      expectedPaise: 18_000,
+      paidAmountPaise: parsed.payout.totals.paidAmountPaise,
+      from: "2026-10-26",
+      to: "2026-11-02",
+      today: "2026-11-10",
+      orderCount: 2,
+      settlementStatus: parsed.payout.settlementStatus,
+    });
+    expect(money.status).toBe("pending_settlement");
+    expect(money.reason).toBe("This payout has not settled yet.");
+    expect(money.deltaPaise).toBeNull();
+  });
+
+  it("keeps a genuine numeric 0 Amount Settled instead of overwriting it", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoGenuineZeroSettled(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.totals.paidAmountPaise).toBe(0);
+    expect(parsed.payout.totals.paidAmountPaise).not.toBe(13_000);
+    expect(parsed.payout.settlementStatus).toBe("settled");
+  });
+
+  it("does not run the Zomato order-sum fallback on a Swiggy annexure with no paid figure", async () => {
+    const parsed = await parsePayoutWorkbook(await swiggyMissingPaid(), "swiggy", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.totals.paidAmountPaise).toBeNull();
+    expect(
+      parsed.payout.orders.reduce((total, order) => total + (order.netPayoutPaise ?? 0), 0),
+    ).toBe(18_000);
+  });
+
+  it("flags a label-book miss instead of silently guessing the column", async () => {
+    const parsed = await parsePayoutWorkbook(
+      await zomatoLabelBookMissWorkbook(),
+      "zomato",
+      SALT,
+      bookMissingComplaintsAlias(),
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.orders[0]?.pendingFields).toContain("complaintsCancellationChargesPaise");
+    expect(parsed.payout.orders[0]?.complaintsCancellationChargesPaise).toBeNull();
+    expect(parsed.payout.totals.pendingFields).toContain("complaintsCancellationChargesPaise");
+    expect(parsed.payout.totals.complaintsCancellationChargesPaise).toBeNull();
+    expect(parsed.payout.totals.complaintsCancellationChargesPaise).not.toBe(1_500);
+  });
+
+  it("falls back to the Order Level compensation column when the Breakup row is absent", async () => {
+    const zero = await parsePayoutWorkbook(await zomatoComplaintsOnOrders(0, 0), "zomato", SALT);
+    expect(zero.ok).toBe(true);
+    if (!zero.ok) return;
+    expect(zero.payout.totals.complaintsCancellationChargesPaise).toBe(0);
+
+    const summed = await parsePayoutWorkbook(await zomatoComplaintsOnOrders(15, 5), "zomato", SALT);
+    expect(summed.ok).toBe(true);
+    if (!summed.ok) return;
+    expect(summed.payout.totals.complaintsCancellationChargesPaise).toBe(2_000);
+  });
+
+  it("rejects non-UTR junk such as down, Download, or a short letters-only word on ingest", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoJunkUtr(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.utrLast4).toBeNull();
+    expect(parsed.payout.orders.every((order) => order.utrLast4 == null)).toBe(true);
+  });
+});
+
+function zomatoKitchen(book: { addWorksheet(name: string): SyntheticSheet }, id = "900005") {
+  const summary = book.addWorksheet("Summary");
+  summary.addRow(["Restaurant ID", id]);
+  summary.addRow(["Restaurant name", "Test Kitchen"]);
+  summary.addRow(["City", "Testcity"]);
+  summary.addRow(["26 October 2026 - 1 November 2026"]);
+  return summary;
+}
+
+function setStaleFormula(cell: { value: unknown }) {
+  cell.value = { formula: "IFERROR(1,0)", result: 0 };
+}
+
+function zomatoD59FormulaWorkbook(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900007");
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Order level payout",
+      "Settlement status",
+      "Unsettled Amount",
+    ]);
+    orders.addRow(["9600001", "2026-10-26", "DELIVERED", "100.004", "Settled", "0.00"]);
+    orders.addRow(["9600002", "2026-10-27", "DELIVERED", "80.004", "Settled", "0.00"]);
+    orders.addRow(["9600003", "2026-10-28", "DELIVERED", "50.00", "Settled", "0.00"]);
+    orders.addRow(["9600004", "2026-10-29", "CANCELLED", "25.00", "Settled", "0.00"]);
+    const additions = book.addWorksheet("Addition Deductions Details");
+    additions.addRow([
+      "Type",
+      "Invoice No",
+      "Deduction time period",
+      "Total amount",
+      "Adjusted amount",
+      "Outstanding amount",
+    ]);
+    additions.addRow(["Total Additions", "", "", "15.00", "15.00", "0.00"]);
+    additions.addRow(["Total Ads & miscellaneous services", "", "", "30.00", "30.00", "0.00"]);
+    additions.addRow(["Total Hyperpure", "", "", "5.00", "5.00", "0.00"]);
+    additions.addRow(["Total Deductions (A) + (B) + (C)", "", "", "99.00", "99.00", "0.00"]);
+    additions.addRow(["Total deductions", "", "", "8.00", "8.00", "0.00"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "0", "0", "0"]);
+    const settled = breakup.addRow(["Amount Settled", 0, 0, 0]);
+    setStaleFormula(settled.getCell(2));
+    setStaleFormula(settled.getCell(3));
+    setStaleFormula(settled.getCell(4));
+  });
+}
+
+function zomatoAllPendingWorkbook(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900011");
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Order level payout",
+      "Settlement status",
+      "Unsettled Amount",
+    ]);
+    orders.addRow(["9610001", "2026-10-26", "DELIVERED", "120.00", "Pending", "120.00"]);
+    orders.addRow(["9610002", "2026-10-27", "DELIVERED", "80.00", "Pending", "80.00"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "0", "0", "0"]);
+    const settled = breakup.addRow(["Amount Settled", 0, 0, 0]);
+    setStaleFormula(settled.getCell(2));
+    setStaleFormula(settled.getCell(3));
+    setStaleFormula(settled.getCell(4));
+  });
+}
+
+function zomatoPartialPendingWorkbook(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900012");
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Order level payout",
+      "Settlement status",
+      "Unsettled Amount",
+    ]);
+    orders.addRow(["9620001", "2026-10-26", "DELIVERED", "100.00", "Settled", "0.00"]);
+    orders.addRow(["9620002", "2026-10-27", "DELIVERED", "80.00", "Pending", "80.00"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "0", "0", "0"]);
+    const settled = breakup.addRow(["Amount Settled", 0, 0, 0]);
+    setStaleFormula(settled.getCell(2));
+    setStaleFormula(settled.getCell(3));
+    setStaleFormula(settled.getCell(4));
+  });
+}
+
+function zomatoGenuineZeroSettled(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900008");
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Order level payout",
+      "Settlement status",
+      "Unsettled Amount",
+    ]);
+    orders.addRow(["9400001", "2026-10-26", "DELIVERED", "80.00", "settled", "0.00"]);
+    orders.addRow(["9400002", "2026-10-27", "DELIVERED", "50.00", "settled", "0.00"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "130.00", "0.00", "130.00"]);
+    breakup.addRow(["Amount Settled", 0, 0, 0]);
+  });
+}
+
+function zomatoLabelBookMissWorkbook(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900010");
+    const orders = book.addWorksheet("Order Level");
+    const headers = [
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Subtotal",
+      "Packaging charge",
+      "Promo discount",
+      "Restaurant discount",
+      "Service fee",
+      "Payment mechanism fee",
+      "Taxes on service fees",
+      "TDS 194O amount",
+      "Tax collected at source",
+      "Customer Compensation/Recoupment",
+      "Net Additions",
+      "Commissionable value",
+      "Total GST collected from customers",
+      "GST paid by Zomato on behalf of restaurant - under section 9(5)",
+      "Order level payout",
+      "Settlement date",
+      "Cancelled by",
+      "Bank UTR",
+      "Customer ID",
+      "Settlement status",
+      "Paid amount",
+    ];
+    orders.addRow(headers);
+    orders.addRow([
+      "9700011",
+      "2026-10-26",
+      "DELIVERED",
+      "100.00",
+      "10.00",
+      "0.00",
+      "0.00",
+      "12.00",
+      "3.00",
+      "2.00",
+      "1.00",
+      "0.50",
+      "15.00",
+      "0.00",
+      "110.00",
+      "5.00",
+      "1.50",
+      "80.00",
+      "2026-11-04",
+      "",
+      "TESTUTRZZ000111",
+      "cust-1",
+      "settled",
+      "80.00",
+    ]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "80.00", "0.00", "80.00"]);
+    breakup.addRow(["Amount Settled", "80.00", "0.00", "80.00"]);
+  });
+}
+
+function zomatoComplaintsOnOrders(first: number, second: number): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    zomatoKitchen(book, "900009");
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Customer Compensation/Recoupment",
+      "Order level payout",
+      "Settlement status",
+    ]);
+    orders.addRow(["9700001", "2026-10-26", "DELIVERED", first.toFixed(2), "80.00", "settled"]);
+    orders.addRow(["9700002", "2026-10-27", "DELIVERED", second.toFixed(2), "50.00", "settled"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Net Payout", "80.00", "0.00", "130.00"]);
+    breakup.addRow(["Amount Settled", "130.00", "0.00", "130.00"]);
+  });
+}
+
+function bookMissingComplaintsAlias(): LabelBook {
+  const seeded = seedLabelBook();
+  return {
+    slots: seeded.slots,
+    aliases: seeded.aliases.map((alias) =>
+      alias.slotId === "zomato.payout.order_level.complaints" && alias.role === "read"
+        ? {
+            ...alias,
+            label: "Legacy complaint line",
+            normLabel: "legacy complaint line",
+            includeTokens: ["legacy complaint line"],
+          }
+        : alias,
+    ),
+  };
+}
+
+function swiggyMissingPaid(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    const summary = book.addWorksheet("Summary");
+    for (const line of [
+      "Test Kitchen",
+      "Test Area",
+      "Testcity",
+      "Rest. ID - 900001",
+      "25 October - 31 October",
+    ]) {
+      summary.addRow([line]);
+    }
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow(["Order ID", "Order Date", "Order Status", "Item Total", "Net Payout"]);
+    orders.addRow(["100001", "2026-10-25", "Delivered", 100, 100]);
+    orders.addRow(["100002", "2026-10-31", "Delivered", 80, 80]);
+    const growth = book.addWorksheet("Growth Investments and Other De");
+    growth.addRow([
+      "Adjustment Type",
+      "Total Amount",
+      "Settled Amount",
+      "Period From",
+      "Period To",
+      "Invoice Number",
+    ]);
+  });
+}
+
+function zomatoJunkUtr(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    const summary = book.addWorksheet("Summary");
+    summary.addRow(["Restaurant ID", "900006"]);
+    summary.addRow(["Restaurant name", "Test Kitchen"]);
+    summary.addRow(["City", "Testcity"]);
+    summary.addRow(["26 October 2026 - 1 November 2026"]);
+    summary.addRow(["Bank UTR", "down"]);
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Subtotal",
+      "Order level payout",
+      "Settlement status",
+      "Bank UTR",
+    ]);
+    orders.addRow(["9500001", "2026-10-26", "DELIVERED", "100.00", "80.00", "settled", "Download"]);
+    orders.addRow(["9500002", "2026-10-27", "DELIVERED", "90.00", "50.00", "settled", "ab"]);
+  });
 }

@@ -1,3 +1,4 @@
+import { nullZeroedFunnelWhenDelivered } from "./funnel-gap.js";
 import {
   addIsoDays,
   daysBetween,
@@ -412,6 +413,7 @@ export function evaluateBusinessReport(
     if (expected.platform === "swiggy") emitSwiggy(expected.report, period, cells, rows, book);
     else emitZomato(expected.report, period, cells, rows, book);
     if (expected.platform === "swiggy") emitItems(period, cells, itemCells, items, book);
+    nullZeroedFunnelWhenDelivered(rows.filter((row) => row.periodStart === period.start));
     if (labelDetection) {
       markPending(
         rows,

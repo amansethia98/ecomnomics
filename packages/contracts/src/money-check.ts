@@ -38,6 +38,19 @@ export const MATCH_TOLERANCE_PAISE = 100;
 /** Fallback cycle length when a stream has no pair of dates to measure. */
 export const DEFAULT_PAYOUT_CADENCE_DAYS = 7;
 
+/**
+ * Typical bank settlement lag after a cycle's exclusive `to`, used when
+ * no stored settlement date is available to measure the lag.
+ */
+export const DEFAULT_SETTLEMENT_LAG_DAYS = 2;
+
+/**
+ * Closed cycles whose file is not yet due stay `pending_settlement` until
+ * this many days after `to` (or until a known settlement date), whichever
+ * is later. Older missing files become `cannot_tell`.
+ */
+export const SETTLEMENT_GRACE_DAYS = 4;
+
 export type MoneyWentId =
   | "commission"
   | "fees"
@@ -66,6 +79,10 @@ export interface MoneyCheckInput {
   settlementStatus?: string | null;
   pendingFields?: readonly string[];
   today?: string;
+  /** Known bank settlement date for this cycle, when stored. */
+  settlementDate?: string | null;
+  /** Outstanding unsettled amount still sitting on the cycle, when known. */
+  unsettledPaise?: number | null;
 }
 
 export interface MoneyCheckResult {
@@ -143,6 +160,33 @@ export interface MoneyCheckSummary {
   cannotTellCount: number;
 }
 
+/** Exclusive cycle `to` plus settlement lag, or a known settlement date. */
+export function expectedSettlementDate(
+  to: string,
+  lagDays: number = DEFAULT_SETTLEMENT_LAG_DAYS,
+  settlementDate?: string | null,
+): string {
+  if (settlementDate) return settlementDate;
+  return addIsoDays(to, lagDays);
+}
+
+/** True when a closed cycle is still inside its settlement grace window. */
+export function isInsideSettlementGrace(input: {
+  to: string;
+  today?: string;
+  settlementDate?: string | null;
+  lagDays?: number;
+}): boolean {
+  if (!input.today || input.to > input.today) return false;
+  const graceFromTo = addIsoDays(input.to, SETTLEMENT_GRACE_DAYS);
+  const due =
+    input.settlementDate && input.settlementDate > graceFromTo ? input.settlementDate : graceFromTo;
+  return input.today < due;
+}
+
+const SETTLEMENT_GRACE_REASON =
+  "This payout usually settles in a few days. The file is not in yet.";
+
 export function checkMoney(input: MoneyCheckInput): MoneyCheckResult {
   const expectedPaise = input.expectedPaise;
   const paidPaise = input.paidAmountPaise;
@@ -157,11 +201,19 @@ export function checkMoney(input: MoneyCheckInput): MoneyCheckResult {
       reason: "This payout window is still open.",
     };
   }
-  if (isPendingSettlement(input.settlementStatus) && paidPaise == null) {
+  if (isPendingSettlement(input.settlementStatus) || (input.unsettledPaise ?? 0) > 0) {
+    return {
+      ...base,
+      deltaPaise: null,
+      status: "pending_settlement",
+      reason: "This payout has not settled yet.",
+    };
+  }
+  if (paidPaise == null && isInsideSettlementGrace(input) && input.orderCount !== 0) {
     return {
       ...base,
       status: "pending_settlement",
-      reason: "This payout has not settled yet.",
+      reason: SETTLEMENT_GRACE_REASON,
     };
   }
   if (hasPendingMoneyFields(input.pendingFields)) {
@@ -276,6 +328,7 @@ export function nextPayoutEstimate(input: {
     from: string;
     to: string;
     paidAmountPaise: number | null;
+    settlementDate?: string | null;
   }>;
 }): NextPayoutEstimate | null {
   const groups = new Map<string, Array<(typeof input.cycles)[number]>>();
@@ -307,8 +360,15 @@ export function nextPayoutEstimate(input: {
       ? isoSpan(previousClosed.to, newestClosed.to)
       : isoSpan(newestClosed.from, newestClosed.to);
     const cadenceDays = measured > 0 ? measured : DEFAULT_PAYOUT_CADENCE_DAYS;
-    let nextDate = addIsoDays(newestClosed.to, cadenceDays);
-    while (nextDate <= input.today) {
+    const lags = closed
+      .map((cycle) => (cycle.settlementDate ? isoSpan(cycle.to, cycle.settlementDate) : null))
+      .filter((lag): lag is number => lag != null && lag >= 0);
+    const measuredLag = lags.slice().sort((left, right) => left - right)[
+      Math.floor((lags.length - 1) / 2)
+    ];
+    const lagDays = measuredLag ?? DEFAULT_SETTLEMENT_LAG_DAYS;
+    let nextDate = expectedSettlementDate(newestClosed.to, lagDays, newestClosed.settlementDate);
+    while (nextDate < input.today) {
       const stepped = addIsoDays(nextDate, cadenceDays);
       if (stepped <= nextDate) break;
       nextDate = stepped;
@@ -641,6 +701,9 @@ function missingCycleWindows(
     const reasonFor = (_from: string, to: string): { status: MoneyCheckStatus; reason: string } => {
       if (to > today) {
         return { status: "pending_settlement", reason: "This payout window is still open." };
+      }
+      if (isInsideSettlementGrace({ to, today })) {
+        return { status: "pending_settlement", reason: SETTLEMENT_GRACE_REASON };
       }
       return { status: "cannot_tell", reason: "The payout file is not in yet." };
     };

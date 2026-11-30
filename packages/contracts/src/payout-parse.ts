@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import type { CellValue, Worksheet } from "exceljs";
+import type { Cell, CellValue, Worksheet } from "exceljs";
 import { addIsoDays } from "./metric-dates.js";
 import type { MetricPlatform } from "./metric-dictionary.js";
 import { PAISE_SUM_TOLERANCE } from "./metric-dictionary.js";
@@ -8,12 +8,19 @@ import { resolveColumn, resolveColumns } from "./metric-label.js";
 import type { LabelChangeFinding } from "./metric-label-change.js";
 import { detectPayoutLabels } from "./metric-label-change.js";
 import type { ObservedReportIdentity } from "./metric-parse.js";
-import { costPaise, discountPaise, rupeesToPaise, signedPaise } from "./payout-money.js";
+import {
+  costPaise,
+  discountPaise,
+  rupeesToPaise,
+  rupeesToScaled,
+  scaledRupeesToPaise,
+  signedPaise,
+} from "./payout-money.js";
 import { isZomatoComplaintCancellationLine, swiggyChannelCategory } from "./payout-rules.js";
 import { openPayoutWorkbook } from "./payout-workbook.js";
 import { utrLast4 as last4 } from "./utr-last4.js";
 
-export const PAYOUT_PARSER_VERSION = "2026-11-29.payout.6";
+export const PAYOUT_PARSER_VERSION = "2026-11-30.payout.8";
 
 export interface PayoutOrderAmounts {
   grossSalesPaise: number | null;
@@ -163,12 +170,15 @@ export async function parsePayoutWorkbook(
     return { ok: false, reason: "The file is not a payout workbook.", observed: null };
   }
   const sheets = new Map<string, string[][]>();
+  const worksheets = new Map<string, Worksheet>();
   for (const sheet of workbook.worksheets) {
-    sheets.set(norm(sheet.name), grid(sheet));
+    const key = norm(sheet.name);
+    sheets.set(key, grid(sheet));
+    worksheets.set(key, sheet);
   }
   return platform === "swiggy"
     ? parseSwiggy(sheets, customerHashSalt, book)
-    : parseZomato(sheets, customerHashSalt, book);
+    : parseZomato(sheets, worksheets, customerHashSalt, book);
 }
 
 function columnFor(
@@ -191,6 +201,7 @@ function columnsFor(
 
 function parseZomato(
   sheets: Map<string, string[][]>,
+  worksheets: Map<string, Worksheet>,
   salt: string | null,
   book?: LabelBook,
 ): PayoutParseResult {
@@ -428,7 +439,13 @@ function parseZomato(
     tcs: tcsCols.length > 0,
     gst: gstCollectedCol != null,
   });
-  applyPaidTotal(totals, orders, summaryPaid(summary));
+  if (totals.complaintsCancellationChargesPaise == null && complaintsCol != null) {
+    totals.complaintsCancellationChargesPaise = orders.reduce(
+      (total, order) => total + (order.complaintsCancellationChargesPaise ?? 0),
+      0,
+    );
+  }
+  applyZomatoPaidTotal(totals, sheets, worksheets, summaryPaid(summary));
   const observed = withPeriod(identity.observed, cycle.cycleStart, cycle.cycleEnd);
   const labels = watchedPayoutLabels("zomato", "payout", book, head, [
     ["zomato.payout.order_level.order_id", orderIdCol],
@@ -1773,6 +1790,216 @@ function applyPaidTotal(
       0,
     );
   }
+}
+
+/** Zomato Amount Settled is often an unevaluated formula with a stale cached 0. */
+function applyZomatoPaidTotal(
+  totals: ParsedCycleTotals,
+  sheets: Map<string, string[][]>,
+  worksheets: Map<string, Worksheet>,
+  summary: number | null,
+): void {
+  const orderRows = sheets.get("order level") ?? sheetNamed(sheets, "order", "level") ?? [];
+  if (zomatoHasOutstandingSettlement(orderRows)) {
+    totals.paidAmountPaise = null;
+    return;
+  }
+  const breakup = worksheetNamed(worksheets, "payout breakup");
+  const printed = readAmountSettledCell(breakup);
+  if (printed.kind === "number") {
+    totals.paidAmountPaise = printed.paise;
+    return;
+  }
+  if (printed.kind === "formula" && printed.paise != null && printed.paise !== 0) {
+    totals.paidAmountPaise = printed.paise;
+    return;
+  }
+  const recovered = recoverZomatoAmountSettled(
+    sheets.get("order level") ?? sheetNamed(sheets, "order", "level") ?? [],
+    sheets.get("addition deductions details") ?? sheetNamed(sheets, "addition", "deduction") ?? [],
+  );
+  if (recovered != null) {
+    totals.paidAmountPaise = recovered;
+    return;
+  }
+  if (summary != null) {
+    totals.paidAmountPaise = summary;
+    return;
+  }
+}
+
+/**
+ * Payout Breakup F59 = D59 + E59, Zomato's Amount Settled total.
+ *
+ * D59 (Delivered): sum of DELIVERED Settled payouts
+ * + (Partial/Pending payouts − Unsettled Amount)
+ * + Total Additions − Total Ads & misc − Total Hyperpure − Total deductions,
+ * using the Addition Deductions *Adjusted amount* column (H).
+ * E59 applies the same settlement math to CANCELLED, REJECTED, and TIMEDOUT,
+ * so settled cancellation refunds are included in paid and tie to expected.
+ */
+function recoverZomatoAmountSettled(orders: string[][], additions: string[][]): number | null {
+  const header = headerRow(orders, "order status");
+  if (!header) return null;
+  const statusCol = colIncludes(header.header, "order status");
+  const payoutCol =
+    colIncludes(header.header, "order level payout") ??
+    colIncludes(header.header, "order-level payout");
+  if (statusCol == null || payoutCol == null) return null;
+  const settleCol = colIncludes(header.header, "settlement status");
+  const unsettledCol = colIncludes(header.header, "unsettled amount");
+  let delivered = 0n;
+  let cancelled = 0n;
+  let sawPayout = false;
+  for (const row of orders.slice(header.index + 1)) {
+    const status = norm(cell(row, statusCol));
+    if (!status) continue;
+    const payout = rupeesToScaled(cell(row, payoutCol));
+    if (payout == null && !cell(row, payoutCol).trim()) continue;
+    sawPayout = true;
+    const amount = payout ?? 0n;
+    const settle = settleCol == null ? "settled" : norm(cell(row, settleCol));
+    const unsettled = unsettledCol == null ? 0n : (rupeesToScaled(cell(row, unsettledCol)) ?? 0n);
+    const settledPortion = settledPayoutPortion(settle, amount, unsettled);
+    if (settledPortion == null) continue;
+    if (status === "delivered") delivered += settledPortion;
+    else if (status === "cancelled" || status === "rejected" || status === "timedout") {
+      cancelled += settledPortion;
+    }
+  }
+  if (!sawPayout) return null;
+  const added = additionAdjustedScaled(additions, "total additions");
+  const ads = additionAdjustedScaled(additions, "total ads & miscellaneous services");
+  const hyperpure = additionAdjustedScaled(additions, "total hyperpure");
+  const deductions = additionAdjustedScaled(additions, "total deductions");
+  return scaledRupeesToPaise(delivered + cancelled + added - ads - hyperpure - deductions);
+}
+
+function settledPayoutPortion(
+  settlement: string,
+  payoutScaled: bigint,
+  unsettledScaled: bigint,
+): bigint | null {
+  if (settlement === "settled") return payoutScaled;
+  if (settlement === "partial" || settlement === "pending") return payoutScaled - unsettledScaled;
+  return null;
+}
+
+function additionAdjustedScaled(rows: string[][], label: string): bigint {
+  if (rows.length === 0) return 0n;
+  let header: string[] | null = null;
+  let total = 0n;
+  let found = false;
+  for (const row of rows) {
+    if (col(row, "type") != null && (col(row, "adjusted") != null || col(row, "amount") != null)) {
+      header = row;
+      continue;
+    }
+    const type = header
+      ? norm(cell(row, col(header, "type") ?? 0))
+      : norm(row.find((value) => value.trim()) ?? "");
+    if (type !== label) continue;
+    const amount = header
+      ? cell(row, col(header, "adjusted") ?? col(header, "amount") ?? -1)
+      : (row.find((value, index) => index > 0 && rupeesToScaled(value) != null) ?? "");
+    const scaled = rupeesToScaled(amount);
+    if (scaled != null) total += scaled;
+    found = true;
+  }
+  return found ? total : 0n;
+}
+
+/** True when any order is still pending/partial or still carries an unsettled amount. */
+function zomatoHasOutstandingSettlement(orders: string[][]): boolean {
+  const header = headerRow(orders, "order status");
+  if (!header) return false;
+  const settleCol = colIncludes(header.header, "settlement status");
+  const unsettledCol = colIncludes(header.header, "unsettled amount");
+  if (settleCol == null && unsettledCol == null) return false;
+  for (const row of orders.slice(header.index + 1)) {
+    const settle = settleCol == null ? "" : norm(cell(row, settleCol));
+    if (
+      settle === "pending" ||
+      settle === "partial" ||
+      settle === "unsettled" ||
+      settle === "processing"
+    ) {
+      return true;
+    }
+    const unsettled = unsettledCol == null ? 0n : (rupeesToScaled(cell(row, unsettledCol)) ?? 0n);
+    if (unsettled > 0n) return true;
+  }
+  return false;
+}
+
+function readAmountSettledCell(sheet: Worksheet | undefined): {
+  kind: "number" | "formula" | "blank";
+  paise: number | null;
+} {
+  if (!sheet) return { kind: "blank", paise: null };
+  let header: { particular: number; total: number; row: number } | null = null;
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (header) return;
+    const texts = rowTexts(row);
+    const particular = col(texts, "particular");
+    const total = col(texts, "total");
+    if (particular != null && total != null) {
+      header = { particular, total, row: rowNumber };
+    }
+  });
+  if (!header) return { kind: "blank", paise: null };
+  let found: { kind: "number" | "formula" | "blank"; paise: number | null } | null = null;
+  sheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
+    if (found || rowNumber <= header!.row) return;
+    const texts = rowTexts(row);
+    const label = norm(texts[header!.particular] ?? "");
+    if (label !== "amount settled" && !label.startsWith("amount settled")) return;
+    found = inspectMoneyCell(row.getCell(header!.total + 1));
+  });
+  return found ?? { kind: "blank", paise: null };
+}
+
+function rowTexts(row: { values: CellValue[] | { [key: string]: CellValue } }): string[] {
+  const values = row.values as CellValue[];
+  const width = Array.isArray(values) ? values.length : 0;
+  const cells: string[] = [];
+  for (let index = 1; index < width; index += 1) cells.push(cellText(values[index]));
+  return cells;
+}
+
+function inspectMoneyCell(cell: Cell): {
+  kind: "number" | "formula" | "blank";
+  paise: number | null;
+} {
+  const value = cell.value;
+  if (value == null || value === "") return { kind: "blank", paise: null };
+  const formula =
+    (typeof value === "object" && value && "formula" in value
+      ? String((value as { formula: unknown }).formula)
+      : "") || (typeof cell.formula === "string" ? cell.formula : "");
+  if (formula) {
+    const result =
+      typeof value === "object" && value && "result" in value
+        ? (value as { result: unknown }).result
+        : undefined;
+    return {
+      kind: "formula",
+      paise: rupeesToPaise(result) ?? rupeesToPaise(cellText(result as CellValue)),
+    };
+  }
+  const paise = rupeesToPaise(cellText(value as CellValue));
+  if (paise == null) return { kind: "blank", paise: null };
+  return { kind: "number", paise };
+}
+
+function worksheetNamed(
+  sheets: Map<string, Worksheet>,
+  ...needles: string[]
+): Worksheet | undefined {
+  for (const [name, sheet] of sheets) {
+    if (needles.every((needle) => name.includes(needle))) return sheet;
+  }
+  return undefined;
 }
 
 function summaryPaid(rows: string[][]): number | null {

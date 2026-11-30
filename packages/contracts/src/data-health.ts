@@ -101,3 +101,33 @@ export function lagBannerForRead(
   if (platform === "zomato") return null;
   return days.some((day) => day.lagBanner);
 }
+
+/**
+ * Stage 2 lag banner for a metrics read. Computed from the requested window
+ * and `today`, even when `data_health_days` is empty or stored lag flags
+ * are all false.
+ *
+ * - `null` only on a Zomato-only read.
+ * - `true` on Swiggy and All when the window includes `today`, `today - 1d`,
+ *   or `today - 2d` if Swiggy's latest stored day is behind `today - 2d`.
+ * - `false` otherwise, when the window is outside that lag and (for the
+ *   today-2 case) Swiggy data is complete through that day.
+ */
+export function swiggyWindowLagBanner(
+  platform: "zomato" | "swiggy" | "all",
+  from: string,
+  to: string,
+  today: string,
+  latestStoredSwiggyDay: string | null = null,
+): boolean | null {
+  if (platform === "zomato") return null;
+  if (to <= from) return false;
+  const todayPlus1 = addIsoDays(today, 1);
+  const firstUnclosed = swiggyFirstUnclosedDay(today);
+  if (from < todayPlus1 && to > firstUnclosed) return true;
+  const todayMinus2 = addIsoDays(today, -2);
+  if (from <= todayMinus2 && to > todayMinus2) {
+    if (latestStoredSwiggyDay == null || latestStoredSwiggyDay < todayMinus2) return true;
+  }
+  return false;
+}

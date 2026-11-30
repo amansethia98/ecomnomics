@@ -3,6 +3,7 @@ import {
   adsPaiseFrom,
   checkMoney,
   ESTIMATE_LOOKBACK_CYCLES,
+  isInsideSettlementGrace,
   MATCH_TOLERANCE_PAISE,
   MIN_SETTLED_CYCLES_FOR_ESTIMATE,
   MONEY_CHECK_STATUSES,
@@ -210,6 +211,30 @@ describe("checkMoney statuses", () => {
     expect(result.reason).toBe("This payout has not settled yet.");
   });
 
+  it("marks pending_settlement, not short_paid, when a pending cycle stored a zero paid figure", () => {
+    const result = checkMoney({
+      ...base,
+      expectedPaise: 80_000,
+      paidAmountPaise: 0,
+      settlementStatus: "pending",
+    });
+    expect(result.status).toBe("pending_settlement");
+    expect(result.reason).toBe("This payout has not settled yet.");
+    expect(result.deltaPaise).toBeNull();
+  });
+
+  it("marks pending_settlement when unsettled amounts are still outstanding", () => {
+    const result = checkMoney({
+      ...base,
+      expectedPaise: 80_000,
+      paidAmountPaise: 10_000,
+      unsettledPaise: 5_000,
+    });
+    expect(result.status).toBe("pending_settlement");
+    expect(result.reason).toBe("This payout has not settled yet.");
+    expect(result.deltaPaise).toBeNull();
+  });
+
   it("marks cannot_tell when the bank figure is missing", () => {
     const result = checkMoney({ ...base, expectedPaise: 80_000, paidAmountPaise: null });
     expect(result.status).toBe("cannot_tell");
@@ -224,6 +249,58 @@ describe("checkMoney statuses", () => {
 
   it("marks cannot_tell when the payout file is not in yet", () => {
     const result = checkMoney({ ...base, expectedPaise: null, paidAmountPaise: null });
+    expect(result.status).toBe("cannot_tell");
+    expect(result.reason).toBe("The payout file is not in yet.");
+  });
+
+  it("marks pending_settlement for a recently closed cycle still inside the settlement grace window", () => {
+    const result = checkMoney({
+      from: "2026-11-22",
+      to: "2026-11-29",
+      today: "2026-11-30",
+      orderCount: 40,
+      expectedPaise: null,
+      paidAmountPaise: null,
+    });
+    expect(result.status).toBe("pending_settlement");
+    expect(result.reason).toBe(
+      "This payout usually settles in a few days. The file is not in yet.",
+    );
+  });
+
+  it("uses max(to + 4 days, settlementDate) for the settlement grace window", () => {
+    expect(
+      isInsideSettlementGrace({
+        to: "2026-11-20",
+        settlementDate: "2026-11-22",
+        today: "2026-11-23",
+      }),
+    ).toBe(true);
+    expect(
+      isInsideSettlementGrace({
+        to: "2026-11-20",
+        settlementDate: "2026-11-22",
+        today: "2026-11-24",
+      }),
+    ).toBe(false);
+    expect(
+      isInsideSettlementGrace({
+        to: "2026-11-20",
+        settlementDate: "2026-11-28",
+        today: "2026-11-27",
+      }),
+    ).toBe(true);
+  });
+
+  it("marks cannot_tell when the payout file is overdue past the settlement grace window", () => {
+    const result = checkMoney({
+      from: "2026-11-09",
+      to: "2026-11-16",
+      today: "2026-11-30",
+      orderCount: 40,
+      expectedPaise: null,
+      paidAmountPaise: null,
+    });
     expect(result.status).toBe("cannot_tell");
     expect(result.reason).toBe("The payout file is not in yet.");
   });
@@ -388,7 +465,7 @@ describe("next payout estimate", () => {
     expect(estimate?.settledCyclesUsed).toBe(ESTIMATE_LOOKBACK_CYCLES);
     expect(estimate?.streams).toHaveLength(1);
     expect(estimate?.streams[0]?.cadenceDays).toBe(7);
-    expect(estimate?.nextDate).toBe("2026-11-23");
+    expect(estimate?.nextDate).toBe("2026-11-18");
   });
 
   it("is omitted when there is not enough settled history", () => {
@@ -552,7 +629,58 @@ describe("next payout estimate", () => {
     expect(estimate?.paise).toBe(100_000);
     expect(estimate?.streams[0]?.cadenceDays).toBe(7);
     expect(estimate?.streams[0]?.cadenceDays).not.toBe(14);
-    expect(estimate?.nextDate).toBe("2026-11-23");
+    expect(estimate?.nextDate).toBe("2026-11-18");
+  });
+
+  it("uses settlement lag from cycle end, not a full cadence past an already-closed cycle", () => {
+    const estimate = nextPayoutEstimate({
+      today: "2026-11-30",
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-15",
+          to: "2026-11-22",
+          paidAmountPaise: 90_000,
+          settlementDate: "2026-11-24",
+        },
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-22",
+          to: "2026-11-29",
+          paidAmountPaise: 88_000,
+        },
+      ],
+    });
+    expect(estimate?.streams[0]?.cadenceDays).toBe(7);
+    expect(estimate?.nextDate).toBe("2026-12-01");
+    expect(estimate?.nextDate).not.toBe("2026-12-06");
+  });
+
+  it("keeps nextDate on the due day instead of stepping a full cadence ahead", () => {
+    const estimate = nextPayoutEstimate({
+      today: "2026-12-01",
+      cycles: [
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-15",
+          to: "2026-11-22",
+          paidAmountPaise: 90_000,
+          settlementDate: "2026-11-24",
+        },
+        {
+          outletId: "outlet-north",
+          platform: "swiggy",
+          from: "2026-11-22",
+          to: "2026-11-29",
+          paidAmountPaise: 88_000,
+        },
+      ],
+    });
+    expect(estimate?.nextDate).toBe("2026-12-01");
+    expect(estimate?.nextDate).not.toBe("2026-12-08");
   });
 });
 
@@ -933,6 +1061,37 @@ describe("open trailing missing week", () => {
     expect(open?.status).toBe("pending_settlement");
     expect(open?.reason).toBe("This payout window is still open.");
     expect(open?.reason).not.toBe("The payout file is not in yet.");
+  });
+
+  it("marks a recently closed trailing week as pending_settlement, and an overdue hole as cannot_tell", () => {
+    const weeks = moneyCheckWeeks({
+      today: "2026-11-30",
+      payouts: [
+        {
+          id: "z",
+          outletId: "outlet-north",
+          platform: "zomato",
+          from: "2026-11-16",
+          to: "2026-11-23",
+          expectedPaise: 80_000,
+          paidPaise: 80_000,
+          deltaPaise: 0,
+          status: "matched",
+          reason: null,
+        },
+      ],
+      earliestStored: [
+        { outletId: "outlet-north", platform: "zomato", from: "2026-10-12", to: "2026-10-19" },
+      ],
+    });
+    const recent = weeks.rows.find((row) => row.kind === "missing" && row.from === "2026-11-23");
+    expect(recent?.status).toBe("pending_settlement");
+    expect(recent?.reason).toBe(
+      "This payout usually settles in a few days. The file is not in yet.",
+    );
+    const overdue = weeks.rows.find((row) => row.kind === "missing" && row.from === "2026-10-19");
+    expect(overdue?.status).toBe("cannot_tell");
+    expect(overdue?.reason).toBe("The payout file is not in yet.");
   });
 });
 

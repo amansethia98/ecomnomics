@@ -225,6 +225,7 @@ describe("owner metrics read", () => {
     expect(pending.gap.notYetSettledPaise).toBe(50);
 
     const lagged = read({
+      today: "2026-01-03",
       query: query({
         platform: "swiggy",
         keys: ["delivered_orders"],
@@ -1028,7 +1029,8 @@ describe("stage 2 audit fixes", () => {
       ],
     });
     expect(result.values.find((value) => value.key === "cart_to_orders_pct")?.value).toBe(50);
-    expect(result.values.find((value) => value.key === "menu_to_cart_pct")?.value).toBe(40);
+    // Incomparable 1 Jan (orders > carts) is dropped from all three rates, not only cart-to-orders.
+    expect(result.values.find((value) => value.key === "menu_to_cart_pct")?.value).toBe(50);
     expect(result.values.find((value) => value.key === "impressions_to_menu_pct")?.value).toBe(40);
   });
 
@@ -1344,5 +1346,162 @@ describe("stage 2 audit fixes", () => {
       ],
     });
     expect(result.offers?.map((row) => row.outletId).sort()).toEqual([north.id, south.id]);
+  });
+});
+
+describe("stage 2 real-data lag banner and funnel rates", () => {
+  it("computes lagBanner from the window even when data_health_days is empty", () => {
+    const emptyHealth = {
+      facts: [
+        dayFact("delivered_orders", "2026-11-27", 10, "swiggy"),
+      ] as OwnerMetricsInput["facts"],
+      healthDays: [],
+    };
+
+    const zomato = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "zomato",
+        keys: ["delivered_orders"],
+        from: "2026-11-24",
+        to: "2026-12-01",
+      }),
+      ...emptyHealth,
+    });
+    expect(zomato.lagBanner).toBeNull();
+
+    const inside = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "swiggy",
+        keys: ["delivered_orders"],
+        from: "2026-11-24",
+        to: "2026-12-01",
+      }),
+      ...emptyHealth,
+    });
+    expect(inside.lagBanner).toBe(true);
+
+    const allInside = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "all",
+        keys: ["delivered_orders"],
+        from: "2026-11-24",
+        to: "2026-12-01",
+      }),
+      ...emptyHealth,
+    });
+    expect(allInside.lagBanner).toBe(true);
+
+    const older = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "swiggy",
+        keys: ["delivered_orders"],
+        from: "2026-11-01",
+        to: "2026-11-08",
+      }),
+      facts: [dayFact("delivered_orders", "2026-11-07", 8, "swiggy")],
+      healthDays: [],
+    });
+    expect(older.lagBanner).toBe(false);
+  });
+
+  it("excludes a delivered Swiggy day with zero carts from all three funnel rates", () => {
+    const result = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "swiggy",
+        keys: [
+          "impressions",
+          "menu_opens",
+          "cart_builds",
+          "swiggy_funnel_orders",
+          "delivered_orders",
+          "impressions_to_menu_pct",
+          "menu_to_cart_pct",
+          "cart_to_orders_pct",
+        ],
+        from: "2026-11-26",
+        to: "2026-11-29",
+      }),
+      facts: [
+        dayFact("impressions", "2026-11-26", 1000, "swiggy"),
+        dayFact("menu_opens", "2026-11-26", 80, "swiggy"),
+        dayFact("cart_builds", "2026-11-26", 40, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-11-26", 20, "swiggy"),
+        dayFact("delivered_orders", "2026-11-26", 18, "swiggy"),
+        dayFact("impressions", "2026-11-27", 500, "swiggy"),
+        dayFact("menu_opens", "2026-11-27", 200, "swiggy"),
+        dayFact("cart_builds", "2026-11-27", 0, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-11-27", 0, "swiggy"),
+        dayFact("delivered_orders", "2026-11-27", 20, "swiggy"),
+        dayFact("impressions", "2026-11-28", 400, "swiggy"),
+        dayFact("menu_opens", "2026-11-28", 100, "swiggy"),
+        dayFact("cart_builds", "2026-11-28", 0, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-11-28", 0, "swiggy"),
+        dayFact("delivered_orders", "2026-11-28", 25, "swiggy"),
+      ],
+    });
+    expect(result.values.find((value) => value.key === "impressions_to_menu_pct")?.value).toBe(8);
+    expect(result.values.find((value) => value.key === "menu_to_cart_pct")?.value).toBe(50);
+    expect(result.values.find((value) => value.key === "cart_to_orders_pct")?.value).toBe(50);
+  });
+
+  it("keeps a genuine zero-order quiet day in impressions-to-menu and menu-to-cart rates", () => {
+    const result = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "swiggy",
+        keys: ["impressions_to_menu_pct", "menu_to_cart_pct", "cart_to_orders_pct"],
+        from: "2026-11-25",
+        to: "2026-11-27",
+      }),
+      facts: [
+        dayFact("impressions", "2026-11-25", 500, "swiggy"),
+        dayFact("menu_opens", "2026-11-25", 50, "swiggy"),
+        dayFact("cart_builds", "2026-11-25", 0, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-11-25", 0, "swiggy"),
+        dayFact("delivered_orders", "2026-11-25", 0, "swiggy"),
+        dayFact("impressions", "2026-11-26", 1000, "swiggy"),
+        dayFact("menu_opens", "2026-11-26", 80, "swiggy"),
+        dayFact("cart_builds", "2026-11-26", 40, "swiggy"),
+        dayFact("swiggy_funnel_orders", "2026-11-26", 20, "swiggy"),
+        dayFact("delivered_orders", "2026-11-26", 18, "swiggy"),
+      ],
+    });
+    expect(
+      result.values.find((value) => value.key === "impressions_to_menu_pct")?.value,
+    ).toBeCloseTo((130 / 1500) * 100);
+    expect(result.values.find((value) => value.key === "menu_to_cart_pct")?.value).toBeCloseTo(
+      (40 / 130) * 100,
+    );
+    expect(result.values.find((value) => value.key === "impressions_to_menu_pct")?.value).not.toBe(
+      8,
+    );
+  });
+
+  it("ignores data_health_days rows marked missing when finding the latest stored Swiggy day", () => {
+    const result = read({
+      today: "2026-11-30",
+      query: query({
+        platform: "swiggy",
+        keys: ["delivered_orders"],
+        from: "2026-11-20",
+        to: "2026-11-29",
+      }),
+      facts: [dayFact("delivered_orders", "2026-11-20", 8, "swiggy")],
+      healthDays: [
+        {
+          outletId: north.id,
+          platform: "swiggy",
+          date: "2026-11-28",
+          status: "missing",
+          lagBanner: false,
+        },
+      ],
+    });
+    expect(result.lagBanner).toBe(true);
   });
 });
