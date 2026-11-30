@@ -6,13 +6,17 @@ PROJECT_DIR="${RAKAZO_DEPLOY_DIR:-/srv/rakazo}"
 [[ "${PROJECT_DIR}" == /* ]] || { echo "RAKAZO_DEPLOY_DIR must be an absolute path" >&2; exit 1; }
 COMPOSE_FILE="${PROJECT_DIR}/infra/compose/docker-compose.prod.yml"
 ENV_FILE="${PROJECT_DIR}/.env"
-BACKUP_ROOT="/var/backups/rakazo"
+BACKUP_ROOT="${RAKAZO_BACKUP_ROOT:-/var/backups/rakazo}"
+[[ "${BACKUP_ROOT}" == /* ]] || { echo "RAKAZO_BACKUP_ROOT must be an absolute path" >&2; exit 1; }
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 SNAPSHOT_DIR="${BACKUP_ROOT}/${STAMP}"
 # Verified snapshots kept on this host.
 KEEP="${RAKAZO_BACKUP_KEEP:-3}"
 [[ "${KEEP}" =~ ^[1-9][0-9]*$ ]] || { echo "RAKAZO_BACKUP_KEEP must be a positive whole number" >&2; exit 1; }
 OFFSITE="${RAKAZO_BACKUP_OFFSITE_REMOTE:-}"
+# Optional operator hook (tests, or a wrapper around rclone). Receives the snapshot
+# directory as $1 and the off-site destination (if any) as $2. No tokens belong in the repo.
+UPLOAD_HOOK="${RAKAZO_BACKUP_UPLOAD_HOOK:-}"
 # Off-site snapshots to keep; 0 leaves pruning to the destination's own lifecycle rules.
 OFFSITE_KEEP="${RAKAZO_BACKUP_OFFSITE_KEEP:-14}"
 [[ "${OFFSITE_KEEP}" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "RAKAZO_BACKUP_OFFSITE_KEEP must be a whole number" >&2; exit 1; }
@@ -61,19 +65,30 @@ if [[ "${RAKAZO_BACKUP_REQUIRE_VOLUME:-0}" == 1 ]]; then
   }
 fi
 
-compose=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
+TEST_SOURCE="${RAKAZO_BACKUP_TEST_SOURCE:-}"
+TEST_DUMP="${RAKAZO_BACKUP_TEST_DUMP:-}"
+if [[ -n "${TEST_SOURCE}" ]]; then
+  [[ -d "${TEST_SOURCE}" ]] || { echo "RAKAZO_BACKUP_TEST_SOURCE must be a directory" >&2; exit 1; }
+  [[ -n "${TEST_DUMP}" && -s "${TEST_DUMP}" ]] || {
+    echo "RAKAZO_BACKUP_TEST_DUMP must be a non-empty file" >&2; exit 1;
+  }
+  appdata="${TEST_SOURCE}"
+  compose=()
+else
+  compose=(docker compose --env-file "${ENV_FILE}" -f "${COMPOSE_FILE}")
 
-# Archive the appdata volume from the host, not through `compose exec api`: the cap-dropped
-# api user cannot read the root-owned mode-600 bot homes, so its archive would miss the bot
-# state a restore needs.
-#
-# Ask the running container where /data is rather than rebuilding the volume name: `compose
-# config` ignores an operator's `-p`/COMPOSE_PROJECT_NAME and would archive the wrong volume.
-api="$("${compose[@]}" ps -q api)"
-[[ -n "${api}" ]] || { echo "the api service is not running; cannot locate /data" >&2; exit 1; }
-appdata="$(docker inspect "${api}" \
-  --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')"
-[[ -n "${appdata}" ]] || { echo "the api container has no /data mount" >&2; exit 1; }
+  # Archive the appdata volume from the host, not through `compose exec api`: the cap-dropped
+  # api user cannot read the root-owned mode-600 bot homes, so its archive would miss the bot
+  # state a restore needs.
+  #
+  # Ask the running container where /data is rather than rebuilding the volume name: `compose
+  # config` ignores an operator's `-p`/COMPOSE_PROJECT_NAME and would archive the wrong volume.
+  api="$("${compose[@]}" ps -q api)"
+  [[ -n "${api}" ]] || { echo "the api service is not running; cannot locate /data" >&2; exit 1; }
+  appdata="$(docker inspect "${api}" \
+    --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Source}}{{end}}{{end}}')"
+  [[ -n "${appdata}" ]] || { echo "the api container has no /data mount" >&2; exit 1; }
+fi
 
 install -d -m 700 "${BACKUP_ROOT}"
 # One backup at a time, so cleanup never removes a snapshot another run is still writing.
@@ -163,11 +178,23 @@ seal() {
   if [[ -n "${suffix}" ]]; then age --encrypt "${age_args[@]}" -o "$1"; else cat >"$1"; fi
 }
 dump_database() {
+  if [[ -n "${TEST_DUMP}" ]]; then
+    cat "${TEST_DUMP}"
+    return
+  fi
   "${compose[@]}" exec -T postgres sh -c \
     'pg_dump --format=custom --no-owner --no-privileges -U "$POSTGRES_USER" "$POSTGRES_DB"'
 }
 # Verifiers read the plaintext stream to its end, so verification needs no private key.
 verify_database() {
+  if [[ -n "${TEST_DUMP}" ]]; then
+    # Test mode: require a non-empty stream (production uses pg_restore --list).
+    local chunk
+    IFS= read -r -n 1 chunk || true
+    [[ -n "${chunk}" ]] || return 1
+    cat >/dev/null
+    return 0
+  fi
   "${compose[@]}" exec -T postgres sh -c 'pg_restore --list >/dev/null && cat >/dev/null'
 }
 archive_appdata() { tar -czf - --numeric-owner -C "${appdata}" .; }
@@ -238,13 +265,24 @@ done < <(snapshots)
 
 echo "Verified Ecomnomics backup written to ${SNAPSHOT_DIR}"
 
-# Optional off-site copy through any rclone remote (S3-compatible storage, SFTP, ...), configured
-# with rclone's own settings. A failure here keeps the verified local snapshot but fails the run.
-[[ -n "${OFFSITE}" ]] || exit 0
+# Optional off-site copy through a hook or any rclone remote (Google Drive, S3, SFTP, ...).
+# Configure rclone's own settings (or RCLONE_CONFIG) outside the repo; never commit tokens.
+# A failure here keeps the verified local snapshot but fails the run.
+[[ -n "${OFFSITE}" || -n "${UPLOAD_HOOK}" ]] || exit 0
 offsite_failed() { echo "Off-site copy failed: $1" >&2; exit 1; }
 [[ -n "${suffix}" ]] || offsite_failed "off-site copies require RAKAZO_BACKUP_AGE_RECIPIENTS"
+
+if [[ -n "${UPLOAD_HOOK}" ]]; then
+  [[ -f "${UPLOAD_HOOK}" && -x "${UPLOAD_HOOK}" ]] || offsite_failed "upload hook is missing or not executable"
+  "${UPLOAD_HOOK}" "${SNAPSHOT_DIR}" "${OFFSITE}" || offsite_failed "upload"
+  echo "Copied via upload hook"
+  # The hook is responsible for any remote retention when it replaces rclone.
+  exit 0
+fi
+
 command -v rclone >/dev/null || offsite_failed "rclone is not installed"
-# Accept "remote:", "remote:path" and "remote:path/".
+# Accept "remote:", "remote:path" and "remote:path/". Google Drive example:
+# RAKAZO_BACKUP_OFFSITE_REMOTE=gdrive:Ecomnomics/server-backups
 remote="${OFFSITE%/}"
 [[ "${remote}" == *: ]] || remote+="/"
 # The checksum file goes only after the data checks out, so a remote snapshot with SHA256SUMS is

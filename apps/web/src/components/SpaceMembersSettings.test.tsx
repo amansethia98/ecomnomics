@@ -176,3 +176,18 @@ it("removes a member only after confirming", async () => {
   expect(host.querySelectorAll('ul[aria-label="Members"] > li')).toHaveLength(1);
   expect(host.querySelector("h2")).toBeNull();
 });
+
+it("shows a Staff badge for restaurant staff and hides invite actions when they cannot manage", async () => {
+  const staff = {
+    userId: "user-staff",
+    name: "Sam Staff",
+    email: "sam@example.test",
+    image: null,
+    role: "staff" as const,
+  };
+  await renderWith({ spaceName: "Kitchen", members: [owner, staff], canManage: false });
+  const rows = [...host.querySelectorAll('ul[aria-label="Members"] > li')];
+  expect(rows.map((row) => row.textContent).join(" ")).toContain("Staff");
+  expect(buttonNamed("Invite")).toBeUndefined();
+  expect(buttonNamed("Leave space")).toBeTruthy();
+});

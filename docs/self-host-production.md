@@ -2,6 +2,8 @@
 
 Run Ecomnomics on a public server with automatic HTTPS, hardened hosts and zero-downtime deploys.
 
+For the restaurant fetch clock (05:30 / 08:00 IST) and the Google Drive off-site backup, see [Restaurant fetch and backup on the production host](./self-host-restaurant-ops.md).
+
 ## Public single-VM deployment
 
 `infra/compose/docker-compose.prod.yml` runs the hosted product with Postgres, the API, worker, web app,

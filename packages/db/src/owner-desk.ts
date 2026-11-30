@@ -12,6 +12,7 @@ import {
   utcMidnight,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import { requireRestaurantOwner } from "./restaurant-access.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
 import { runAsSystem, runAsTenant } from "./row-security.js";
 
@@ -263,7 +264,7 @@ export async function saveLicenceForMember(
   restaurantId: string,
   patch: LicencePatch,
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantOwner(db, userId, restaurantId);
   const expiresOn = civilDateOrNull(patch.expiresOn);
   if (patch.expiresOn != null && expiresOn == null) {
     throw new RestaurantAgentError("invalid_body", 400, "That licence date is not valid.");

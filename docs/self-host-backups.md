@@ -109,17 +109,28 @@ fails instead of quietly writing plaintext. Set `RAKAZO_BACKUP_ALLOW_PLAINTEXT=1
 plaintext on purpose; it also silences the host-check alert.
 
 For an off-site copy, install `rclone` and set `RAKAZO_BACKUP_OFFSITE_REMOTE` to any
-[rclone remote](https://rclone.org/overview/) and path, such as an S3-compatible bucket or an SFTP
-server. Configure the remote with rclone's own settings in the same file, for example:
+[rclone remote](https://rclone.org/overview/) and path. Google Drive is the restaurant production
+target (`gdrive:Ecomnomics/server-backups` after `rclone config` on the server). S3-compatible
+buckets and SFTP also work. Configure the remote with rclone's own settings (tokens stay in
+rclone's config, never in this repository), for example:
 
 ```env
-RAKAZO_BACKUP_OFFSITE_REMOTE=offsite:rakazo-backups
+# Google Drive (preferred for the restaurant server). Create the remote with `rclone config`:
+RAKAZO_BACKUP_OFFSITE_REMOTE=gdrive:Ecomnomics/server-backups
 RAKAZO_BACKUP_OFFSITE_KEEP=14
-RCLONE_CONFIG_OFFSITE_TYPE=s3
-RCLONE_CONFIG_OFFSITE_PROVIDER=Other
-RCLONE_CONFIG_OFFSITE_ENDPOINT=https://s3.example.com
-RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=replace-me
-RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=replace-me
+# Optional override if the rclone config is not in the service user's default path:
+# RCLONE_CONFIG=/etc/rakazo/rclone.conf
+
+# Or any other rclone remote, for example S3-compatible storage:
+# RAKAZO_BACKUP_OFFSITE_REMOTE=offsite:rakazo-backups
+# RCLONE_CONFIG_OFFSITE_TYPE=s3
+# RCLONE_CONFIG_OFFSITE_PROVIDER=Other
+# RCLONE_CONFIG_OFFSITE_ENDPOINT=https://s3.example.com
+# RCLONE_CONFIG_OFFSITE_ACCESS_KEY_ID=replace-me
+# RCLONE_CONFIG_OFFSITE_SECRET_ACCESS_KEY=replace-me
+
+# Optional hook used by tests, or a custom uploader. Receives the snapshot directory and destination.
+# RAKAZO_BACKUP_UPLOAD_HOOK=/usr/local/sbin/rakazo-backup-upload
 ```
 
 After each verified local snapshot, the encrypted files are uploaded to `<remote>/<stamp>/`,
@@ -127,7 +138,8 @@ checked with `rclone check`, and only then given `SHA256SUMS`, which marks the c
 keeps the newest `RAKAZO_BACKUP_OFFSITE_KEEP` complete snapshots (default `14`), independent of
 `RAKAZO_BACKUP_KEEP`; only stamp-named directories are removed. Set it to `0` to leave deletion to
 the bucket's lifecycle rules, so the credentials need list, read and write but no delete permission. A failed upload keeps the
-local snapshot but fails the service, so the backup alert fires.
+local snapshot (including the last good one) but fails the service, so the backup alert fires.
+See [Restaurant fetch and backup on the production host](./self-host-restaurant-ops.md) for the Drive layout used on the restaurant server.
 
 ## Restoring an encrypted backup
 

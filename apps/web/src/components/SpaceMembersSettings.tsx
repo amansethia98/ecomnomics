@@ -270,6 +270,10 @@ function MemberRow({ member, onRemove }: { member: SpaceMember; onRemove?: () =>
             <Badge variant="secondary">
               <Trans>Owner</Trans>
             </Badge>
+          ) : member.role === "staff" ? (
+            <Badge variant="secondary">
+              <Trans>Staff</Trans>
+            </Badge>
           ) : null}
         </div>
         {display.label !== member.email ? (

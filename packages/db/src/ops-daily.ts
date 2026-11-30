@@ -44,6 +44,7 @@ import { recordAuditEvent } from "./audit-events.js";
 import type { PrismaClient } from "./client.js";
 import type { Prisma } from "./generated/prisma/client.js";
 import { parseMissingPeriods } from "./owner-metrics-assemble.js";
+import { requireRestaurantOwner } from "./restaurant-access.js";
 import type { RestaurantScope } from "./restaurant-agent.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
 import { runAsSystem, runAsTenant } from "./row-security.js";
@@ -539,7 +540,7 @@ export async function proposeOpsActionForMember(
   restaurantId: string,
   alertId: string,
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantOwner(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     const row = await db.opsAlert.findFirst({
       where: { id: alertId, restaurantId, spaceId: restaurant.spaceId },
@@ -580,7 +581,7 @@ async function changeAlert(
   alertId: string,
   change: (alert: AlertState) => { alert: AlertState; kind: "snoozed" | "resolved" },
 ) {
-  const restaurant = await memberRestaurant(db, userId, restaurantId);
+  const restaurant = await requireRestaurantOwner(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     const row = await db.opsAlert.findFirst({
       where: { id: alertId, restaurantId, spaceId: restaurant.spaceId },

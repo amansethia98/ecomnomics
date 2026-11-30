@@ -1,6 +1,7 @@
 import type { OwnerProfile, OwnerProfilePatch } from "@rakazo/contracts";
 import { connectionStatus, displayOutletName } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
+import { requireRestaurantOwner } from "./restaurant-access.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
 import { runAsSystem, runAsTenant } from "./row-security.js";
 
@@ -119,12 +120,11 @@ export async function updateOwnerProfileForMember(
   restaurantId: string,
   patch: OwnerProfilePatch,
 ): Promise<OwnerProfile> {
-  const restaurant = await restaurantForMember(db, userId, restaurantId);
-  if (!restaurant) missingRestaurant();
+  const restaurant = await requireRestaurantOwner(db, userId, restaurantId);
   await runAsTenant({ spaceId: restaurant.spaceId, userId }, async () => {
     if (patch.outlets && patch.outlets.length > 0) {
       const known = await db.outlet.findMany({
-        where: { restaurantId: restaurant.id, spaceId: restaurant.spaceId },
+        where: { restaurantId: restaurant.restaurantId, spaceId: restaurant.spaceId },
         select: { id: true },
       });
       const ids = new Set(known.map((outlet) => outlet.id));
@@ -148,7 +148,7 @@ export async function updateOwnerProfileForMember(
       }
       if (patch.restaurantName !== undefined) {
         await tx.restaurant.update({
-          where: { id: restaurant.id },
+          where: { id: restaurant.restaurantId },
           data: { name: patch.restaurantName },
         });
       }
