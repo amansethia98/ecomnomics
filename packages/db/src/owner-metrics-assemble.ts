@@ -36,6 +36,7 @@ import {
   NOT_ZOMATO_CUSTOMERS,
   rollupMetrics,
   saneOfferOrders,
+  swiggyWindowLagBanner,
   valueForHealth,
 } from "@rakazo/contracts";
 
@@ -599,7 +600,8 @@ function funnelReadings(
     if (
       fact.key !== "cart_builds" &&
       fact.key !== "placed_orders" &&
-      fact.key !== "swiggy_funnel_orders"
+      fact.key !== "swiggy_funnel_orders" &&
+      fact.key !== "delivered_orders"
     ) {
       continue;
     }
@@ -669,7 +671,7 @@ function rebuildFunnelRates(
     let den = 0;
     let covered = 0;
     for (const day of days) {
-      if (value.key === "cart_to_orders_pct" && drop.has(`${value.platform}|${day}`)) continue;
+      if (drop.has(`${value.platform}|${day}`)) continue;
       const left = funnelPartSum(input, included, value.platform, numerator, day);
       const right = funnelPartSum(input, included, value.platform, denominator, day);
       if (left == null || right == null) continue;
@@ -1827,14 +1829,43 @@ export function latestLagBanner(
   return latest ? latest.value : null;
 }
 
+function latestStoredSwiggyDay(
+  input: OwnerMetricsInput,
+  included: ReadonlySet<string>,
+): string | null {
+  let latest: string | null = null;
+  const consider = (date: string) => {
+    if (!latest || date > latest) latest = date;
+  };
+  for (const fact of input.facts) {
+    if (fact.platform !== "swiggy" || !included.has(fact.outletId)) continue;
+    if (fact.key === "lag_banner") continue;
+    consider(fact.date);
+  }
+  for (const order of input.orders) {
+    if (order.platform !== "swiggy" || !included.has(order.outletId)) continue;
+    if (order.orderDate) consider(order.orderDate);
+  }
+  for (const row of input.healthDays ?? []) {
+    if (row.platform !== "swiggy" || !included.has(row.outletId)) continue;
+    consider(row.date);
+  }
+  return latest;
+}
+
 function lagBanner(
   input: OwnerMetricsInput,
   from: string,
   to: string,
   included: ReadonlySet<string>,
 ): boolean | null {
-  if (input.query.platform === "zomato") return null;
-  return latestLagBanner(input.facts, included, from, to);
+  return swiggyWindowLagBanner(
+    input.query.platform,
+    from,
+    to,
+    input.today,
+    latestStoredSwiggyDay(input, included),
+  );
 }
 
 function settlementsIn(

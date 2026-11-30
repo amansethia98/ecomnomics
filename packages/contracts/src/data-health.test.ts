@@ -5,6 +5,7 @@ import {
   healthForWindow,
   lagBannerForRead,
   swiggyFirstUnclosedDay,
+  swiggyWindowLagBanner,
   valueForHealth,
 } from "./data-health.js";
 
@@ -73,5 +74,41 @@ describe("data-health record (item J)", () => {
     expect(lagBannerForRead("swiggy", days)).toBe(true);
     expect(lagBannerForRead("all", days)).toBe(true);
     expect(lagBannerForRead("zomato", days)).toBeNull();
+  });
+});
+
+describe("swiggyWindowLagBanner", () => {
+  const today = "2026-11-30";
+
+  it("is null only on a Zomato-only read, even when the window includes today", () => {
+    expect(swiggyWindowLagBanner("zomato", "2026-11-24", "2026-12-01", today, null)).toBeNull();
+  });
+
+  it("is true on Swiggy and All when the window includes today or today minus one", () => {
+    expect(swiggyWindowLagBanner("swiggy", "2026-11-24", "2026-12-01", today, "2026-11-27")).toBe(
+      true,
+    );
+    expect(swiggyWindowLagBanner("all", "2026-11-29", "2026-11-30", today, "2026-11-27")).toBe(
+      true,
+    );
+    expect(swiggyWindowLagBanner("swiggy", "2026-11-30", "2026-12-01", today, "2026-11-27")).toBe(
+      true,
+    );
+  });
+
+  it("is true for today minus two when Swiggy's latest stored day is behind, including an empty store", () => {
+    expect(swiggyWindowLagBanner("swiggy", "2026-11-28", "2026-11-29", today, null)).toBe(true);
+    expect(swiggyWindowLagBanner("all", "2026-11-28", "2026-11-29", today, "2026-11-27")).toBe(
+      true,
+    );
+  });
+
+  it("is false on an older window with complete Swiggy data, and when today-2 is already stored", () => {
+    expect(swiggyWindowLagBanner("swiggy", "2026-11-01", "2026-11-08", today, "2026-11-27")).toBe(
+      false,
+    );
+    expect(swiggyWindowLagBanner("all", "2026-11-28", "2026-11-29", today, "2026-11-28")).toBe(
+      false,
+    );
   });
 });

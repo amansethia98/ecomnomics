@@ -999,3 +999,76 @@ function zomatoBreakupComplaintsAndOther(): Promise<Uint8Array> {
 function zomatoBreakupOtherDeductionsOnly(): Promise<Uint8Array> {
   return zomatoBreakupBook([["D Other order level deductions", "999.00"]]);
 }
+
+describe("zomato paid amount and ingest UTR", () => {
+  it("recovers Amount Settled from settled order-level payouts when the breakup cell is a zeroed formula", async () => {
+    const parsed = await parsePayoutWorkbook(
+      await zomatoSettledOrdersUncachedPaid(),
+      "zomato",
+      SALT,
+    );
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.totals.paidAmountPaise).toBe(13_000);
+    expect(parsed.payout.totals.complaintsCancellationChargesPaise).toBe(1_500);
+  });
+
+  it("rejects non-UTR junk such as down, Download, or a short letters-only word on ingest", async () => {
+    const parsed = await parsePayoutWorkbook(await zomatoJunkUtr(), "zomato", SALT);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.payout.utrLast4).toBeNull();
+    expect(parsed.payout.orders.every((order) => order.utrLast4 == null)).toBe(true);
+  });
+});
+
+function zomatoSettledOrdersUncachedPaid(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    const summary = book.addWorksheet("Summary");
+    summary.addRow(["Restaurant ID", "900005"]);
+    summary.addRow(["Restaurant name", "Test Kitchen"]);
+    summary.addRow(["City", "Testcity"]);
+    summary.addRow(["26 October 2026 - 1 November 2026"]);
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Subtotal",
+      "Customer Compensation/Recoupment",
+      "Order level payout",
+      "Settlement status",
+    ]);
+    orders.addRow(["9400001", "2026-10-26", "DELIVERED", "100.00", "15.00", "80.00", "settled"]);
+    orders.addRow(["9400002", "2026-10-27", "DELIVERED", "90.00", "0.00", "50.00", "settled"]);
+    const breakup = book.addWorksheet("Payout Breakup");
+    breakup.addRow(["Particular", "Delivered Orders", "Cancelled/ Rejected Orders", "Total"]);
+    breakup.addRow(["Number of Orders", 2, 0, 2]);
+    breakup.addRow(["Net Payout", "80.00", "0.00", "130.00"]);
+    breakup.addRow(["Customer Compensation/Recoupment", "15.00", "0.00", "15.00"]);
+    breakup.addRow(["Amount Settled", 0, 0, 0]);
+  });
+}
+
+function zomatoJunkUtr(): Promise<Uint8Array> {
+  return syntheticWorkbook((book) => {
+    const summary = book.addWorksheet("Summary");
+    summary.addRow(["Restaurant ID", "900006"]);
+    summary.addRow(["Restaurant name", "Test Kitchen"]);
+    summary.addRow(["City", "Testcity"]);
+    summary.addRow(["26 October 2026 - 1 November 2026"]);
+    summary.addRow(["Bank UTR", "down"]);
+    const orders = book.addWorksheet("Order Level");
+    orders.addRow([
+      "Order ID",
+      "Order Date",
+      "Order status",
+      "Subtotal",
+      "Order level payout",
+      "Settlement status",
+      "Bank UTR",
+    ]);
+    orders.addRow(["9500001", "2026-10-26", "DELIVERED", "100.00", "80.00", "settled", "Download"]);
+    orders.addRow(["9500002", "2026-10-27", "DELIVERED", "90.00", "50.00", "settled", "ab"]);
+  });
+}

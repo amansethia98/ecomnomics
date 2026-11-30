@@ -57,6 +57,8 @@ export interface PaymentCycle {
   gstKind?: "collected" | "deduction";
   complaintsPaise: number | null;
   settlementStatus?: string | null;
+  /** Civil date the cycle's bank credit usually lands, when stored. */
+  settlementDate?: string | null;
   /** Four characters only. A longer value is reduced to last 4 before it is returned. */
   utrLast4?: string | null;
   pendingFields?: readonly string[];
@@ -313,6 +315,7 @@ export function composeOwnerPayments(input: {
         settlementStatus: cycle.settlementStatus,
         pendingFields: cycle.pendingFields,
         today: input.today,
+        settlementDate: cycle.settlementDate,
       });
       return {
         id: cycle.id,
@@ -364,7 +367,17 @@ export function composeOwnerPayments(input: {
       })
     : [];
   const nextPayout = input.today
-    ? nextPayoutEstimate({ today: input.today, cycles: payouts })
+    ? nextPayoutEstimate({
+        today: input.today,
+        cycles: input.cycles.map((cycle) => ({
+          outletId: cycle.outletId,
+          platform: cycle.platform,
+          from: cycle.from,
+          to: cycle.to,
+          paidAmountPaise: cycle.paidAmountPaise,
+          settlementDate: cycle.settlementDate,
+        })),
+      })
     : null;
   const weeks = input.today
     ? moneyCheckWeeks({

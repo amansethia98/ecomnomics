@@ -57,6 +57,7 @@ export {
   lagBannerForRead,
   SWIGGY_LAG_HOURS,
   swiggyFirstUnclosedDay,
+  swiggyWindowLagBanner,
   valueForHealth,
 } from "./data-health.js";
 export type { DashReading, DashState } from "./funnel-gap.js";

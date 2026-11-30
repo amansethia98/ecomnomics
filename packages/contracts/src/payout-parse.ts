@@ -177,7 +177,8 @@ function columnFor(
   slot: string,
   fallback: () => number | null,
 ): number | null {
-  return book ? resolveColumn(header, book, slot) : fallback();
+  const resolved = book ? resolveColumn(header, book, slot) : null;
+  return resolved != null ? resolved : fallback();
 }
 
 function columnsFor(
@@ -186,7 +187,8 @@ function columnsFor(
   slot: string,
   fallback: () => number[],
 ): number[] {
-  return book ? resolveColumns(header, book, slot) : fallback();
+  const resolved = book ? resolveColumns(header, book, slot) : [];
+  return resolved.length > 0 ? resolved : fallback();
 }
 
 function parseZomato(
@@ -1280,9 +1282,11 @@ function zomatoTotals(rows: string[][], book?: LabelBook): ParsedCycleTotals {
   }));
   const labels = lookup.map((row) => row.label);
   const pick = (slot: string, accept: (label: string) => boolean) => {
-    const indexes = book
-      ? resolveColumns(labels, book, slot)
-      : lookup.flatMap((row, index) => (accept(row.label) ? [index] : []));
+    const resolved = book ? resolveColumns(labels, book, slot) : [];
+    const indexes =
+      resolved.length > 0
+        ? resolved
+        : lookup.flatMap((row, index) => (accept(row.label) ? [index] : []));
     for (const index of indexes) {
       const amount = lookup[index]?.amount;
       if (amount != null && rupeesToPaise(amount) != null) return costPaise(amount);
@@ -1290,9 +1294,11 @@ function zomatoTotals(rows: string[][], book?: LabelBook): ParsedCycleTotals {
     return null;
   };
   const signed = (slot: string, accept: (label: string) => boolean) => {
-    const indexes = book
-      ? resolveColumns(labels, book, slot)
-      : lookup.flatMap((row, index) => (accept(row.label) ? [index] : []));
+    const resolved = book ? resolveColumns(labels, book, slot) : [];
+    const indexes =
+      resolved.length > 0
+        ? resolved
+        : lookup.flatMap((row, index) => (accept(row.label) ? [index] : []));
     for (const index of indexes) {
       const amount = lookup[index]?.amount;
       if (amount != null && rupeesToPaise(amount) != null) return signedPaise(amount);
@@ -1757,11 +1763,32 @@ function paidColumn(header: string[]): number | null {
   return found < 0 ? null : found;
 }
 
+function settledOrderPayoutSum(orders: ParsedPayoutOrder[]): number | null {
+  const settled = orders.filter(
+    (order) => order.settlementStatus === "settled" && order.netPayoutPaise != null,
+  );
+  if (settled.length === 0) return null;
+  return settled.reduce((total, order) => total + (order.netPayoutPaise ?? 0), 0);
+}
+
 function applyPaidTotal(
   totals: ParsedCycleTotals,
   orders: ParsedPayoutOrder[],
   summary: number | null,
 ): void {
+  if (summary != null && summary !== 0) {
+    totals.paidAmountPaise = summary;
+    return;
+  }
+  const fromSettledOrders = settledOrderPayoutSum(orders);
+  // Breakup "Amount Settled" is often an unevaluated formula (cached as blank or 0).
+  // Recover the same figure: sum of order-level payouts with settlement status Settled.
+  if (fromSettledOrders != null && fromSettledOrders !== 0) {
+    if (totals.paidAmountPaise == null || totals.paidAmountPaise === 0) {
+      totals.paidAmountPaise = fromSettledOrders;
+    }
+    return;
+  }
   if (summary != null) {
     totals.paidAmountPaise = summary;
     return;

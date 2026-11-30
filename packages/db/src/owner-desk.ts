@@ -128,6 +128,7 @@ export async function readPaymentsForMember(
         gstPaise: cycle.gstCollectedPaise,
         complaintsPaise: cycle.complaintsCancellationChargesPaise,
         settlementStatus: cycle.settlementStatus,
+        settlementDate: cycle.settlementDate ? indiaCivilDate(cycle.settlementDate) : null,
         utrLast4: cycle.utrLast4,
         pendingFields: cycle.pendingFields,
       };
