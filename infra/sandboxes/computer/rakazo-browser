@@ -413,6 +413,10 @@ if [ -d "$ACTUAL_PROFILE" ]; then
   fi
 fi
 
+# A previous hold or busy marker must not outlive this new browser process.
+mkdir -p /tmp/rakazo
+rm -f /tmp/rakazo/download-hold-* /tmp/rakazo/download-busy-*
+
 # Chromium's singleton hand-off hangs with the image's NSS wrapper loaded.
 # Match the per-screen launcher: preserve other space- or colon-separated preload entries.
 if [ -n "${LD_PRELOAD:-}" ]; then
@@ -433,8 +437,10 @@ if [ -n "${LD_PRELOAD:-}" ]; then
 fi
 
 # Save downloads into the bot's folder and never ask where. The managed policy stops the
-# dialog; this pref is the folder for a browser that is starting now. python3 is optional:
+# dialog; this pref is the folder for a browser that is starting now, including a profile
+# that already existed, so a hold lapse cannot land files in ~/Downloads. python3 is optional:
 # a restricted PATH can still launch the browser, and the page helper sets the folder too.
+# This runs only when a new Chromium is about to start, not while a live browser is reused.
 if command -v python3 >/dev/null 2>&1; then
   DOWNLOAD_DIR="${RAKAZO_DOWNLOAD_DIR:-$RAKAZO_HOME/Downloads}"
   case "$DOWNLOAD_DIR" in
@@ -445,17 +451,25 @@ if command -v python3 >/dev/null 2>&1; then
   python3 - "$ACTUAL_PROFILE/Default/Preferences" "$DOWNLOAD_DIR" <<'PY' || true
 import json, os, sys
 path, directory = sys.argv[1], sys.argv[2]
-# Leave an existing profile alone. Crash recovery rewrites these files in place, and a
-# browser that is already running must not have its preferences replaced underneath it.
+data = {}
 if os.path.exists(path):
-    raise SystemExit(0)
+    try:
+        with open(path, encoding="utf-8") as handle:
+            loaded = json.load(handle)
+        if isinstance(loaded, dict):
+            data = loaded
+    except (OSError, ValueError):
+        data = {}
+download = data.get("download")
+if not isinstance(download, dict):
+    download = {}
+download["prompt_for_download"] = False
+download["directory_upgrade"] = True
+download["default_directory"] = directory
+data["download"] = download
 temporary = path + ".rakazo"
 with open(temporary, "w", encoding="utf-8") as handle:
-    json.dump({"download": {
-        "prompt_for_download": False,
-        "directory_upgrade": True,
-        "default_directory": directory,
-    }}, handle)
+    json.dump(data, handle)
     handle.write("\n")
 os.replace(temporary, path)
 PY
