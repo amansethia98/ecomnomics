@@ -5,7 +5,7 @@ import { ensureScreenCommand } from "@rakazo/core/node/desktop-runtime";
 import { describe, expect, it } from "vitest";
 
 it("sets an explicit Unix session bus address in the computer image environment", () => {
-  const image = new URL("../../../../infra/sandboxes/computer/", import.meta.url);
+  const image = new URL("../../../infra/sandboxes/computer/", import.meta.url);
   const dockerfile = readFileSync(new URL("Dockerfile", image), "utf8");
   const startup = readFileSync(new URL("start.sh", image), "utf8");
   // A Unix-only address makes clients fail to connect when the socket is absent.
