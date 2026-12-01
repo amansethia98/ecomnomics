@@ -57,7 +57,14 @@ describe.each(caddyfiles)("%s agent API route", (filename) => {
   });
 
   it("does not widen the API surface beyond /agent/v1/", () => {
-    for (const p of ["/agent", "/agent/", "/agents", "/agentx/v1/restaurant", "/agent/v2/restaurant", "/agent/v1"]) {
+    for (const p of [
+      "/agent",
+      "/agent/",
+      "/agents",
+      "/agentx/v1/restaurant",
+      "/agent/v2/restaurant",
+      "/agent/v1",
+    ]) {
       expect(upstreamFor(config, p), p).toBe("web:5173");
     }
   });
