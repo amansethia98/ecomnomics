@@ -55,6 +55,15 @@
 		}
 	}
 
+	# The restaurant agent API (bearer-token, JSON only). Without this route the catch-all below sends
+	# /agent/v1/* to the web front end, which answers every path with its HTML page (HTTP 200).
+	handle /agent/v1/* {
+		reverse_proxy api:3100 {
+			import deploy_retry
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
 	handle /rpc/* {
 		reverse_proxy api:3100 {
 			import deploy_retry
