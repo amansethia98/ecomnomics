@@ -3101,5 +3101,223 @@ class WaitForDownloadTest(unittest.TestCase):
         self.assertEqual(os.listdir(self.folder), ["0f1e2d3c-4b5a-6978-8796-a5b4c3d2e1f0.crdownload"])
 
 
+class DownloadHoldIdentityTest(unittest.TestCase):
+    """The download hold is ours only when the marker, process, folder, and browser all match."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.temp = Path(folder.name)
+        self.marker = str(self.temp / "download-hold-test")
+        self.downloads = "bot-downloads"
+        self.log = str(self.temp / "hold.log")
+        self.log_patch = patch.object(helper, "HOLD_LOG", self.log)
+        self.log_patch.start()
+        self.addCleanup(self.log_patch.stop)
+
+    def starttime(self, pid):
+        value = helper.process_starttime(pid)
+        self.assertIsNotNone(value)
+        return value
+
+    def write_marker(self, pid, starttime, downloads=None, browser_pid=4242):
+        helper.write_hold_marker(self.marker, {
+            "pid": pid,
+            "starttime": starttime,
+            "downloads": downloads if downloads is not None else self.downloads,
+            "browser_pid": browser_pid,
+        })
+
+    def fake_hold(self, downloads=None):
+        """A process whose cmdline is `rakazo-page-browser hold` for this folder."""
+        downloads = self.downloads if downloads is None else downloads
+        script = self.temp / "rakazo-page-browser"
+        script.write_text("#!%s\nimport time\ntime.sleep(60)\n" % sys.executable)
+        script.chmod(0o755)
+        proc = subprocess.Popen(
+            [sys.executable, str(script), "hold", json.dumps({"downloads": downloads})],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+
+        def _stop():
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait(timeout=2)
+
+        self.addCleanup(_stop)
+        self.assertIsNotNone(helper.process_starttime(proc.pid))
+        return proc
+
+    def check(self, **overrides):
+        kwargs = {"folder": self.downloads, "browser_pid": 4242, "reachable": True}
+        kwargs.update(overrides)
+        with patch.object(helper, "current_browser_pid", return_value=kwargs["browser_pid"]), \
+                patch.object(helper, "devtools_reachable", return_value=kwargs["reachable"]):
+            return helper.hold_alive(self.marker, kwargs["folder"])
+
+    def test_a_live_hold_for_the_current_browser_is_alive(self):
+        proc = self.fake_hold()
+        self.write_marker(proc.pid, self.starttime(proc.pid))
+        self.assertTrue(self.check())
+
+    def test_an_old_format_marker_is_stale(self):
+        proc = self.fake_hold()
+        Path(self.marker).write_text("%s\n" % proc.pid, encoding="utf-8")
+        self.assertFalse(self.check())
+
+    def test_a_stale_marker_with_a_reused_pid_is_not_alive(self):
+        proc = self.fake_hold()
+        self.write_marker(proc.pid, self.starttime(proc.pid) + 999999)
+        self.assertFalse(self.check())
+        self.assertTrue(helper.process_is_alive(proc.pid))
+
+    def test_a_start_time_mismatch_is_not_alive(self):
+        proc = self.fake_hold()
+        self.write_marker(proc.pid, 1)
+        self.assertFalse(self.check())
+
+    def test_a_zombie_hold_is_not_alive(self):
+        pid = os.fork()
+        if pid == 0:
+            os._exit(0)
+        try:
+            deadline = time.time() + 2
+            state = None
+            while time.time() < deadline:
+                parsed = helper.process_stat_fields(pid)
+                if parsed and parsed[0] == "Z":
+                    state = parsed
+                    break
+                time.sleep(0.01)
+            self.assertIsNotNone(state)
+            self.write_marker(pid, state[1])
+            self.assertFalse(self.check())
+            self.assertFalse(helper.process_is_alive(pid))
+        finally:
+            os.waitpid(pid, 0)
+
+    def test_a_wrong_cmdline_is_not_alive(self):
+        self.write_marker(os.getpid(), self.starttime(os.getpid()))
+        self.assertFalse(self.check())
+
+    def test_devtools_down_or_a_different_browser_is_not_alive(self):
+        proc = self.fake_hold()
+        self.write_marker(proc.pid, self.starttime(proc.pid), browser_pid=4242)
+        self.assertFalse(self.check(browser_pid=99))
+        self.assertFalse(self.check(reachable=False))
+
+    def test_computer_start_and_browser_launch_clear_download_markers(self):
+        cleanup = "rm -f /tmp/rakazo/download-hold-* /tmp/rakazo/download-busy-*"
+        start = Path(__file__).with_name("start.sh").read_text()
+        browser = Path(__file__).with_name("rakazo-browser").read_text()
+        self.assertIn(cleanup, start)
+        self.assertIn(cleanup, browser)
+        (self.temp / "download-hold-aaaa").write_text("old")
+        (self.temp / "download-busy-bbbb").write_text("old")
+        (self.temp / "hold.log").write_text("keep")
+        (self.temp / "other").write_text("keep")
+        subprocess.run(
+            ["bash", "-c", "rm -f %s/download-hold-* %s/download-busy-*" % (self.temp, self.temp)],
+            check=True,
+        )
+        self.assertEqual(sorted(path.name for path in self.temp.iterdir()), ["hold.log", "other"])
+
+    def test_the_hold_reconnects_after_a_disconnect_then_exits_when_the_browser_is_gone(self):
+        home = self.temp / "home"
+        downloads = home / "files"
+        downloads.mkdir(parents=True)
+        client = Mock()
+        client.downloads = {}
+        events = iter(["tick", "disconnect", "tick", "gone"])
+        sleeps = []
+
+        def connect():
+            step = next(events)
+            if step == "disconnect":
+                raise RuntimeError("websocket closed")
+            return None
+
+        def listen(_seconds):
+            step = next(events, "gone")
+            if step == "disconnect":
+                raise RuntimeError("websocket closed")
+            if step == "gone":
+                raise RuntimeError("browser closed")
+
+        client.connect.side_effect = connect
+        client.listen.side_effect = listen
+        client.close.return_value = None
+        closed = iter([False, False, False, True])
+
+        def browser_closed(_port=None):
+            try:
+                return next(closed)
+            except StopIteration:
+                return True
+
+        with patch.object(helper, "CdpClient", return_value=client), \
+                patch.object(helper, "discover_ws_url", return_value="ws://127.0.0.1:1"), \
+                patch.object(helper, "cdp_port", return_value=1), \
+                patch.object(helper, "hold_marker", return_value=self.marker), \
+                patch.object(helper, "browser_closed", side_effect=browser_closed), \
+                patch.object(helper, "current_browser_pid", return_value=4242), \
+                patch.object(helper, "devtools_reachable", return_value=True), \
+                patch.object(helper, "hold_tick"), \
+                patch.object(helper.time, "sleep", side_effect=sleeps.append), \
+                patch.dict(os.environ, {"HOME": str(home)}):
+            helper.hold_downloads("files")
+        self.assertEqual(sleeps, [1.0])
+        lines = [json.loads(line) for line in Path(self.log).read_text().splitlines()]
+        events_logged = [line["event"] for line in lines]
+        self.assertEqual(events_logged[0], "start")
+        self.assertIn("apply", events_logged)
+        self.assertIn("reconnect", events_logged)
+        self.assertEqual(events_logged[-1], "exit")
+        self.assertEqual(lines[-1]["reason"], "browser_gone")
+        reconnect = next(line for line in lines if line["event"] == "reconnect")
+        self.assertIn("websocket closed", reconnect["reason"])
+
+    def test_a_clean_exit_removes_its_marker_and_logs_the_reason(self):
+        helper.write_hold_marker(self.marker, {
+            "pid": os.getpid(),
+            "starttime": self.starttime(os.getpid()),
+            "downloads": "files",
+            "browser_pid": 4242,
+        })
+        home = self.temp / "home"
+        (home / "files").mkdir(parents=True)
+        with patch.object(helper, "hold_marker", return_value=self.marker), \
+                patch.object(helper, "cdp_port", return_value=1), \
+                patch.object(helper, "browser_closed", return_value=True), \
+                patch.object(helper, "current_browser_pid", return_value=4242), \
+                patch.dict(os.environ, {"HOME": str(home)}):
+            helper.hold_downloads("files")
+        self.assertFalse(Path(self.marker).exists())
+        lines = [json.loads(line) for line in Path(self.log).read_text().splitlines()]
+        self.assertEqual(lines[0]["event"], "start")
+        self.assertEqual(lines[-1]["event"], "exit")
+        self.assertEqual(lines[-1]["reason"], "browser_gone")
+
+
+class DownloadFolderPrefTest(unittest.TestCase):
+    def test_a_new_browser_launch_sets_the_download_folder_on_an_existing_profile(self):
+        browser = Path(__file__).with_name("rakazo-browser").read_text()
+        start = browser.index("import json, os, sys\n")
+        end = browser.index("\nPY\n", start)
+        script = browser[start:end]
+        with tempfile.TemporaryDirectory() as temp:
+            prefs = Path(temp) / "Preferences"
+            prefs.write_text(json.dumps({"profile": {"exit_type": "Normal"}, "session": {"x": 1}}))
+            directory = str(Path(temp) / "BotDownloads")
+            subprocess.run([sys.executable, "-", str(prefs), directory], input=script, text=True, check=True)
+            data = json.loads(prefs.read_text())
+            self.assertEqual(data["profile"]["exit_type"], "Normal")
+            self.assertEqual(data["session"]["x"], 1)
+            self.assertEqual(data["download"]["default_directory"], directory)
+            self.assertFalse(data["download"]["prompt_for_download"])
+            self.assertTrue(data["download"]["directory_upgrade"])
+
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2598,13 +2598,203 @@ def hold_marker(folder: str) -> str:
     return f"/tmp/rakazo/download-hold-{digest}"
 
 
-def hold_alive(marker: str) -> bool:
+HOLD_LOG = "/tmp/rakazo/hold.log"
+HOLD_MARKER_FIELDS = ("pid", "starttime", "downloads", "browser_pid")
+
+
+def process_stat_fields(pid: int) -> tuple[str, int] | None:
+    """The process state and start time (field 22 of /proc/<pid>/stat), or None if it is gone."""
     try:
-        pid = int(open(marker, encoding="utf-8").read().strip())
-        os.kill(pid, 0)
-    except (OSError, ValueError):
+        with open(f"/proc/{pid}/stat", encoding="utf-8") as handle:
+            text = handle.read()
+    except OSError:
+        return None
+    close = text.rfind(")")
+    if close < 0:
+        return None
+    fields = text[close + 1 :].split()
+    if len(fields) < 20:
+        return None
+    try:
+        return fields[0], int(fields[19])
+    except ValueError:
+        return None
+
+
+def process_starttime(pid: int) -> int | None:
+    parsed = process_stat_fields(pid)
+    return None if parsed is None else parsed[1]
+
+
+def process_is_alive(pid: int) -> bool:
+    """True when the pid exists and is not a zombie."""
+    parsed = process_stat_fields(pid)
+    return parsed is not None and parsed[0] != "Z"
+
+
+def process_cmdline(pid: int) -> list[str]:
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return []
+    return [part.decode("utf-8", "replace") for part in data.split(b"\0") if part]
+
+
+def cmdline_is_our_hold(argv: list[str], folder: str) -> bool:
+    """The process is `rakazo-page-browser hold` for this downloads folder."""
+    if "hold" not in argv:
+        return False
+    if not any(os.path.basename(part) == "rakazo-page-browser" for part in argv):
+        return False
+    for part in argv:
+        if part == folder:
+            return True
+        if part.startswith("{"):
+            try:
+                payload = json.loads(part)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(payload, dict) and payload.get("downloads") == folder:
+                return True
+    return False
+
+
+def devtools_reachable(port: int | None = None) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", cdp_port() if port is None else port), timeout=0.3).close()
+    except OSError:
         return False
     return True
+
+
+def _listen_inodes(port: int) -> set[str]:
+    inodes: set[str] = set()
+    for path in ("/proc/net/tcp", "/proc/net/tcp6"):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                next(handle, None)
+                for line in handle:
+                    parts = line.split()
+                    if len(parts) < 10 or parts[3] != "0A":
+                        continue
+                    local = parts[1]
+                    if ":" not in local:
+                        continue
+                    if int(local.rsplit(":", 1)[1], 16) != port:
+                        continue
+                    inodes.add(parts[9])
+        except (OSError, ValueError):
+            continue
+    return inodes
+
+
+def current_browser_pid(port: int | None = None) -> int | None:
+    """The process listening on the browser's DevTools port, if one is."""
+    inodes = _listen_inodes(cdp_port() if port is None else port)
+    if not inodes:
+        return None
+    try:
+        names = os.listdir("/proc")
+    except OSError:
+        return None
+    needles = {f"socket:[{inode}]" for inode in inodes}
+    for name in names:
+        if not name.isdigit():
+            continue
+        fd_dir = f"/proc/{name}/fd"
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        for fd in fds:
+            try:
+                target = os.readlink(os.path.join(fd_dir, fd))
+            except OSError:
+                continue
+            if target in needles:
+                return int(name)
+    return None
+
+
+def read_hold_marker(marker: str) -> dict[str, Any] | None:
+    """The new-format hold record, or None when the file is missing, unreadable, or an old-format marker."""
+    try:
+        with open(marker, encoding="utf-8") as handle:
+            raw = handle.read()
+        data = json.loads(raw)
+    except (OSError, ValueError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict) or any(key not in data for key in HOLD_MARKER_FIELDS):
+        return None
+    try:
+        pid = int(data["pid"])
+        starttime = int(data["starttime"])
+        browser_pid = int(data["browser_pid"])
+    except (TypeError, ValueError):
+        return None
+    downloads = data["downloads"]
+    if not isinstance(downloads, str):
+        return None
+    return {"pid": pid, "starttime": starttime, "downloads": downloads, "browser_pid": browser_pid}
+
+
+def write_hold_marker(marker: str, record: dict[str, Any]) -> None:
+    directory = os.path.dirname(os.path.abspath(marker)) or "/tmp/rakazo"
+    os.makedirs(directory, exist_ok=True)
+    payload = json.dumps({key: record[key] for key in HOLD_MARKER_FIELDS})
+    fd, temporary = tempfile.mkstemp(prefix="download-hold-", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload + "\n")
+        os.replace(temporary, marker)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
+
+
+def drop_hold_marker(marker: str) -> None:
+    """Remove a stale marker. Kill the recorded hold only when it is still the process we started."""
+    record = read_hold_marker(marker)
+    if record and process_starttime(record["pid"]) == record["starttime"]:
+        if cmdline_is_our_hold(process_cmdline(record["pid"]), record["downloads"]):
+            with contextlib.suppress(OSError):
+                os.kill(record["pid"], signal.SIGTERM)
+    with contextlib.suppress(OSError):
+        os.remove(marker)
+
+
+def hold_alive(marker: str, folder: str | None = None) -> bool:
+    """Whether the marker names a live hold we started for this folder and the current browser."""
+    record = read_hold_marker(marker)
+    if record is None:
+        return False
+    if folder is not None and record["downloads"] != folder:
+        return False
+    pid = record["pid"]
+    if not process_is_alive(pid):
+        return False
+    if process_starttime(pid) != record["starttime"]:
+        return False
+    if not cmdline_is_our_hold(process_cmdline(pid), record["downloads"]):
+        return False
+    browser_pid = current_browser_pid()
+    if browser_pid is None or browser_pid != record["browser_pid"]:
+        return False
+    if not devtools_reachable():
+        return False
+    return True
+
+
+def log_hold(event: str, reason: str | None = None, **fields: Any) -> None:
+    entry: dict[str, Any] = {"event": event, "ts": time.time(), **fields}
+    if reason is not None:
+        entry["reason"] = reason
+    os.makedirs(os.path.dirname(HOLD_LOG) or ".", exist_ok=True)
+    with contextlib.suppress(OSError):
+        with open(HOLD_LOG, "a", encoding="utf-8") as handle:
+            handle.write(json.dumps(entry) + "\n")
 
 
 # Tells the helper a click is about to download, including a blob link or a new tab, so the call waits
@@ -3645,8 +3835,9 @@ def ensure_download_hold(folder: str) -> None:
     if os.environ.get("RAKAZO_DOWNLOAD_HOLD") == "0":
         return
     marker = hold_marker(folder)
-    if hold_alive(marker):
+    if hold_alive(marker, folder):
         return
+    drop_hold_marker(marker)
     os.makedirs("/tmp/rakazo", exist_ok=True)
     env = {key: value for key, value in os.environ.items()
            if key not in ("RAKAZO_BROWSER_ARGS_STDIN", "RAKAZO_BROWSER_WATCH_STDIN")}
@@ -3654,13 +3845,25 @@ def ensure_download_hold(folder: str) -> None:
         [sys.executable, os.path.abspath(__file__), "hold", json.dumps({"downloads": folder})],
         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         start_new_session=True, close_fds=True, env=env)
+    starttime = None
+    for _ in range(50):
+        starttime = process_starttime(proc.pid)
+        if starttime is not None or proc.poll() is not None:
+            break
+        time.sleep(0.01)
+    browser_pid = current_browser_pid()
+    if starttime is None or browser_pid is None:
+        with contextlib.suppress(OSError):
+            os.kill(proc.pid, signal.SIGTERM)
+        return
     with contextlib.suppress(OSError):
-        with open(marker, "w", encoding="utf-8") as handle:
-            handle.write(str(proc.pid))
+        write_hold_marker(marker, {
+            "pid": proc.pid, "starttime": starttime, "downloads": folder, "browser_pid": browser_pid,
+        })
 
 
 def hold_downloads(folder: Any) -> None:
-    """Apply the no-dialog download folder until the browser goes away."""
+    """Apply the no-dialog download folder, reconnecting until the browser is really gone."""
     home = os.path.realpath(os.environ.get("HOME") or "/home/rakazo")
     try:
         absolute = download_folder(folder, home)
@@ -3668,24 +3871,51 @@ def hold_downloads(folder: Any) -> None:
         return
     busy = download_busy_path(str(folder))
     seen: set[str] = set()
-    try:
-        client = CdpClient(discover_ws_url(cdp_port()))
-        client.connect()
-    except Exception:  # noqa: BLE001
-        return
-    client.name_journal = name_journal_path(absolute)
+    marker = hold_marker(str(folder))
+    reason = "unknown"
+    delay = 1.0
+    applied = False
+    client: CdpClient | None = None
+    log_hold("start", pid=os.getpid(), downloads=str(folder), browser_pid=current_browser_pid())
     try:
         while True:
+            port = cdp_port()
+            if browser_closed(port):
+                reason = "browser_gone"
+                return
             try:
+                if client is None:
+                    client = CdpClient(discover_ws_url(port))
+                    client.connect()
+                    client.name_journal = name_journal_path(absolute)
                 hold_tick(client, absolute, busy, seen)
-            except Exception:  # noqa: BLE001
-                return
-            try:
+                if not applied:
+                    log_hold("apply", downloads=str(folder))
+                    applied = True
+                delay = 1.0
                 client.listen(0.3)
-            except Exception:  # noqa: BLE001
-                return
+            except Exception as exc:  # noqa: BLE001
+                if client is not None:
+                    with contextlib.suppress(Exception):
+                        client.close()
+                    client = None
+                applied = False
+                if browser_closed(cdp_port()):
+                    reason = "browser_gone"
+                    return
+                reason = str(exc) or "disconnected"
+                log_hold("reconnect", reason=reason, downloads=str(folder))
+                time.sleep(delay)
+                delay = min(delay * 2, 30.0)
     finally:
-        client.close()
+        if client is not None:
+            with contextlib.suppress(Exception):
+                client.close()
+        record = read_hold_marker(marker)
+        if record is not None and record["pid"] == os.getpid():
+            with contextlib.suppress(OSError):
+                os.remove(marker)
+        log_hold("exit", reason=reason, downloads=str(folder))
 
 
 class CallBudgetSpent(BaseException):

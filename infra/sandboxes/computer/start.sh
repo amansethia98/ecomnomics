@@ -28,6 +28,9 @@ shutdown() {
 }
 trap shutdown TERM INT
 
+# Stale holds from a previous computer must not be treated as live after this start.
+rm -f /tmp/rakazo/download-hold-* /tmp/rakazo/download-busy-*
+
 if [[ -n "${RAKAZO_COMPUTER_CONTROL_TOKEN:-}" ]]; then
   while true; do
     /usr/local/bin/rakazo-computer-control
