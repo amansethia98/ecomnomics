@@ -1,3 +1,6 @@
+import { onError } from "@orpc/server";
+import { RPCHandler } from "@orpc/server/fetch";
+import type { Actor } from "@rakazo/contracts";
 import type { PlatformAdminStore, PrismaClient } from "@rakazo/db";
 import {
   acceptSpaceInvite,
@@ -5,6 +8,7 @@ import {
   createDb,
   createOutlet,
   createSpaceInvite,
+  createThreadEvents,
   ensureRestaurant,
   listSpaceMembers,
   removeSpaceMember,
@@ -16,6 +20,9 @@ import { Hono } from "hono";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { platformAdminRoutes } from "./platform-admin-routes.js";
 import { restaurantOwnerRoutes } from "./restaurant-owner-routes.js";
+import type { RouterDeps } from "./router.js";
+import { createRouter } from "./router.js";
+import { handleRpcError } from "./rpc-errors.js";
 
 const runtimeUrl = process.env.DATABASE_URL;
 const migrationUrl = process.env.DATABASE_MIGRATION_URL;
@@ -40,11 +47,16 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
     orgB: `iso-orgb-${suffix}`,
     spaceA: `iso-spa-${suffix}`,
     spaceB: `iso-spb-${suffix}`,
+    spaceGeneric: `iso-spg-${suffix}`,
   };
+  const fixtureBotId = `iso-bot-${suffix}`;
+  const OWN_DELIVERED_ORDERS = 41;
+  const FOREIGN_DELIVERED_ORDERS = 97;
   let ownerDb: PrismaClient;
   let db: PrismaClient;
   let stop: () => Promise<void>;
   let routes: Hono;
+  let rpcHandler: RPCHandler<Record<string, unknown>>;
   let restaurantA = "";
   let restaurantB = "";
   let outletA = "";
@@ -323,14 +335,73 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
       }
       await ownerDb.bot.create({
         data: {
-          id: `iso-bot-${suffix}`,
+          id: fixtureBotId,
           spaceId: ids.spaceA,
           userId: ids.ownerA,
           name: "Kitchen bot",
           color: "blue",
         },
       });
+      await ownerDb.thread.create({
+        data: {
+          spaceId: ids.spaceA,
+          userId: ids.ownerA,
+          botId: fixtureBotId,
+        },
+      });
+      await ownerDb.space.create({
+        data: {
+          id: ids.spaceGeneric,
+          organizationId: ids.orgA,
+          name: "Generic desk",
+          isDefault: false,
+          createdByUserId: ids.ownerA,
+        },
+      });
+      await ownerDb.spaceMember.create({
+        data: {
+          id: `${ids.ownerA}-generic-space`,
+          spaceId: ids.spaceGeneric,
+          userId: ids.ownerA,
+          organizationId: ids.orgA,
+          role: "owner",
+          createdAt: new Date(),
+        },
+      });
+      await ownerDb.spaceMember.create({
+        data: {
+          id: `${ids.memberA}-generic-space`,
+          spaceId: ids.spaceGeneric,
+          userId: ids.memberA,
+          organizationId: ids.orgA,
+          role: "member",
+          createdAt: new Date(),
+        },
+      });
     });
+
+    rpcHandler = new RPCHandler(
+      createRouter({
+        prisma: db,
+        billing: { syncSeats: async () => undefined },
+        jobs: { cancel: async () => undefined, enqueue: async () => undefined },
+        events: { ...createThreadEvents(db), notify: async () => undefined },
+        env: {
+          agentRuntime: "scripted",
+          defaultProvider: "fake",
+          defaultModel: "fake-model",
+          webOrigin: "https://app.example.test",
+          screenProxySecret: "fake-test-secret",
+          sandboxProvider: "fake",
+        },
+        dataDir: `/tmp/rakazo-staff-isolation-${suffix}`,
+      } as unknown as RouterDeps),
+      {
+        clientInterceptors: [
+          onError((error, { path, signal }) => handleRpcError(error, path, signal)),
+        ],
+      },
+    );
   });
 
   afterAll(async () => {
@@ -368,6 +439,59 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
     return { status: response.status, text, json };
   }
 
+  function actorFor(userId: string, spaceId: string): Actor {
+    return {
+      userId,
+      spaceId,
+      email: `${userId}@ecomnomics.test`,
+      isDeploymentOwner: false,
+    };
+  }
+
+  async function rpc(userId: string, spaceId: string, path: string, input: unknown) {
+    const { response } = await rpcHandler.handle(
+      new Request(`http://127.0.0.1/rpc/${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: input }),
+      }),
+      { prefix: "/rpc", context: { actor: actorFor(userId, spaceId) } },
+    );
+    if (!response) throw new Error(`no response for ${path}`);
+    const text = await response.text();
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      body = null;
+    }
+    const json =
+      body && typeof body === "object" && "json" in body ? (body as { json: unknown }).json : body;
+    return { status: response.status, text, json };
+  }
+
+  // Metric 41/97 must be compared as parsed values: user ids embed Date.now() and can contain those digits.
+  function deliveredOrderValues(json: unknown): number[] {
+    const values = (json as { values?: Array<{ key?: string; value?: unknown }> } | null)?.values;
+    if (!Array.isArray(values)) return [];
+    return values.filter((row) => row.key === "delivered_orders").map((row) => Number(row.value));
+  }
+
+  function expectOwnRestaurantMetrics(result: { status: number; json: unknown; text: string }) {
+    expect(result.status).toBe(200);
+    expect(deliveredOrderValues(result.json)).toContain(OWN_DELIVERED_ORDERS);
+    expect(deliveredOrderValues(result.json)).not.toContain(FOREIGN_DELIVERED_ORDERS);
+    expect(result.text).not.toContain("Kitchen B");
+    expect(result.text).not.toContain(restaurantB);
+  }
+
+  function expectNoForeignRestaurant(result: { status: number; text: string }) {
+    expect(result.status).toBe(200);
+    expect(result.text).not.toContain("Kitchen B");
+    expect(result.text).not.toContain(restaurantB);
+    expect(result.text).not.toContain(outletB);
+  }
+
   const metrics = (id: string) =>
     `/api/v1/restaurants/${id}/metrics?platform=all&from=2026-01-01&to=2026-01-02&basis=order_date&keys=delivered_orders`;
   const payments = (id: string) => `/api/v1/restaurants/${id}/payments`;
@@ -382,18 +506,46 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
 
   function expectBlocked(result: { status: number; text: string }, allowed: number[]) {
     expect(allowed).toContain(result.status);
-    expect(result.text).not.toContain("97");
-    expect(result.text).not.toContain("41");
     expect(result.text).not.toContain("Kitchen B");
     expect(result.text).not.toContain(restaurantB);
     expect(result.text).not.toContain(outletB);
   }
 
+  async function inspectBot(id: string) {
+    return runAsSystem("staff isolation inspect bot", () =>
+      ownerDb.bot.findUniqueOrThrow({ where: { id } }),
+    );
+  }
+
+  async function expectViewOnlyBotMutations(userId: string) {
+    const created = await rpc(userId, ids.spaceA, "bots/create", {
+      name: "Staff should not create",
+    });
+    expect(created.status).toBe(403);
+    expect(
+      await runAsSystem("staff isolation count blocked bots", () =>
+        ownerDb.bot.count({ where: { spaceId: ids.spaceA, name: "Staff should not create" } }),
+      ),
+    ).toBe(0);
+
+    const updated = await rpc(userId, ids.spaceA, "bots/update", {
+      botId: fixtureBotId,
+      name: "Hijacked kitchen bot",
+    });
+    expect(updated.status).toBe(403);
+    const afterUpdate = await inspectBot(fixtureBotId);
+    expect(afterUpdate.name).toBe("Kitchen bot");
+    expect(afterUpdate.archivedAt).toBeNull();
+
+    const archived = await rpc(userId, ids.spaceA, "bots/archive", { botId: fixtureBotId });
+    expect(archived.status).toBe(403);
+    const afterArchive = await inspectBot(fixtureBotId);
+    expect(afterArchive.archivedAt).toBeNull();
+  }
+
   it("lets staff and owners read their restaurant and blocks every cross-tenant path", async () => {
     const staffRead = await call("GET", metrics(restaurantA), ids.staffA);
-    expect(staffRead.status).toBe(200);
-    expect(staffRead.text).toContain("41");
-    expect(staffRead.text).not.toContain("97");
+    expectOwnRestaurantMetrics(staffRead);
 
     const staffPayments = await call("GET", payments(restaurantA), ids.staffA);
     expect(staffPayments.status).toBe(200);
@@ -407,8 +559,7 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
     expect(staffDocs.status).toBe(200);
 
     const ownerRead = await call("GET", metrics(restaurantA), ids.ownerA);
-    expect(ownerRead.status).toBe(200);
-    expect(ownerRead.text).toContain("41");
+    expectOwnRestaurantMetrics(ownerRead);
 
     for (const user of [ids.ownerA, ids.staffA]) {
       for (const path of [
@@ -551,8 +702,8 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
 
   it("treats the legacy member role as view-only and blocks writes and bot archive", async () => {
     const memberMetrics = await call("GET", metrics(restaurantA), ids.memberA);
-    const reads = [
-      memberMetrics,
+    expectOwnRestaurantMetrics(memberMetrics);
+    for (const result of [
       await call("GET", payments(restaurantA), ids.memberA),
       await call("GET", profile(restaurantA), ids.memberA),
       await call("GET", documents(restaurantA), ids.memberA),
@@ -560,13 +711,9 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
       await call("GET", opsAlerts(restaurantA), ids.memberA),
       await call("GET", menu(restaurantA), ids.memberA),
       await call("GET", ratings(restaurantA), ids.memberA),
-    ];
-    for (const result of reads) {
-      expect(result.status).toBe(200);
-      expect(result.text).not.toContain("97");
-      expect(result.text).not.toContain("Kitchen B");
+    ]) {
+      expectNoForeignRestaurant(result);
     }
-    expect(memberMetrics.text).toContain("41");
 
     const list = await call("GET", "/api/v1/restaurants", ids.memberA);
     expect(list.status).toBe(200);
@@ -605,6 +752,8 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
     await expect(
       createSpaceInvite(ownerDb, { spaceId: ids.spaceA, userId: ids.memberA }),
     ).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
+
+    await expectViewOnlyBotMutations(ids.memberA);
   });
 
   it("rejects a guest on restaurant read routes with 403", async () => {
@@ -620,15 +769,13 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
     ]) {
       const result = await call("GET", path, ids.guestA);
       expect(result.status).toBe(403);
-      expect(result.text).not.toContain("41");
-      expect(result.text).not.toContain("97");
       expect(result.text).not.toContain("Kitchen A");
       expect(result.text).not.toContain(restaurantA);
     }
     const listed = await call("GET", "/api/v1/restaurants", ids.guestA);
     expect(listed.status).toBe(200);
     expect(listed.text).not.toContain(restaurantA);
-    expect(listed.text).not.toContain("41");
+    expect(listed.text).not.toContain("Kitchen A");
     await expect(
       requireRestaurantSpaceOwner(ownerDb, { userId: ids.guestA, spaceId: ids.spaceA }),
     ).rejects.toBeInstanceOf(SpaceOwnerRequiredError);
@@ -636,8 +783,7 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
 
   it("revokes access immediately after a member is removed", async () => {
     const before = await call("GET", metrics(restaurantA), ids.revokedA);
-    expect(before.status).toBe(200);
-    expect(before.text).toContain("41");
+    expectOwnRestaurantMetrics(before);
 
     await removeSpaceMember(ownerDb, {
       spaceId: ids.spaceA,
@@ -650,6 +796,56 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
     const listed = await call("GET", "/api/v1/restaurants", ids.revokedA);
     expect(listed.status).toBe(200);
     expect(listed.text).not.toContain(restaurantA);
-    expect(listed.text).not.toContain("41");
+    expect(listed.text).not.toContain("Kitchen A");
+  });
+
+  it("treats staff as view-only and blocks bot create, edit, and archive", async () => {
+    await expectViewOnlyBotMutations(ids.staffA);
+  });
+
+  it("lets a restaurant owner create, edit, and archive a bot", async () => {
+    const created = await rpc(ids.ownerA, ids.spaceA, "bots/create", {
+      name: "Owner kitchen bot",
+      title: "",
+      description: "",
+      instructions: "Keep the kitchen running.",
+      notifyOnFinish: false,
+    });
+    expect(created.status, created.text).toBe(200);
+    const botId = (created.json as { id?: string }).id;
+    const stored = await runAsSystem("staff isolation find owner bot", () =>
+      ownerDb.bot.findFirst({
+        where: { spaceId: ids.spaceA, name: "Owner kitchen bot" },
+        include: { thread: true },
+      }),
+    );
+    expect(stored, created.text).toBeTruthy();
+    expect(botId).toBe(stored!.id);
+    expect(stored!.thread).toBeTruthy();
+
+    const updated = await rpc(ids.ownerA, ids.spaceA, "bots/update", {
+      botId: stored!.id,
+      name: "Owner kitchen bot renamed",
+    });
+    expect(updated.status, updated.text).toBe(200);
+    expect((updated.json as { name: string }).name).toBe("Owner kitchen bot renamed");
+    const afterUpdate = await inspectBot(stored!.id);
+    expect(afterUpdate.name).toBe("Owner kitchen bot renamed");
+
+    const archived = await rpc(ids.ownerA, ids.spaceA, "bots/archive", { botId: stored!.id });
+    expect(archived.status, archived.text).toBe(200);
+    const afterArchive = await inspectBot(stored!.id);
+    expect(afterArchive.archivedAt).not.toBeNull();
+  });
+
+  it("still lets a member create a bot in a generic space", async () => {
+    const created = await rpc(ids.memberA, ids.spaceGeneric, "bots/create", {
+      name: "Generic member bot",
+    });
+    expect(created.status, created.text).toBe(200);
+    const botId = (created.json as { id: string }).id;
+    const stored = await inspectBot(botId);
+    expect(stored.spaceId).toBe(ids.spaceGeneric);
+    expect(stored.name).toBe("Generic member bot");
   });
 });

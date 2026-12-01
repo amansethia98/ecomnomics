@@ -318,6 +318,7 @@ export function botsRoutes(ctx: RouterContext) {
         return found;
       }),
       create: authed.bots.create.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         let bot: Bot;
         try {
           // Older apps always send Original, which would pin every new bot to it.
@@ -335,6 +336,7 @@ export function botsRoutes(ctx: RouterContext) {
         previewAgentImport(agentImportServices as AgentImportServices, context.actor, input),
       ),
       importCreate: authed.bots.importCreate.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         let bot: Bot;
         try {
           bot = await createImportedBot(agentImportServices, context.actor, input, context.signal);
@@ -351,6 +353,7 @@ export function botsRoutes(ctx: RouterContext) {
         listBotTemplates(agentImportServices, context.actor),
       ),
       createFromTemplate: authed.bots.createFromTemplate.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         try {
           // Like an import, the bot starts inert: no intro run, and its routines are paused.
           return await createBotFromTemplate(
@@ -365,6 +368,7 @@ export function botsRoutes(ctx: RouterContext) {
         }
       }),
       duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         const source = await repos.getBot(context.actor, input.botId);
         const duplicate = await repos
           .createBot(context.actor, {
@@ -408,10 +412,12 @@ export function botsRoutes(ctx: RouterContext) {
         return duplicate;
       }),
       reorder: authed.bots.reorder.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         await repos.reorderBots(context.actor, input.botIds);
         return { ok: true as const };
       }),
       update: authed.bots.update.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         const existing = await repos.getBot(context.actor, input.botId);
         if (input.sectionId) {
           const section = await deps.prisma.botSection.findFirst({
@@ -508,6 +514,7 @@ export function botsRoutes(ctx: RouterContext) {
         return bot;
       }),
       restoreInstructions: authed.bots.restoreInstructions.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.thread) throw new IsolationError();
         try {
@@ -529,6 +536,7 @@ export function botsRoutes(ctx: RouterContext) {
         return (await repos.listBots(context.actor)).find((bot) => bot.id === input.botId)!;
       }),
       setComputer: authed.bots.setComputer.handler(async ({ context, input }) => {
+        await requireRestaurantSpaceOwner(deps.prisma, context.actor);
         const bot = await repos.getBot(context.actor, input.botId);
         if (!bot.computer) throw new IsolationError();
         const currentMode = bot.computer.scope === "dedicated" ? "dedicated" : "team";

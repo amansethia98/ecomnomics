@@ -71,6 +71,7 @@ describe.each(caddyfiles)("%s agent API route", (filename) => {
 
   it("keeps the existing routes unchanged", () => {
     expect(upstreamFor(config, "/health")).toBe("api:3100");
+    expect(upstreamFor(config, "/ready")).toBe("api:3100");
     expect(upstreamFor(config, "/api/auth/session")).toBe("api:3100");
     expect(upstreamFor(config, "/rpc/computer/status")).toBe("api:3100");
     expect(upstreamFor(config, "/")).toBe("web:5173");
