@@ -1,4 +1,5 @@
 import type { AdapterContext, ComputerRef, PageBrowserCommand } from "@rakazo/adapter-kit";
+import * as Logging from "@rakazo/logging";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createBrowserProvider, resolveBrowserProviderKind } from "./browser-provider-factory.js";
 import { ComputerBrowserProvider } from "./computer-browser.js";
@@ -166,6 +167,33 @@ describe("computer browser provider", () => {
     expect(
       await acting.act(computer, { actions: [{ kind: "click", ref: "e1" }] }, context),
     ).toMatchObject({ ok: true, completed: 1, tree, loading: true });
+  });
+
+  it("logs why a live page browser call failed, without the page's words", async () => {
+    const info = vi.fn();
+    vi.spyOn(Logging, "getLogger").mockReturnValue({ info } as never);
+    const computer: ComputerRef = { id: "c", botId: "b", kind: "docker", providerRef: "c" };
+    const context = { ...baseContext, botId: "bot-a", runId: "run-1" };
+    const provider = new ComputerBrowserProvider({
+      pages,
+      liveDriver: vi
+        .fn()
+        .mockRejectedValueOnce(new Error("Page browser timed out; the page may be busy."))
+        .mockResolvedValueOnce({ ok: false, error: 'Element "Pay Alice" not found' }),
+    });
+    await provider.snapshot(computer, {}, context);
+    await provider.act(computer, { actions: [{ kind: "click", ref: "e1" }] }, context);
+    const logged = info.mock.calls.filter(([event]) => event === "computer.page_browser_failed");
+    expect(logged.map(([, fields]) => fields)).toEqual([
+      expect.objectContaining({
+        "run.id": "run-1",
+        "browser.command": "snapshot",
+        "browser.failure": "timeout",
+      }),
+      expect.objectContaining({ "browser.command": "act", "browser.failure": "refused" }),
+    ]);
+    expect(JSON.stringify(logged)).not.toContain("Alice");
+    vi.restoreAllMocks();
   });
 
   it("returns computer_act when the live driver reports failure", async () => {
@@ -519,7 +547,55 @@ describe("page browser safety", () => {
     expect(await provider.purchaseCheck(fake, { actions }, baseContext)).toEqual({
       purchase: null,
     });
-    expect(commands).toHaveLength(13);
+    // One of the asking failures is a timeout, which the helper retries once before asking.
+    expect(commands).toHaveLength(14);
+  });
+
+  it("retries a timed-out purchase check once, and does not retry other failures", async () => {
+    const commands: unknown[] = [];
+    const timeout = {
+      ok: false as const,
+      error:
+        "Page browser timed out; the page may be busy or blocked by a dialog. Inspect the screen before continuing.",
+      fallback: "computer_act" as const,
+    };
+    const recovered = {
+      ok: true as const,
+      url: "https://shop.example.test/pay",
+      title: "Pay",
+      purchase: null,
+    };
+    let replies: object[] = [timeout, recovered];
+    const provider = new ComputerBrowserProvider({
+      liveDriver: async (_computer, request) => {
+        commands.push(request);
+        const next = replies.shift();
+        if (!next) throw new Error("unexpected extra purchase_check");
+        return next;
+      },
+    });
+    const actions = [{ kind: "click", ref: "e1" }];
+    expect(await provider.purchaseCheck(computer, { actions }, baseContext)).toEqual({
+      purchase: null,
+    });
+    expect(commands).toHaveLength(2);
+    expect(commands).toEqual([
+      { command: "purchase_check", actions },
+      { command: "purchase_check", actions },
+    ]);
+
+    // A non-timeout failure is asked about immediately, with no second probe.
+    replies = [
+      {
+        ok: false,
+        error: "Page browser unavailable or interrupted. Inspect the screen before continuing.",
+        fallback: "computer_act",
+      },
+    ];
+    expect(await provider.purchaseCheck(computer, { actions }, baseContext)).toEqual({
+      purchase: { steps: [], site: "", label: "", amount: "", amountSource: "page" },
+    });
+    expect(commands).toHaveLength(3);
   });
 
   it("keeps the page snapshot a settled refusal sends", async () => {
