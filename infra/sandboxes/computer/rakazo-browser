@@ -440,8 +440,9 @@ fi
 # dialog; this pref is the folder for a browser that is starting now, including a profile
 # that already existed, so a hold lapse cannot land files in ~/Downloads. python3 is optional:
 # a restricted PATH can still launch the browser, and the page helper sets the folder too.
-# This runs only when a new Chromium is about to start, not while a live browser is reused.
-if command -v python3 >/dev/null 2>&1; then
+# This runs only when a new Chromium is about to start. A live browser that still
+# owns the profile must not have its preferences replaced underneath it.
+if [ -z "${live_pid}" ] && command -v python3 >/dev/null 2>&1; then
   DOWNLOAD_DIR="${RAKAZO_DOWNLOAD_DIR:-$RAKAZO_HOME/Downloads}"
   case "$DOWNLOAD_DIR" in
     "$RAKAZO_HOME"|"$RAKAZO_HOME"/*) ;;
@@ -469,7 +470,7 @@ download["default_directory"] = directory
 data["download"] = download
 temporary = path + ".rakazo"
 with open(temporary, "w", encoding="utf-8") as handle:
-    json.dump(data, handle)
+    json.dump(data, handle, separators=(",", ":"))
     handle.write("\n")
 os.replace(temporary, path)
 PY
