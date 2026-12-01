@@ -18,9 +18,9 @@ import type {
 } from "@rakazo/adapter-kit";
 import { SandboxRequestRejectedError } from "@rakazo/adapter-kit";
 import { getLogger } from "@rakazo/logging";
+import { PAGE_BROWSER_TIMED_OUT } from "./computer-screens.js";
 import type { FakeBrowserProviderOptions } from "./fake-browser.js";
 import { FakeBrowserProvider } from "./fake-browser.js";
-import { PAGE_BROWSER_TIMED_OUT } from "./computer-screens.js";
 import { logPageBrowserFailure } from "./page-browser-failure.js";
 
 const DETACHED_MESSAGE = "Page browser is not attached to this computer's Chrome.";
