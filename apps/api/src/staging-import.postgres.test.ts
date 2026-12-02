@@ -510,8 +510,8 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
 
     const later = await post(
       envelope(outletA, "offers", "2026-06-01", "2026-06-08", [], {
-        report: "ads_daily",
-        schema: "ecomnomics.staging.ads_daily",
+        report: "payout_estimate",
+        schema: "ecomnomics.staging.payout_estimate",
       }),
     );
     expect(later.status).toBe(422);
