@@ -3840,8 +3840,8 @@ model DataHealthDay {
 /// never settled money and never goes into payout_cycles. A re-sent file for the same
 /// asOf supersedes the old rows (history kept); a later asOf is a new snapshot. Channel
 /// "all" is the portal's own total of the other channels: never add it to them. Read
-/// helpers hide an estimate once a settled payout_cycle covers its week; rows are never
-/// deleted. Current rows are unique on (outlet, platform, asOf, channel, weekStart)
+/// helpers hide an estimate once a settled payout_cycle covers its own week (not an
+/// adjacent or partial one); rows are never deleted. Current rows are unique on (outlet, platform, asOf, channel, weekStart)
 /// where supersededAt is null (SQL).
 model PayoutEstimate {
   id                 String         @id @default(cuid())

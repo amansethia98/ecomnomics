@@ -125,3 +125,23 @@ write("swiggy-payout-estimate.json", "payout_estimate", "swiggy", "S-TEST-0001",
     est("swiggy", 9, 380000),
     est("toing", 1, 20000),
 ])
+
+
+def s_day(date, channel, orders, subtotal, restaurant_discount):
+    return dict(platform="swiggy", date=date, channel=channel, offerKey="9001", campaignId="9001",
+                ordersDelivered=orders, ordersAll=orders, itemTotalDeliveredPaise=subtotal,
+                restaurantDiscountPaise=restaurant_discount)
+
+
+# Shape of a real weekly (Sun-Sat) annexure and the month annexure that lists the same orders: one order is
+# TRAIN_ORDER in the weekly file and relabelled swiggy in the later monthly file. 2026-03-15 is only in the month.
+write("swiggy-offers-daily-weekly.json", "offers_daily", "swiggy", "S-TEST-0001", "2026-03-01", "2026-03-08", "day", [
+    s_day("2026-03-02", "swiggy", 5, 50000, 5000),
+    s_day("2026-03-02", "train_order", 1, 10000, 1000),
+    s_day("2026-03-03", "toing", 2, 20000, 2000),
+])
+write("swiggy-offers-daily-monthly.json", "offers_daily", "swiggy", "S-TEST-0001", "2026-03-01", "2026-04-01", "day", [
+    s_day("2026-03-02", "swiggy", 6, 60000, 6000),
+    s_day("2026-03-03", "toing", 2, 20000, 2000),
+    s_day("2026-03-15", "swiggy", 3, 30000, 3000),
+])

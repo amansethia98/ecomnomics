@@ -6,7 +6,7 @@ import type { RestaurantScope } from "./restaurant-agent.js";
 export interface PayoutEstimateView extends PayoutEstimateWeek {
   expectedPayoutDate: string | null;
   status: string | null;
-  /** A settled payout cycle now covers this week: the estimate is hidden unless asked for. */
+  /** A settled payout cycle covers this whole week: the estimate is hidden unless asked for. */
   hidden: boolean;
 }
 
@@ -17,8 +17,9 @@ function dayText(value: Date): string {
 /**
  * The newest estimate per week for an outlet (one total per week: channel
  * `all` alone, or the channels summed, never both). Once a settled payout
- * cycle covers the week the estimate is hidden, not deleted: pass
- * `includeHidden` to see it. Superseded rows are history and never shown.
+ * cycle covers the estimate's own week it is hidden, not deleted: pass
+ * `includeHidden` to see it. An adjacent or partial cycle does not hide it.
+ * Superseded rows are history and never shown.
  */
 export async function readPayoutEstimates(
   db: PrismaClient,

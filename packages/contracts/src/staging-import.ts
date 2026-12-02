@@ -231,52 +231,40 @@ function cyclesOverlap(a: OfferDailyInput, b: OfferDailyInput): boolean {
   return a.cycleStart < b.cycleEnd && b.cycleStart < a.cycleEnd;
 }
 
-function cycleLength(row: OfferDailyInput): number {
-  if (!row.cycleStart || !row.cycleEnd) return 0;
-  return Date.parse(row.cycleEnd) - Date.parse(row.cycleStart);
-}
-
 /**
- * Day totals per (date, channel, offer) across payout cycles. A payout cycle
- * groups by settlement, so one order date can be split over two cycles that
- * follow each other: those are added. Two cycles that overlap (a Swiggy month
- * annexure and a weekly invoice list the same orders) are never added: the
- * longest cycle is kept and `overlappingCycles` is true.
+ * Day totals per (date, channel, offer) from stored offers_daily rows only (never
+ * from the cycle files: those are period roll-ups whose order counts are not
+ * unique orders). The import keeps one source per day when cycles overlap (the
+ * shorter weekly annexure wins), so rows from overlapping cycles on one date
+ * are a bug and are refused instead of added. Cycles that follow each other
+ * are added: one order date can be split over two settlements.
  */
 export function offerDailyTotals(
   rows: OfferDailyInput[],
-): Array<
-  { date: string; channel: string; offerKey: string; overlappingCycles: boolean } & OfferRollup
-> {
+): Array<{ date: string; channel: string; offerKey: string } & OfferRollup> {
+  const byDate = new Map<string, OfferDailyInput[]>();
   const groups = new Map<string, OfferDailyInput[]>();
   for (const row of rows) {
+    const onDate = byDate.get(row.date);
+    if (onDate) onDate.push(row);
+    else byDate.set(row.date, [row]);
     const key = `${row.date}\t${row.channel}\t${row.offerKey}`;
     const group = groups.get(key);
     if (group) group.push(row);
     else groups.set(key, [row]);
   }
+  for (const [date, onDate] of byDate) {
+    if (onDate.some((a) => onDate.some((b) => cyclesOverlap(a, b)))) {
+      throw new Error(`Overlapping payout cycles both have ${date}: never added together.`);
+    }
+  }
   return [...groups.values()]
-    .map((group) => {
-      const overlapping = group.some((a) => group.some((b) => cyclesOverlap(a, b)));
-      let kept = group;
-      if (overlapping) {
-        const longest = [...group].sort(
-          (a, b) =>
-            cycleLength(b) - cycleLength(a) ||
-            (b.cycleStart ?? "").localeCompare(a.cycleStart ?? ""),
-        )[0]!;
-        kept = group.filter(
-          (row) => row.cycleStart === longest.cycleStart && row.cycleEnd === longest.cycleEnd,
-        );
-      }
-      return {
-        date: group[0]!.date,
-        channel: group[0]!.channel,
-        offerKey: group[0]!.offerKey,
-        overlappingCycles: overlapping,
-        ...rollupOfferRows(kept, { sameOffer: true }),
-      };
-    })
+    .map((group) => ({
+      date: group[0]!.date,
+      channel: group[0]!.channel,
+      offerKey: group[0]!.offerKey,
+      ...rollupOfferRows(group, { sameOffer: true }),
+    }))
     .sort((a, b) =>
       a.date === b.date
         ? `${a.channel}\t${a.offerKey}`.localeCompare(`${b.channel}\t${b.offerKey}`)
@@ -624,15 +612,46 @@ export interface SettledCycleSpan {
 }
 
 /**
- * True once a settled payout cycle overlaps the estimate's week. The estimate
- * is then hidden from views (its rows stay stored). `weekEnd` is inclusive.
+ * When a settled payout cycle hides a pending estimate. `full_week_cover`
+ * (current): hide only when the cycle covers the estimate's own week
+ * (`cycleStart` <= `weekStart` and exclusive `cycleEnd` after inclusive
+ * `weekEnd`). Partial or adjacent overlap does not hide it. Switch to
+ * `any_overlap` if a cycle that merely overlaps the week should hide it.
+ */
+export const ESTIMATE_HIDE_WHEN = "full_week_cover" as const;
+export type EstimateHideWhen = "full_week_cover" | "any_overlap";
+
+function weekStopExclusive(weekEndInclusive: string): string {
+  const stop = new Date(`${weekEndInclusive}T00:00:00.000Z`);
+  stop.setUTCDate(stop.getUTCDate() + 1);
+  return stop.toISOString().slice(0, 10);
+}
+
+/** True when the settled cycle covers every day of the estimate week. */
+export function settledCycleCoversEstimateWeek(
+  week: { weekStart: string; weekEnd: string },
+  cycle: SettledCycleSpan,
+): boolean {
+  return cycle.cycleStart <= week.weekStart && cycle.cycleEnd > week.weekEnd;
+}
+
+function settledCycleOverlapsEstimateWeek(
+  week: { weekStart: string; weekEnd: string },
+  cycle: SettledCycleSpan,
+): boolean {
+  return cycle.cycleStart < weekStopExclusive(week.weekEnd) && cycle.cycleEnd > week.weekStart;
+}
+
+/**
+ * True when a settled payout cycle should hide this estimate (rows stay stored).
+ * `weekEnd` is inclusive; a cycle's `cycleEnd` is exclusive.
  */
 export function estimateIsSettled(
   week: { weekStart: string; weekEnd: string },
   settledCycles: SettledCycleSpan[],
+  when: EstimateHideWhen = ESTIMATE_HIDE_WHEN,
 ): boolean {
-  const weekStop = new Date(`${week.weekEnd}T00:00:00.000Z`);
-  weekStop.setUTCDate(weekStop.getUTCDate() + 1);
-  const stop = weekStop.toISOString().slice(0, 10);
-  return settledCycles.some((cycle) => cycle.cycleStart < stop && cycle.cycleEnd > week.weekStart);
+  const matches =
+    when === "any_overlap" ? settledCycleOverlapsEstimateWeek : settledCycleCoversEstimateWeek;
+  return settledCycles.some((cycle) => matches(week, cycle));
 }

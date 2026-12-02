@@ -34,6 +34,8 @@ const FIXTURES = [
   "swiggy-offers.json",
   "zomato-ads-daily.json",
   "zomato-items-daily.json",
+  "swiggy-offers-daily-weekly.json",
+  "swiggy-offers-daily-monthly.json",
   "swiggy-payout-estimate.json",
 ];
 
@@ -63,8 +65,12 @@ describe("staging envelope", () => {
     for (const name of ["zomato-offers.json", "swiggy-offers.json"]) {
       for (const row of JSON.parse(fixture(name)).rows) StagedOfferRowSchema.parse(row);
     }
-    for (const row of JSON.parse(fixture("zomato-offers-daily.json")).rows) {
-      StagedOfferDailyRowSchema.parse(row);
+    for (const name of [
+      "zomato-offers-daily.json",
+      "swiggy-offers-daily-weekly.json",
+      "swiggy-offers-daily-monthly.json",
+    ]) {
+      for (const row of JSON.parse(fixture(name)).rows) StagedOfferDailyRowSchema.parse(row);
     }
     for (const row of JSON.parse(fixture("zomato-ads-daily.json")).rows) {
       StagedAdsDailyRowSchema.parse(row);
@@ -163,12 +169,10 @@ describe("overlapping payout cycles", () => {
     otherDiscountPaise: null,
   });
 
-  it("never adds a month annexure and a weekly invoice that list the same orders", () => {
-    const [total] = offerDailyTotals([
-      day("2026-10-25", "2026-11-01", 4),
-      day("2026-10-01", "2026-11-01", 5),
-    ]);
-    expect(total).toMatchObject({ overlappingCycles: true, ordersAll: 5, ordersDelivered: 5 });
+  it("refuses to add a month annexure and a weekly one that both have the same day", () => {
+    expect(() =>
+      offerDailyTotals([day("2026-10-25", "2026-11-01", 4), day("2026-10-01", "2026-11-01", 5)]),
+    ).toThrow(/never added together/);
   });
 
   it("adds cycles that follow each other", () => {
@@ -176,7 +180,7 @@ describe("overlapping payout cycles", () => {
       day("2026-10-20", "2026-10-27", 4),
       day("2026-10-27", "2026-11-03", 5),
     ]);
-    expect(total).toMatchObject({ overlappingCycles: false, ordersAll: 9 });
+    expect(total).toMatchObject({ ordersAll: 9 });
   });
 });
 
@@ -345,21 +349,29 @@ describe("payout estimate maths", () => {
     ).toThrow(/different asOf/);
   });
 
-  it("hides an estimate once a settled cycle overlaps its week (weekEnd is inclusive)", () => {
+  it("hides an estimate only when a settled cycle covers its own week", () => {
     const week = { weekStart: "2026-03-03", weekEnd: "2026-03-09" };
     expect(estimateIsSettled(week, [])).toBe(false);
-    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-02", cycleEnd: "2026-03-09" }])).toBe(
+    // Same week: weekStart matches, exclusive end is the day after inclusive weekEnd.
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-03", cycleEnd: "2026-03-10" }])).toBe(
       true,
     );
-    // A cycle that starts on the week's last day still overlaps it.
-    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-09", cycleEnd: "2026-03-16" }])).toBe(
+    // A longer cycle that still covers every day of the week.
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-02", cycleEnd: "2026-03-10" }])).toBe(
       true,
     );
-    // A cycle that ended (exclusive) on the first day, or starts after the last, does not.
+    // An adjacent week never hides it (previous week ends when this one starts).
     expect(estimateIsSettled(week, [{ cycleStart: "2026-02-24", cycleEnd: "2026-03-03" }])).toBe(
       false,
     );
     expect(estimateIsSettled(week, [{ cycleStart: "2026-03-10", cycleEnd: "2026-03-17" }])).toBe(
+      false,
+    );
+    // Partial overlap (starts mid-week, or ends before the last day) stays visible.
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-09", cycleEnd: "2026-03-16" }])).toBe(
+      false,
+    );
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-02", cycleEnd: "2026-03-09" }])).toBe(
       false,
     );
   });
