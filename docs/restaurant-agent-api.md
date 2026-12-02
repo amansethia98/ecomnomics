@@ -211,6 +211,10 @@ Paise and counts are non-negative integers. A `pct` value on this call is from 0
 - `tcs_paise` (paise, sum, exact, crossPlatform true): Tax collected at source, including TCS IGST where it is present.
 - `cv_paise` (paise, sum, exact, crossPlatform true): Commissionable value: item total plus packaging, minus the restaurant-funded discount.
 - `paid_amount_paise` (paise, sum, exact, crossPlatform true): Amount the bank paid. Zomato's Amount Settled, or Swiggy's summary total payout.
+- `expected_payout_paise` (paise, sum, exact, crossPlatform true): Cycle expected payout: the file net after adjustment rows (netPayoutPaise minus adjustments). The denominator of the money check. Not the Swiggy next-week portal snapshot.
+- `payout_delta_paise` (paise, sum, exact, crossPlatform true): Paid minus expected for overlapping payout cycles. Null when any included cycle is pending or cannot be checked. Matched within 100 paise.
+- `payout_status` (status, snapshot_latest, exact, crossPlatform false): Money-check status for overlapping payout cycles: matched, short_paid, overpaid, pending_settlement, or cannot_tell. Reuses the payments check (100 paise tolerance). Not a boolean; pending and missing paid never flag as short.
+- `next_payout_estimate_paise` (paise, snapshot_latest, approx, crossPlatform false): Swiggy's pending next-payout portal snapshot (channel all, never added to swiggy + toing). Hidden once a settled payout cycle covers that week. Zomato does not publish this figure.
 - `payout_orders` (count, sum, exact, crossPlatform true): Payout-file orders: delivered plus cancelled or rejected, for the payout period.
 - `commission_pg_gst_paise` (paise, sum, exact, crossPlatform false): The payout calculator's Comm.+PG+GST row as printed. Swiggy's row excludes GST on fees.
 - `gst_collected_paise` (paise, sum, exact, crossPlatform false): GST collected from customers. Not restaurant revenue on delivery orders.
@@ -264,7 +268,8 @@ Paise and counts are non-negative integers. A `pct` value on this call is from 0
 - `online_hours` (hours, sum, approx, crossPlatform false): Hours the outlet was online. Empty until scheduled hours are stored.
 - `scheduled_hours` (hours, sum, exact, crossPlatform false): Hours the outlet was scheduled to be open. The weight for online percentage.
 - `online_pct` (pct, weighted_avg, approx, crossPlatform false): Share of time the outlet was online. Days with scheduled hours are weighted by those hours. A day without scheduled hours counts as one day, and that result stays approximate.
-- `offline_time_hours` (hours, platform_only, approx, crossPlatform false, ownerScreen false): Zomato's offline time for one platform window. The rounded daily hours do not add up. Not shown on owner Home or Kitchen: the hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes.
+- `offline_time_hours` (hours, platform_only, approx, crossPlatform false, ownerScreen false): Zomato's offline time for one platform window. The rounded daily hours do not add up. Not on the default Home list: the hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes. Returned when the client asks.
+- `offline_time_minutes` (minutes, platform_only, approx, crossPlatform false, ownerScreen false): Zomato offline minutes derived as offline_time_hours × 60. Approximate: Zomato already rounds to whole hours, so minutes move in 60-minute steps and must not be summed across days. Swiggy does not publish offline minutes; use online_pct (Online Availability %) as a labelled substitute.
 - `kpt_weighted_sum` (decimal, sum, approx, crossPlatform false): Kitchen prep minutes times delivered orders.
 - `kpt_minutes` (minutes, weighted_avg, approx, crossPlatform false): Kitchen preparation time, weighted by delivered orders. An approximation.
 - `for_accurate_est` (decimal, sum, approx, crossPlatform false): Zomato FOR accuracy times delivered orders. The daily percentage is rounded.
