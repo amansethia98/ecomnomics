@@ -62,8 +62,8 @@ write("zomato-offers-daily.json", "offers_daily", "zomato", "Z-TEST-0001", "2026
 ])
 
 
-def s_cycle(channel, key, name, code, share, orders, discount, gmv, pct, validity, target):
-    return dict(platform="swiggy", periodStart="2026-03-02", periodEnd="2026-03-09", channel=channel,
+def s_cycle(channel, key, name, code, share, orders, discount, gmv, pct, validity, target, instance=1):
+    return dict(instance=instance, platform="swiggy", periodStart="2026-03-02", periodEnd="2026-03-09", channel=channel,
                 offerKey=key, offerName=name, offerCode=code, campaignId=None,
                 isItemLevel=name.lower().startswith("item level"), validity=validity,
                 restaurantSharePct=share, ordersAll=orders, discountPaise=discount, gmvPaise=gmv,
@@ -74,4 +74,6 @@ write("swiggy-offers.json", "offers", "swiggy", "S-TEST-0001", "2026-03-02", "20
     s_cycle("swiggy", "TESTSAVE", "TESTSAVE [Flat 60 off]", "TESTSAVE", 100.0, 7, 42000, None, None, "2026-03-01 to 2026-03-31", "All"),
     s_cycle("swiggy", "Item level discounts and Cashbacks", "Item level discounts and Cashbacks", None, 50.0, 3, 9000, None, None, None, None),
     s_cycle("toing", "TESTSAVE", "TESTSAVE [Flat 60 off]", "TESTSAVE", 100.0, 2, 12000, None, None, "2026-03-01 to 2026-03-31", "New"),
+    # Weekly files can list the same offer twice in one block; instance tells them apart.
+    s_cycle("toing", "TESTSAVE", "TESTSAVE [Flat 60 off]", "TESTSAVE", 100.0, 1, 6000, None, None, "2026-03-01 to 2026-03-31", "New", 2),
 ])
