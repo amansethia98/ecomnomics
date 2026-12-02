@@ -9,7 +9,14 @@ import type { AggregationKind } from "./metric-dictionary.js";
 import { isHiddenOnOwnerScreen, metricDefinition } from "./metric-dictionary.js";
 
 /** Comparison kinds the numbers service supports. */
-export const OWNER_COMPARES = ["wow", "mom", "same_weekday"] as const;
+export const OWNER_COMPARES = [
+  "wow",
+  "mom",
+  "same_weekday",
+  "previous_period",
+  "same_weekday_last_week",
+  "custom",
+] as const;
 export type OwnerCompare = (typeof OWNER_COMPARES)[number];
 
 /**
@@ -78,17 +85,23 @@ export function canSumAcrossDays(key: string): boolean {
 
 /**
  * Previous period for a comparison. `to` is exclusive, same as /metrics.
- * wow: the equally long period that ends where this one starts.
+ * wow / previous_period: the equally long period that ends where this one starts.
  * mom: the previous calendar month when the range is exactly one month;
  * otherwise the equally long period ending at `from`.
- * same_weekday: the same civil dates shifted back seven days.
+ * same_weekday / same_weekday_last_week: the same civil dates shifted back seven days.
+ * custom: `custom.from` / `custom.to` (both required by the query schema).
  */
 export function comparisonRange(
   from: string,
   to: string,
   compare: OwnerCompare,
+  custom?: { from: string; to: string },
 ): { from: string; to: string } {
-  if (compare === "same_weekday") {
+  if (compare === "custom") {
+    if (!custom) return { from, to };
+    return { from: custom.from, to: custom.to };
+  }
+  if (compare === "same_weekday" || compare === "same_weekday_last_week") {
     return { from: addIsoDays(from, -7), to: addIsoDays(to, -7) };
   }
   if (compare === "mom" && from.endsWith("-01") && to === nextMonth(from)) {
@@ -97,6 +110,20 @@ export function comparisonRange(
   }
   const length = daysBetween(from, to).length;
   return { from: addIsoDays(from, -length), to: from };
+}
+
+export function ownerCompareRange(query: {
+  from: string;
+  to: string;
+  compare?: OwnerCompare;
+  compareFrom?: string;
+  compareTo?: string;
+}): { from: string; to: string } | null {
+  if (!query.compare) return null;
+  return comparisonRange(query.from, query.to, query.compare, {
+    from: query.compareFrom ?? query.from,
+    to: query.compareTo ?? query.to,
+  });
 }
 
 function previousMonthStart(monthStart: string): string {

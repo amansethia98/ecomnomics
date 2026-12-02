@@ -136,8 +136,11 @@ export { planReplaceWindow } from "./metric-window.js";
 export * from "./offer-campaigns.js";
 export type {
   OwnerAdjustmentLine,
+  OwnerBreakdownDrivers,
+  OwnerBreakdownRow,
   OwnerCompare,
   OwnerGrain,
+  OwnerMetricDelta,
   OwnerMetricsCompare,
   OwnerMetricsGap,
   OwnerMetricsHeadline,
@@ -150,6 +153,7 @@ export type {
 export {
   MAX_OWNER_KEYS,
   MAX_OWNER_RANGE_DAYS,
+  OWNER_BREAKDOWNS,
   OWNER_COMPARES,
   OWNER_GRAINS,
   OWNER_PLATFORMS,
@@ -169,6 +173,7 @@ export {
   lastDaysWithSales,
   metricAddability,
   OWNER_SHOWN_METRIC_KEYS,
+  ownerCompareRange,
   saneOfferOrders,
 } from "./owner-shown-metrics.js";
 export {

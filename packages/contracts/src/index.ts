@@ -50,6 +50,7 @@ export * from "./payments.js";
 export * from "./payout-settle.js";
 export * from "./reactions.js";
 export * from "./restaurant-agent.js";
+export * from "./restaurant-onboarding.js";
 export * from "./routine-watch.js";
 export * from "./rpc.js";
 export * from "./runs.js";

@@ -1,9 +1,9 @@
 import type { OfferCampaignRow, OwnerMetricsQuery, OwnerMetricsResponse } from "@rakazo/contracts";
 import {
   civilRangeBounds,
-  comparisonRange,
   indiaCivilDate,
   isHiddenOnOwnerScreen,
+  ownerCompareRange,
 } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { PrismaClient } from "./client.js";
@@ -57,30 +57,22 @@ export async function readOwnerMetrics(
   today = indiaCivilDate(new Date()),
 ): Promise<OwnerMetricsResponse> {
   const started = performance.now();
+  const scopedIds = await resolveOwnerScopeOutletIds(db, scope, query);
   const outlets = await db.outlet.findMany({
     where: {
       restaurantId: scope.restaurantId,
       spaceId: scope.spaceId,
-      ...(query.outletIds ? { id: { in: query.outletIds } } : { active: true }),
+      ...(scopedIds ? { id: { in: scopedIds } } : { active: true }),
     },
-    select: { id: true, name: true, active: true },
+    select: { id: true, name: true, active: true, status: true },
     orderBy: { name: "asc" },
   });
-  const known = new Set(outlets.map((outlet) => outlet.id));
-  if (query.outletIds?.some((id) => !known.has(id))) {
-    throw new RestaurantAgentError("unknown_outlet", 422, "Outlet is not part of this restaurant.");
-  }
-  if (query.outletIds && outlets.some((outlet) => !outlet.active)) {
-    throw new RestaurantAgentError("unknown_outlet", 422, "Outlet is not part of this restaurant.");
-  }
-  const outletIds = query.outletIds ?? outlets.map((outlet) => outlet.id);
+  const outletIds = scopedIds ?? outlets.map((outlet) => outlet.id);
   await applyLabelAging(db, scope);
   const platforms = query.platform === "all" ? [...PLATFORMS] : [query.platform];
   let loadFrom = query.from;
-  if (query.compare) {
-    const previousStart = comparisonRange(query.from, query.to, query.compare).from;
-    if (previousStart < loadFrom) loadFrom = previousStart;
-  }
+  const compareRange = ownerCompareRange(query);
+  if (compareRange && compareRange.from < loadFrom) loadFrom = compareRange.from;
   const range = civilRangeBounds(loadFrom, query.to);
   const keys = ownerMetricLoadKeys(query.keys);
   const where = {
@@ -232,9 +224,34 @@ export async function readOwnerMetrics(
           })
         : Promise.resolve([]),
     ]);
+  const adsPortalRows =
+    outletIds.length === 0
+      ? []
+      : await db.adsPortalDaily.findMany({
+          where: {
+            restaurantId: scope.restaurantId,
+            spaceId: scope.spaceId,
+            outletId: { in: outletIds },
+            supersededAt: null,
+            date: { gte: range.start, lt: range.end },
+          },
+          select: {
+            outletId: true,
+            date: true,
+            definition: true,
+            adSpendPaise: true,
+            adSalesPaise: true,
+            totalSalesPaise: true,
+            adOrders: true,
+            impressions: true,
+            menuVisits: true,
+            totalOrders: true,
+            deliveryPct: true,
+          },
+        });
   const cycleById = new Map(cycles.map((cycle) => [cycle.cycleId, cycle]));
   const response = assembleOwnerMetrics({
-    query,
+    query: scopedIds ? { ...query, outletIds } : query,
     today,
     outlets,
     facts: facts.flatMap((row) => {
@@ -332,6 +349,24 @@ export async function readOwnerMetrics(
           source: row.source,
           ...(row.channel ? { channel: row.channel } : {}),
         } satisfies OfferCampaignRow,
+      ];
+    }),
+    adsPortalDays: adsPortalRows.flatMap((row) => {
+      if (row.definition !== "ads_portal_attributed") return [];
+      return [
+        {
+          outletId: row.outletId,
+          date: indiaCivilDate(row.date),
+          definition: "ads_portal_attributed" as const,
+          adSpendPaise: row.adSpendPaise == null ? null : Number(row.adSpendPaise),
+          adSalesPaise: row.adSalesPaise == null ? null : Number(row.adSalesPaise),
+          totalSalesPaise: row.totalSalesPaise == null ? null : Number(row.totalSalesPaise),
+          adOrders: row.adOrders,
+          impressions: row.impressions,
+          menuVisits: row.menuVisits,
+          totalOrders: row.totalOrders,
+          deliveryPct: row.deliveryPct == null ? null : Number(row.deliveryPct),
+        },
       ];
     }),
   });
@@ -474,4 +509,45 @@ function daysBetweenSafe(from: string, to: string): number {
   const end = Date.parse(`${to}T00:00:00Z`);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return 0;
   return Math.round((end - start) / 86_400_000);
+}
+
+const SCOPE_NOT_FOUND = "Restaurant not found.";
+
+async function resolveOwnerScopeOutletIds(
+  db: PrismaClient,
+  scope: Pick<RestaurantScope, "restaurantId" | "spaceId">,
+  query: OwnerMetricsQuery,
+): Promise<string[] | undefined> {
+  if (!query.brandIds?.length && !query.outletIds?.length) return undefined;
+  if (query.outletIds?.length) {
+    const found = await db.outlet.findMany({
+      where: {
+        restaurantId: scope.restaurantId,
+        spaceId: scope.spaceId,
+        id: { in: query.outletIds },
+      },
+      select: { id: true },
+    });
+    if (found.length !== new Set(query.outletIds).size) {
+      throw new RestaurantAgentError("not_found", 404, SCOPE_NOT_FOUND);
+    }
+  }
+  const ids = new Set<string>(query.outletIds ?? []);
+  if (query.brandIds?.length) {
+    const brands = await db.restaurantBrand.findMany({
+      where: {
+        restaurantId: scope.restaurantId,
+        spaceId: scope.spaceId,
+        id: { in: query.brandIds },
+      },
+      select: { id: true, outlets: { select: { id: true } } },
+    });
+    if (brands.length !== new Set(query.brandIds).size) {
+      throw new RestaurantAgentError("not_found", 404, SCOPE_NOT_FOUND);
+    }
+    for (const brand of brands) {
+      for (const outlet of brand.outlets) ids.add(outlet.id);
+    }
+  }
+  return [...ids];
 }

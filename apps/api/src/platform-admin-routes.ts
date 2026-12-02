@@ -1,6 +1,33 @@
-import { AGENT_TOKEN_PREFIX, isPlatformAdminEmail } from "@rakazo/contracts";
-import type { PlatformAdminStore } from "@rakazo/db";
-import { LABEL_REJECT_MODES } from "@rakazo/db";
+import {
+  AGENT_TOKEN_PREFIX,
+  AssignDiscoveredOutletRequestSchema,
+  AttachSharedLoginRequestSchema,
+  ConfirmOutletLinkRequestSchema,
+  CreateBrandRequestSchema,
+  CreateCustomerRequestSchema,
+  CreatePlatformLoginRequestSchema,
+  isPlatformAdminEmail,
+  LinkRestaurantOwnerRequestSchema,
+  SetOutletStatusRequestSchema,
+  SuggestOutletLinksRequestSchema,
+} from "@rakazo/contracts";
+import type { PlatformAdminStore, PrismaClient } from "@rakazo/db";
+import {
+  assignDiscoveredOutlet,
+  attachSharedLogin,
+  confirmOutletPlatformLink,
+  createBrand,
+  createCustomerRestaurant,
+  createPlatformLogin,
+  LABEL_REJECT_MODES,
+  linkRestaurantOwner,
+  listDiscoveriesForAdmin,
+  listLoginsForAdmin,
+  RestaurantAgentError,
+  runAsSystem,
+  setOutletStatus,
+  suggestLinksForDiscoveries,
+} from "@rakazo/db";
 import { getLogger } from "@rakazo/logging";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -14,6 +41,8 @@ type AdminEnv = { Variables: { adminUserId: string } };
 export interface PlatformAdminRouteOptions {
   allowlist: readonly string[];
   store: PlatformAdminStore | null;
+  /** App/runtime Prisma. Onboarding writes go through this login, not the admin role. */
+  prisma?: PrismaClient | null;
   getSession: (headers: Headers) => Promise<AdminSession | null>;
   clientIp?: (c: Context) => string | null;
 }
@@ -221,6 +250,231 @@ export function platformAdminRoutes(options: PlatformAdminRouteOptions) {
     ),
   );
 
+  app.post("/admin/v1/restaurants", (c) =>
+    mutateAdmin(
+      c,
+      options,
+      null,
+      "create_customer",
+      "/admin/v1/restaurants",
+      async (_store, audit, prisma) => {
+        const body = CreateCustomerRequestSchema.parse(await readAdminJson(c));
+        const created = await createCustomerRestaurant(prisma, {
+          ...body,
+          createdByUserId: audit.adminUserId,
+        });
+        return {
+          restaurant: {
+            id: created.restaurant.id,
+            name: created.restaurant.name,
+            timezone: created.restaurant.timezone,
+            spaceId: created.restaurant.spaceId,
+            organizationId: created.restaurant.organizationId,
+          },
+          token: created.token,
+          ownerLinked: created.ownerLinked,
+          ownerEmail: created.ownerEmail,
+        };
+      },
+      201,
+    ),
+  );
+
+  app.post("/admin/v1/restaurants/:restaurantId/owner", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "link_owner",
+      `/admin/v1/restaurants/${restaurantId}/owner`,
+      async (_store, _audit, prisma) => {
+        const body = LinkRestaurantOwnerRequestSchema.parse(await readAdminJson(c));
+        return linkRestaurantOwner(prisma, { restaurantId, email: body.email });
+      },
+    );
+  });
+
+  app.post("/admin/v1/restaurants/:restaurantId/brands", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "create_brand",
+      `/admin/v1/restaurants/${restaurantId}/brands`,
+      async (_store, _audit, prisma) => {
+        const body = CreateBrandRequestSchema.parse(await readAdminJson(c));
+        const brand = await createBrand(prisma, restaurantId, body);
+        return { brand };
+      },
+      201,
+    );
+  });
+
+  app.get("/admin/v1/restaurants/:restaurantId/brands", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "list_brands",
+      `/admin/v1/restaurants/${restaurantId}/brands`,
+      async (_store, _audit, prisma) => {
+        const brands = await runAsSystem("list restaurant brands", () =>
+          prisma.restaurantBrand.findMany({
+            where: { restaurantId },
+            orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
+            select: { id: true, name: true, sortOrder: true },
+          }),
+        );
+        return { brands };
+      },
+    );
+  });
+
+  app.post("/admin/v1/restaurants/:restaurantId/logins", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "create_login",
+      `/admin/v1/restaurants/${restaurantId}/logins`,
+      async (_store, _audit, prisma) => {
+        const body = CreatePlatformLoginRequestSchema.parse(await readAdminJson(c));
+        const login = await createPlatformLogin(prisma, restaurantId, body);
+        return { login: presentLogin(login) };
+      },
+      201,
+    );
+  });
+
+  app.post("/admin/v1/restaurants/:restaurantId/logins/share", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "attach_shared_login",
+      `/admin/v1/restaurants/${restaurantId}/logins/share`,
+      async (_store, _audit, prisma) => {
+        const body = AttachSharedLoginRequestSchema.parse(await readAdminJson(c));
+        const login = await attachSharedLogin(prisma, restaurantId, body);
+        return { login: presentLogin(login) };
+      },
+      201,
+    );
+  });
+
+  app.get("/admin/v1/restaurants/:restaurantId/logins", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "list_logins",
+      `/admin/v1/restaurants/${restaurantId}/logins`,
+      async (_store, _audit, prisma) => ({
+        logins: await listLoginsForAdmin(prisma, restaurantId),
+      }),
+    );
+  });
+
+  app.get("/admin/v1/restaurants/:restaurantId/discoveries", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "list_discoveries",
+      `/admin/v1/restaurants/${restaurantId}/discoveries`,
+      async (_store, _audit, prisma) => {
+        const credentialRef = (c.req.query("credentialRef") ?? "").trim();
+        const platform = c.req.query("platform") ?? "";
+        if (!credentialRef || (platform !== "zomato" && platform !== "swiggy")) {
+          throw new RestaurantAgentError(
+            "invalid_body",
+            400,
+            "Send a credentialRef and platform (zomato or swiggy).",
+          );
+        }
+        return listDiscoveriesForAdmin(prisma, { restaurantId, credentialRef, platform });
+      },
+    );
+  });
+
+  app.post("/admin/v1/restaurants/:restaurantId/outlet-links/suggest", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "suggest_outlet_links",
+      `/admin/v1/restaurants/${restaurantId}/outlet-links/suggest`,
+      async (_store, _audit, prisma) => {
+        const body = SuggestOutletLinksRequestSchema.parse(await readAdminJson(c));
+        const suggestions = await suggestLinksForDiscoveries(prisma, body);
+        return { suggestions };
+      },
+    );
+  });
+
+  app.post("/admin/v1/restaurants/:restaurantId/outlets/assign", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "assign_outlet",
+      `/admin/v1/restaurants/${restaurantId}/outlets/assign`,
+      async (_store, _audit, prisma) => {
+        const body = AssignDiscoveredOutletRequestSchema.parse(await readAdminJson(c));
+        const outlet = await assignDiscoveredOutlet(prisma, { restaurantId, ...body });
+        return { outlet };
+      },
+      201,
+    );
+  });
+
+  app.post("/admin/v1/restaurants/:restaurantId/outlets/link", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "confirm_outlet_link",
+      `/admin/v1/restaurants/${restaurantId}/outlets/link`,
+      async (_store, _audit, prisma) => {
+        const body = ConfirmOutletLinkRequestSchema.parse(await readAdminJson(c));
+        const outlet = await confirmOutletPlatformLink(prisma, { restaurantId, ...body });
+        return { outlet };
+      },
+    );
+  });
+
+  app.post("/admin/v1/restaurants/:restaurantId/outlets/:outletId/status", (c) => {
+    const restaurantId = c.req.param("restaurantId");
+    const outletId = c.req.param("outletId");
+    return mutateAdmin(
+      c,
+      options,
+      restaurantId,
+      "set_outlet_status",
+      `/admin/v1/restaurants/${restaurantId}/outlets/${outletId}/status`,
+      async (_store, _audit, prisma) => {
+        const body = SetOutletStatusRequestSchema.parse(await readAdminJson(c));
+        const outlet = await setOutletStatus(prisma, {
+          restaurantId,
+          outletId,
+          status: body.status,
+          closedOn: body.closedOn ? new Date(`${body.closedOn}T00:00:00.000Z`) : undefined,
+        });
+        return { outlet };
+      },
+    );
+  });
+
   return app;
 }
 
@@ -366,4 +620,106 @@ async function readAdmin(
     getLogger().error("platform admin read failed", error);
     return c.json({ error: "Admin access is not available", code: "admin_unavailable" }, 503);
   }
+}
+
+async function mutateAdmin(
+  c: Context<AdminEnv>,
+  options: PlatformAdminRouteOptions,
+  restaurantId: string | null,
+  action: string,
+  target: string,
+  run: (
+    store: PlatformAdminStore,
+    audit: {
+      adminUserId: string;
+      action: string;
+      restaurantId: string | null;
+      target: string;
+      ip: string | null;
+    },
+    prisma: PrismaClient,
+  ) => Promise<unknown>,
+  okStatus: 200 | 201 = 200,
+) {
+  const store = options.store;
+  const prisma = options.prisma ?? null;
+  if (!store || !prisma) {
+    return c.json({ error: "Admin access is not configured", code: "admin_unavailable" }, 503);
+  }
+  const audit = {
+    adminUserId: c.get("adminUserId"),
+    action,
+    restaurantId,
+    target,
+    ip: options.clientIp?.(c) ?? null,
+  };
+  try {
+    const body = await run(store, audit, prisma);
+    try {
+      await store.recordAudit(audit);
+    } catch (error) {
+      getLogger().error("platform admin audit write failed", error);
+    }
+    return c.json(body, okStatus);
+  } catch (error) {
+    if (isSchemaError(error)) {
+      const issue = error.issues[0];
+      const path = issue?.path.map(String).join(".");
+      const message = issue
+        ? path
+          ? `${path}: ${issue.message}`
+          : issue.message
+        : "The request is not valid.";
+      return c.json({ error: message, code: "invalid_body" }, 400);
+    }
+    if (error instanceof RestaurantAgentError) {
+      const status =
+        error.status === 422 || error.status === 409 || error.status === 404 || error.status === 400
+          ? error.status
+          : 400;
+      return c.json({ error: error.message, code: error.code }, status);
+    }
+    getLogger().error("platform admin write failed", error);
+    return c.json({ error: "Admin access is not available", code: "admin_unavailable" }, 503);
+  }
+}
+
+async function readAdminJson(c: Context): Promise<unknown> {
+  try {
+    return await c.req.json();
+  } catch {
+    throw new RestaurantAgentError("invalid_body", 400, "Send a JSON body.");
+  }
+}
+
+function presentLogin(login: {
+  id: string;
+  platform: string;
+  label: string;
+  kind: string;
+  credentialRef: string;
+  sharedAcrossCustomers: boolean;
+  status: string;
+  lastOkAt: Date | null;
+  lastFailAt: Date | null;
+}) {
+  return {
+    id: login.id,
+    platform: login.platform,
+    label: login.label,
+    kind: login.kind,
+    credentialRef: login.credentialRef,
+    sharedAcrossCustomers: login.sharedAcrossCustomers,
+    status: login.status,
+    lastOkAt: login.lastOkAt,
+    lastFailAt: login.lastFailAt,
+  };
+}
+
+function isSchemaError(
+  error: unknown,
+): error is { issues: Array<{ path: Array<PropertyKey>; message: string }> } {
+  if (!(error instanceof Error) || error.name !== "ZodError") return false;
+  const issues = (error as { issues?: unknown }).issues;
+  return Array.isArray(issues);
 }

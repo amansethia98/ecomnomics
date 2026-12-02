@@ -14,6 +14,7 @@ import {
   isIsoDate,
   ListFetchesQuerySchema,
   LogFetchSchema,
+  LoginMappedOutletsQuerySchema,
   MAX_STAGING_REPORT_BYTES,
   MAX_SWIGGY_WORKBOOK_BYTES,
   METRIC_KEYS,
@@ -24,6 +25,7 @@ import {
   ownerMetricsErrorMessage,
   PatchActionSchema,
   PutMetricsSchema,
+  UpsertOutletDiscoveriesRequestSchema,
   unknownMetricKeyMessage,
   unknownMetricKeys,
 } from "@rakazo/contracts";
@@ -38,6 +40,7 @@ import {
   ingestBusinessReport,
   ingestPayoutReport,
   ingestStagingReport,
+  listMappedOutletsForLogin,
   listMetricFetches,
   listOpsAlerts,
   logMetricFetch,
@@ -52,11 +55,13 @@ import {
   recordOpsDelivery,
   recordOutletDay,
   reportFileForUpload,
+  requireLoginOnRestaurant,
   runAsTenant,
   runDailyOps,
   transitionAction,
   upsertJobRun,
   upsertMetrics,
+  upsertOutletDiscoveries,
 } from "@rakazo/db";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -119,6 +124,8 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
   app.use("/agent/v1/runs", jsonLimit);
   app.use("/agent/v1/ops/runs", jsonLimit);
   app.use("/agent/v1/outlet-days", jsonLimit);
+  app.use("/agent/v1/outlet-discoveries", jsonLimit);
+  app.use("/agent/v1/login-outlets", jsonLimit);
   app.use("/agent/v1/ops/reports/:reportId/deliveries", jsonLimit);
 
   app.use("/agent/v1/*", async (c, next) => {
@@ -149,6 +156,38 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
         ...(c.req.query("date") ? { date: c.req.query("date") } : {}),
       });
       return c.json(await readFetchPlan(options.prisma, scopeOf(c), input));
+    } catch (error) {
+      return agentFailure(c, error);
+    }
+  });
+
+  app.post("/agent/v1/outlet-discoveries", async (c) => {
+    try {
+      const body = UpsertOutletDiscoveriesRequestSchema.parse(await readJson(c));
+      await requireLoginOnRestaurant(options.prisma, {
+        restaurantId: scopeOf(c).restaurantId,
+        credentialRef: body.credentialRef,
+        platform: body.platform,
+      });
+      const written = await upsertOutletDiscoveries(options.prisma, body);
+      return c.json({ written });
+    } catch (error) {
+      return agentFailure(c, error);
+    }
+  });
+
+  app.get("/agent/v1/login-outlets", async (c) => {
+    try {
+      const input = LoginMappedOutletsQuerySchema.parse({
+        credentialRef: c.req.query("credentialRef") ?? "",
+        platform: c.req.query("platform") ?? "",
+      });
+      return c.json(
+        await listMappedOutletsForLogin(options.prisma, {
+          restaurantId: scopeOf(c).restaurantId,
+          ...input,
+        }),
+      );
     } catch (error) {
       return agentFailure(c, error);
     }
