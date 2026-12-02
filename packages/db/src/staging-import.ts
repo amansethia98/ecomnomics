@@ -4,6 +4,7 @@ import type {
   StagedItemDailyRow,
   StagedOfferDailyRow,
   StagedOfferRow,
+  StagingEnvelope,
   StagingReport,
 } from "@rakazo/contracts";
 import {
@@ -39,7 +40,7 @@ type Tx = Prisma.TransactionClient;
 type Decimalish = { toString(): string } | number | null;
 
 /** A stored row's comparable values and the row to insert when they change. */
-interface PlannedRow {
+export interface PlannedRow {
   key: string;
   values: Record<string, string | number | boolean | null>;
   data: Record<string, unknown>;
@@ -99,15 +100,16 @@ function isDecimalish(value: unknown): boolean {
 }
 
 /**
- * Stores one staged file from the fetch job. A replay of the same rows is a
- * no-op; changed rows supersede the old ones (history is kept); rows that a
- * re-sent file no longer has are superseded too.
+ * Checks one staged file without touching the database: JSON, schema name and
+ * version, report, period, row count, the rows hash, and every row against
+ * the spec. Returns the rows the import would write.
  */
-export async function ingestStagingReport(
-  db: PrismaClient,
-  scope: RestaurantScope,
-  bodyText: string,
-): Promise<IngestStagingResult> {
+export function parseStagingFile(bodyText: string): {
+  envelope: StagingEnvelope;
+  report: StagingReport;
+  /** Checks every row against the spec; run after the outlet checks. */
+  plan: () => PlannedRow[];
+} {
   let body: unknown;
   try {
     body = JSON.parse(bodyText);
@@ -139,6 +141,28 @@ export async function ingestStagingReport(
     fail("hash_mismatch", 422, "rowsSha256 does not match the rows sent.");
   }
 
+  const plan = () =>
+    report === "offers"
+      ? planOfferRows(envelope.rows, envelope)
+      : report === "offers_daily"
+        ? planOfferDailyRows(envelope.rows, envelope)
+        : report === "ads_daily"
+          ? planAdsRows(envelope.rows, envelope)
+          : planItemRows(envelope.rows, envelope);
+  return { envelope, report, plan };
+}
+
+/**
+ * Stores one staged file from the fetch job. A replay of the same rows is a
+ * no-op; changed rows supersede the old ones (history is kept); rows that a
+ * re-sent file no longer has are superseded too.
+ */
+export async function ingestStagingReport(
+  db: PrismaClient,
+  scope: RestaurantScope,
+  bodyText: string,
+): Promise<IngestStagingResult> {
+  const { envelope, report, plan } = parseStagingFile(bodyText);
   const outlet = await db.outlet.findFirst({
     where: { id: envelope.outletId, restaurantId: scope.restaurantId, spaceId: scope.spaceId },
     select: { zomatoResId: true, swiggyRid: true },
@@ -175,15 +199,7 @@ export async function ingestStagingReport(
     return result(row.id, report, "rejected_mismatch", reason);
   }
   await assertFetchOpen(db, scope, envelope.outletId, envelope.platform);
-
-  const planned =
-    report === "offers"
-      ? planOfferRows(envelope.rows, envelope)
-      : report === "offers_daily"
-        ? planOfferDailyRows(envelope.rows, envelope)
-        : report === "ads_daily"
-          ? planAdsRows(envelope.rows, envelope)
-          : planItemRows(envelope.rows, envelope);
+  const planned = plan();
 
   return db.$transaction(async (tx) => {
     await lockMetricWindow(
