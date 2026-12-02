@@ -57,6 +57,7 @@ export * from "./owner-app.js";
 export * from "./owner-desk.js";
 export * from "./owner-metrics.js";
 export * from "./page-shares.js";
+export * from "./payout-estimates.js";
 export * from "./payout-reports.js";
 export * from "./platform-admin.js";
 export * from "./platform-admin-role.js";

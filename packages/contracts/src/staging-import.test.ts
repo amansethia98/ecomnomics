@@ -5,7 +5,9 @@ import {
   ADS_DEFINITIONS,
   civilDays,
   coverageForRange,
+  estimateIsSettled,
   offerDailyTotals,
+  payoutEstimateWeeks,
   rollupAdsPortal,
   rollupItemSales,
   rollupOfferRows,
@@ -13,6 +15,7 @@ import {
   StagedItemDailyRowSchema,
   StagedOfferDailyRowSchema,
   StagedOfferRowSchema,
+  StagedPayoutEstimateRowSchema,
   StagingEnvelopeSchema,
   stagingRowsCanonicalJson,
 } from "./staging-import.js";
@@ -31,6 +34,7 @@ const FIXTURES = [
   "swiggy-offers.json",
   "zomato-ads-daily.json",
   "zomato-items-daily.json",
+  "swiggy-payout-estimate.json",
 ];
 
 describe("staging envelope", () => {
@@ -67,6 +71,9 @@ describe("staging envelope", () => {
     }
     for (const row of JSON.parse(fixture("zomato-items-daily.json")).rows) {
       StagedItemDailyRowSchema.parse(row);
+    }
+    for (const row of JSON.parse(fixture("swiggy-payout-estimate.json")).rows) {
+      StagedPayoutEstimateRowSchema.parse(row);
     }
   });
 });
@@ -284,5 +291,86 @@ describe("item rebuild maths", () => {
         { ...item("2026-03-03", "Sample Paneer Roll", 1, 15_000, 1), itemRating: 3.5 },
       ]).latestRating,
     ).toEqual({ date: "2026-03-03", rating: 3.5 });
+  });
+});
+
+describe("payout estimate maths", () => {
+  const row = (
+    channel: string,
+    orders: number | null,
+    net: number | null,
+    asOf = "2026-03-04",
+  ) => ({
+    asOf,
+    channel,
+    weekStart: "2026-03-03",
+    weekEnd: "2026-03-09",
+    orders,
+    netPayoutPaise: net,
+  });
+
+  it("uses the portal total alone and never adds it to swiggy + toing", () => {
+    const [week] = payoutEstimateWeeks([
+      row("all", 10, 400_000),
+      row("swiggy", 9, 380_000),
+      row("toing", 1, 20_000),
+    ]);
+    expect(week).toMatchObject({
+      netPayoutPaise: 400_000,
+      orders: 10,
+      totalFrom: "all",
+      channelsDisagree: false,
+      isEstimate: true,
+    });
+    expect(week?.channels.map((channel) => channel.channel)).toEqual(["swiggy", "toing"]);
+  });
+
+  it("flags a portal total that differs from its channels", () => {
+    const [week] = payoutEstimateWeeks([row("all", 10, 400_000), row("swiggy", 9, 380_000)]);
+    expect(week).toMatchObject({ netPayoutPaise: 400_000, channelsDisagree: true });
+  });
+
+  it("sums the channels when there is no portal total, and keeps an unknown part unknown", () => {
+    expect(
+      payoutEstimateWeeks([row("swiggy", 9, 380_000), row("toing", 1, 20_000)])[0],
+    ).toMatchObject({ netPayoutPaise: 400_000, orders: 10, totalFrom: "channels" });
+    expect(
+      payoutEstimateWeeks([row("swiggy", 9, 380_000), row("toing", 1, null)])[0]?.netPayoutPaise,
+    ).toBeNull();
+  });
+
+  it("never adds snapshots from different days", () => {
+    expect(() =>
+      payoutEstimateWeeks([row("all", 10, 400_000), row("all", 12, 500_000, "2026-03-05")]),
+    ).toThrow(/different asOf/);
+  });
+
+  it("hides an estimate once a settled cycle overlaps its week (weekEnd is inclusive)", () => {
+    const week = { weekStart: "2026-03-03", weekEnd: "2026-03-09" };
+    expect(estimateIsSettled(week, [])).toBe(false);
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-02", cycleEnd: "2026-03-09" }])).toBe(
+      true,
+    );
+    // A cycle that starts on the week's last day still overlaps it.
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-09", cycleEnd: "2026-03-16" }])).toBe(
+      true,
+    );
+    // A cycle that ended (exclusive) on the first day, or starts after the last, does not.
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-02-24", cycleEnd: "2026-03-03" }])).toBe(
+      false,
+    );
+    expect(estimateIsSettled(week, [{ cycleStart: "2026-03-10", cycleEnd: "2026-03-17" }])).toBe(
+      false,
+    );
+  });
+
+  it("only takes rows that say they are estimates", () => {
+    const good = JSON.parse(fixture("swiggy-payout-estimate.json")).rows[0];
+    expect(StagedPayoutEstimateRowSchema.safeParse({ ...good, isEstimate: false }).success).toBe(
+      false,
+    );
+    expect(StagedPayoutEstimateRowSchema.safeParse({ ...good, platform: "zomato" }).success).toBe(
+      false,
+    );
   });
 });

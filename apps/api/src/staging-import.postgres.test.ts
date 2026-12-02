@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import {
   coverageForRange,
   offerDailyTotals,
+  payoutEstimateWeeks,
   rollupAdsPortal,
   stagingRowsCanonicalJson,
 } from "@rakazo/contracts";
@@ -12,6 +13,7 @@ import {
   createOutlet,
   ensureRestaurant,
   mintAgentToken,
+  readPayoutEstimates,
   readStagingCoverage,
   runAsSystem,
   runAsTenant,
@@ -113,7 +115,7 @@ function itemDay(date: string, name: string, qty: number): Row {
 
 function envelope(
   outletId: string,
-  report: "offers" | "offers_daily" | "ads_daily" | "items_daily",
+  report: "offers" | "offers_daily" | "ads_daily" | "items_daily" | "payout_estimate",
   start: string,
   end: string,
   rows: Row[],
@@ -510,8 +512,8 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
 
     const later = await post(
       envelope(outletA, "offers", "2026-06-01", "2026-06-08", [], {
-        report: "payout_estimate",
-        schema: "ecomnomics.staging.payout_estimate",
+        report: "orders_daily",
+        schema: "ecomnomics.staging.orders_daily",
       }),
     );
     expect(later.status).toBe(422);
@@ -728,6 +730,214 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
     expect(outside.body.code).toBe("invalid_rows");
   });
 
+  const swiggyFile = {
+    platform: "swiggy",
+    platformOutletId: "S-TEST-0001",
+    granularity: "snapshot",
+  };
+  function estRow(asOf: string, channel: string, orders: number, net: number): Row {
+    return {
+      platform: "swiggy",
+      asOf,
+      channel,
+      payoutId: "0",
+      weekStart: "2026-03-03",
+      weekEnd: "2026-03-09",
+      weekEndInclusive: true,
+      expectedPayoutDate: "2026-03-12",
+      orders,
+      unresolvedOrders: 0,
+      netPayoutPaise: net,
+      status: "Pending",
+      statusMessage: "Expected by 2026-03-12",
+      isEstimate: true,
+      source: "swiggy_payout_details",
+    };
+  }
+  function estimateFile(asOf: string, next: string, rows: Row[], fetchedAt: string): string {
+    return envelope(outletA, "payout_estimate", asOf, next, rows, { ...swiggyFile, fetchedAt });
+  }
+  const sp = () => ({ restaurantId: restaurantA, spaceId: spaceA, userId: userA });
+
+  it("stores a Swiggy payout estimate as an estimate, covers its day, and a replay is a no-op", async () => {
+    const result = await post(fixture("swiggy-payout-estimate.json", outletA));
+    expect(result.body).toMatchObject({ status: "stored", written: 3, superseded: 0 });
+    expect(result.body.coverage).toEqual({ days: 1, hasRows: 1, emptyConfirmed: 0 });
+    const rows = await asA(() =>
+      db.payoutEstimate.findMany({ where: { outletId: outletA, supersededAt: null } }),
+    );
+    expect(rows).toHaveLength(3);
+    expect(rows.every((row) => row.isEstimate && row.platform === "swiggy")).toBe(true);
+    expect(rows.every((row) => row.asOf.toISOString().startsWith("2026-03-04"))).toBe(true);
+    // Settled money is untouched.
+    expect(await asA(() => db.payoutCycle.count({ where: { outletId: outletA } }))).toBe(0);
+
+    // Channel "all" is never added to swiggy + toing.
+    const [week] = payoutEstimateWeeks(
+      rows.map((row) => ({
+        asOf: row.asOf.toISOString().slice(0, 10),
+        channel: row.channel,
+        weekStart: row.weekStart.toISOString().slice(0, 10),
+        weekEnd: row.weekEnd.toISOString().slice(0, 10),
+        orders: row.orders,
+        netPayoutPaise: Number(row.netPayoutPaise),
+      })),
+    );
+    expect(week).toMatchObject({ netPayoutPaise: 400_000, orders: 10, totalFrom: "all" });
+
+    const again = await post(fixture("swiggy-payout-estimate.json", outletA));
+    expect(again.body).toMatchObject({ status: "skipped" });
+    const stored = await asA(() =>
+      readStagingCoverage(db, sp(), {
+        outletId: outletA,
+        platform: "swiggy",
+        report: "payout_estimate",
+        from: "2026-03-03",
+        to: "2026-03-06",
+      }),
+    );
+    expect(coverageForRange("2026-03-03", "2026-03-06", stored).map((day) => day.state)).toEqual([
+      "missing",
+      "has_rows",
+      "missing",
+    ]);
+  });
+
+  it("refuses an empty period, a row outside it, and anything but Swiggy estimates", async () => {
+    const rows = [estRow("2026-03-04", "all", 1, 1000)];
+    const empty = await post(
+      estimateFile("2026-03-04", "2026-03-04", rows, "2026-04-01T03:00:00+05:30"),
+    );
+    expect(empty.status).toBe(422);
+    expect(empty.body.code).toBe("invalid_body");
+    const outside = await post(
+      estimateFile("2026-03-05", "2026-03-06", rows, "2026-04-01T03:00:00+05:30"),
+    );
+    expect(outside.status).toBe(422);
+    expect(outside.body.code).toBe("invalid_rows");
+    const notEstimate = await post(
+      estimateFile(
+        "2026-03-04",
+        "2026-03-05",
+        [{ ...estRow("2026-03-04", "all", 1, 1000), isEstimate: false }],
+        "2026-04-01T03:00:00+05:30",
+      ),
+    );
+    expect(notEstimate.body.code).toBe("invalid_rows");
+    const zomato = await post(
+      envelope(outletA, "payout_estimate", "2026-03-04", "2026-03-05", rows),
+    );
+    expect(zomato.body.code).toBe("invalid_rows");
+    expect(
+      await asA(() =>
+        db.payoutEstimate.count({ where: { outletId: outletA, supersededAt: null } }),
+      ),
+    ).toBe(3);
+    // The table itself refuses a non-estimate or a non-Swiggy row.
+    const base = {
+      restaurantId: restaurantA,
+      spaceId: spaceA,
+      outletId: outletA,
+      asOf: new Date("2026-03-20"),
+      channel: "all",
+      weekStart: new Date("2026-03-17"),
+      weekEnd: new Date("2026-03-23"),
+      source: "test",
+    };
+    await expect(
+      asA(() =>
+        db.payoutEstimate.create({ data: { ...base, platform: "swiggy", isEstimate: false } }),
+      ),
+    ).rejects.toThrow();
+    await expect(
+      asA(() => db.payoutEstimate.create({ data: { ...base, platform: "zomato" } })),
+    ).rejects.toThrow();
+  });
+
+  it("supersedes the same day's estimate when it is re-sent, and keeps the history", async () => {
+    const result = await post(
+      estimateFile(
+        "2026-03-04",
+        "2026-03-05",
+        [estRow("2026-03-04", "all", 12, 450_000), estRow("2026-03-04", "swiggy", 12, 450_000)],
+        "2026-04-02T03:00:00+05:30",
+      ),
+    );
+    // all and swiggy changed; the toing row the new file no longer has is superseded too.
+    expect(result.body).toMatchObject({ status: "stored", written: 2, superseded: 3 });
+    const all = await asA(() => db.payoutEstimate.findMany({ where: { outletId: outletA } }));
+    expect(all.filter((row) => row.supersededAt === null)).toHaveLength(2);
+    expect(all.filter((row) => row.supersededAt !== null)).toHaveLength(3);
+    expect(all).toHaveLength(5);
+  });
+
+  it("keeps each day's snapshot, shows the newest, and hides it once the week is settled", async () => {
+    const next = await post(
+      estimateFile(
+        "2026-03-05",
+        "2026-03-06",
+        [estRow("2026-03-05", "all", 15, 500_000), estRow("2026-03-05", "swiggy", 15, 500_000)],
+        "2026-04-03T03:00:00+05:30",
+      ),
+    );
+    expect(next.body).toMatchObject({ status: "stored", written: 2, superseded: 0 });
+    // The earlier day's rows are still current history, not replaced.
+    expect(
+      await asA(() =>
+        db.payoutEstimate.count({
+          where: { outletId: outletA, supersededAt: null, asOf: new Date("2026-03-04") },
+        }),
+      ),
+    ).toBe(2);
+
+    const visible = await asA(() => readPayoutEstimates(db, sp(), { outletId: outletA }));
+    expect(visible).toHaveLength(1);
+    expect(visible[0]).toMatchObject({
+      asOf: "2026-03-05",
+      weekStart: "2026-03-03",
+      netPayoutPaise: 500_000,
+      orders: 15,
+      hidden: false,
+      isEstimate: true,
+    });
+    const before = await asA(() => db.payoutEstimate.count({ where: { outletId: outletA } }));
+
+    // A settled payout cycle for that week arrives: the estimate is hidden, not deleted.
+    await runAsSystem("staging import settled cycle", () =>
+      ownerDb.payoutCycle.create({
+        data: {
+          restaurantId: restaurantA,
+          spaceId: spaceA,
+          outletId: outletA,
+          platform: "swiggy",
+          cycleId: "sample-cycle-1",
+          cycleStart: new Date("2026-03-02"),
+          cycleEnd: new Date("2026-03-09"),
+          settlementStatus: "settled",
+          netPayoutPaise: 510_000,
+        },
+      }),
+    );
+    expect(await asA(() => readPayoutEstimates(db, sp(), { outletId: outletA }))).toEqual([]);
+    const hidden = await asA(() =>
+      readPayoutEstimates(db, sp(), { outletId: outletA, includeHidden: true }),
+    );
+    expect(hidden).toHaveLength(1);
+    expect(hidden[0]?.hidden).toBe(true);
+    expect(await asA(() => db.payoutEstimate.count({ where: { outletId: outletA } }))).toBe(before);
+    // Nothing from the estimate went into the settled cycle.
+    const cycle = await asA(() => db.payoutCycle.findFirst({ where: { outletId: outletA } }));
+    expect(cycle?.netPayoutPaise).toBe(510_000);
+  });
+
+  it("confirms an empty snapshot as zero rows for its day and supersedes what it had", async () => {
+    const result = await post(
+      estimateFile("2026-03-05", "2026-03-06", [], "2026-04-04T03:00:00+05:30"),
+    );
+    expect(result.body).toMatchObject({ status: "stored", written: 0, superseded: 2 });
+    expect(result.body.coverage).toEqual({ days: 1, hasRows: 0, emptyConfirmed: 1 });
+  });
+
   it("keeps staged rows inside their space (RLS)", async () => {
     for (const read of [
       () => db.offerCampaignRow.count({ where: { outletId: outletA } }),
@@ -736,6 +946,7 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
       () => db.stagingCoverageDay.count({ where: { outletId: outletA } }),
       () => db.adsPortalDaily.count({ where: { outletId: outletA } }),
       () => db.itemDailySale.count({ where: { outletId: outletA } }),
+      () => db.payoutEstimate.count({ where: { outletId: outletA } }),
     ]) {
       expect(await asA(read)).toBeGreaterThan(0);
       expect(await asB(read)).toBe(0);

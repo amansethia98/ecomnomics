@@ -11,12 +11,18 @@ const PLATFORMS = ["zomato", "swiggy"] as const;
  * `json.dumps(rows, sort_keys=True, ensure_ascii=False)`; the server rebuilds
  * that text from the request body so a changed row is caught.
  *
- * Accepted: offers, offers_daily, ads_daily (Zomato ads portal) and
- * items_daily (Zomato item sales). Other reports are refused until their
- * tables exist.
+ * Accepted: offers, offers_daily, ads_daily (Zomato ads portal),
+ * items_daily (Zomato item sales) and payout_estimate (Swiggy next payout, an
+ * estimate). Other reports are refused until their tables exist.
  */
 export const STAGING_SCHEMA_VERSION = 1;
-export const STAGING_REPORTS = ["offers", "offers_daily", "ads_daily", "items_daily"] as const;
+export const STAGING_REPORTS = [
+  "offers",
+  "offers_daily",
+  "ads_daily",
+  "items_daily",
+  "payout_estimate",
+] as const;
 export type StagingReport = (typeof STAGING_REPORTS)[number];
 
 /** Request body cap for one staged file. */
@@ -504,4 +510,129 @@ export function rollupItemSales(rows: ItemDayInput[]): ItemRollup {
     latestRating:
       oneItem && rated[0] ? { date: rated[0].date, rating: rated[0].itemRating as number } : null,
   };
+}
+
+/**
+ * One channel of Swiggy's pending payout for one week, as shown on `asOf`
+ * (`report: "payout_estimate"`). The snapshot day is the file's period:
+ * periodStart = asOf, periodEnd = asOf + 1 (exclusive). `weekEnd` is inclusive.
+ */
+export const StagedPayoutEstimateRowSchema = z.looseObject({
+  platform: z.literal("swiggy"),
+  asOf: IsoDate,
+  channel: z
+    .string()
+    .trim()
+    .min(1)
+    .max(40)
+    .transform((value) => value.toLowerCase()),
+  weekStart: IsoDate,
+  weekEnd: IsoDate,
+  weekEndInclusive: z.literal(true).optional(),
+  expectedPayoutDate: IsoDate.nullable().optional(),
+  payoutId: Text,
+  orders: Count,
+  unresolvedOrders: Count,
+  netPayoutPaise: Paise,
+  status: Text,
+  statusMessage: Text,
+  isEstimate: z.literal(true),
+  source: z.string().min(1).max(100).optional(),
+});
+export type StagedPayoutEstimateRow = z.infer<typeof StagedPayoutEstimateRowSchema>;
+
+/** The portal's own total of its other channels. Never added to them. */
+export const PAYOUT_ESTIMATE_ALL_CHANNEL = "all";
+
+export interface PayoutEstimateInput {
+  asOf: string;
+  channel: string;
+  weekStart: string;
+  /** Inclusive last day of the week. */
+  weekEnd: string;
+  orders: number | null;
+  netPayoutPaise: number | null;
+}
+
+export interface PayoutEstimateWeek {
+  asOf: string;
+  weekStart: string;
+  weekEnd: string;
+  isEstimate: true;
+  /** The portal total when it sent one, else the sum of the channels. Never both. */
+  netPayoutPaise: number | null;
+  orders: number | null;
+  totalFrom: "all" | "channels";
+  channels: Array<{ channel: string; orders: number | null; netPayoutPaise: number | null }>;
+  /** The portal total differs from its channels (a channel is missing or rounded). */
+  channelsDisagree: boolean;
+}
+
+/**
+ * One total per snapshot and week. Channel `all` already contains the other
+ * channels, so it is used alone and never added to swiggy + toing; without it
+ * the channels are summed. `channelsDisagree` flags a portal total that does
+ * not equal its channels. Pass the rows of one asOf only (a later snapshot
+ * replaces an earlier one, they are not added).
+ */
+export function payoutEstimateWeeks(rows: PayoutEstimateInput[]): PayoutEstimateWeek[] {
+  const snapshots = new Set(rows.map((row) => row.asOf));
+  if (snapshots.size > 1) {
+    throw new Error("Estimates from different asOf days are never added together.");
+  }
+  const weeks = new Map<string, PayoutEstimateInput[]>();
+  for (const row of rows) {
+    const list = weeks.get(row.weekStart) ?? [];
+    list.push(row);
+    weeks.set(row.weekStart, list);
+  }
+  return [...weeks.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([weekStart, list]) => {
+      const all = list.find((row) => row.channel === PAYOUT_ESTIMATE_ALL_CHANNEL);
+      const parts = list.filter((row) => row.channel !== PAYOUT_ESTIMATE_ALL_CHANNEL);
+      const partMoney = sumOrNull(parts.map((row) => row.netPayoutPaise));
+      const partOrders = sumOrNull(parts.map((row) => row.orders));
+      const first = list[0] as PayoutEstimateInput;
+      return {
+        asOf: first.asOf,
+        weekStart,
+        weekEnd: first.weekEnd,
+        isEstimate: true as const,
+        netPayoutPaise: all ? all.netPayoutPaise : partMoney,
+        orders: all ? all.orders : partOrders,
+        totalFrom: all ? ("all" as const) : ("channels" as const),
+        channels: parts
+          .map((row) => ({
+            channel: row.channel,
+            orders: row.orders,
+            netPayoutPaise: row.netPayoutPaise,
+          }))
+          .sort((a, b) => a.channel.localeCompare(b.channel)),
+        channelsDisagree:
+          all != null &&
+          parts.length > 0 &&
+          (all.netPayoutPaise !== partMoney || all.orders !== partOrders),
+      };
+    });
+}
+
+export interface SettledCycleSpan {
+  cycleStart: string;
+  /** Exclusive. */
+  cycleEnd: string;
+}
+
+/**
+ * True once a settled payout cycle overlaps the estimate's week. The estimate
+ * is then hidden from views (its rows stay stored). `weekEnd` is inclusive.
+ */
+export function estimateIsSettled(
+  week: { weekStart: string; weekEnd: string },
+  settledCycles: SettledCycleSpan[],
+): boolean {
+  const weekStop = new Date(`${week.weekEnd}T00:00:00.000Z`);
+  weekStop.setUTCDate(weekStop.getUTCDate() + 1);
+  const stop = weekStop.toISOString().slice(0, 10);
+  return settledCycles.some((cycle) => cycle.cycleStart < stop && cycle.cycleEnd > week.weekStart);
 }

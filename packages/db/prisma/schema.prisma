@@ -2791,6 +2791,7 @@ model Restaurant {
   stagingCoverage   StagingCoverageDay[]
   adsPortalDays     AdsPortalDaily[]
   itemDailySales    ItemDailySale[]
+  payoutEstimates   PayoutEstimate[]
   ownerLicence    OwnerLicence?
   dataHealthDays  DataHealthDay[]
 
@@ -2833,6 +2834,7 @@ model Outlet {
   stagingCoverage     StagingCoverageDay[]
   adsPortalDays       AdsPortalDaily[]
   itemDailySales      ItemDailySale[]
+  payoutEstimates     PayoutEstimate[]
   dataHealthDays      DataHealthDay[]
 
   @@unique([id, spaceId])
@@ -3363,6 +3365,7 @@ model StagingImport {
   coverageDays       StagingCoverageDay[]
   adsPortalDays      AdsPortalDaily[]
   itemDailySales     ItemDailySale[]
+  payoutEstimates    PayoutEstimate[]
 
   @@index([spaceId], map: "staging_imports_space_idx")
   @@index([outletId, platform, report, periodStart, periodEnd, fetchedAt], map: "staging_imports_window_idx")
@@ -3831,4 +3834,46 @@ model DataHealthDay {
   @@index([spaceId])
   @@index([restaurantId, outletId, platform, date])
   @@map("data_health_days")
+}
+
+/// Swiggy's pending ("next") payout as the portal showed it on asOf. An ESTIMATE: it is
+/// never settled money and never goes into payout_cycles. A re-sent file for the same
+/// asOf supersedes the old rows (history kept); a later asOf is a new snapshot. Channel
+/// "all" is the portal's own total of the other channels: never add it to them. Read
+/// helpers hide an estimate once a settled payout_cycle covers its week; rows are never
+/// deleted. Current rows are unique on (outlet, platform, asOf, channel, weekStart)
+/// where supersededAt is null (SQL).
+model PayoutEstimate {
+  id                 String         @id @default(cuid())
+  restaurantId       String
+  restaurant         Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId            String
+  outletId           String
+  outlet             Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform           String
+  asOf               DateTime       @db.Date
+  channel            String
+  weekStart          DateTime       @db.Date
+  /// Last day of the week, inclusive (the file's weekEnd).
+  weekEnd            DateTime       @db.Date
+  expectedPayoutDate DateTime?      @db.Date
+  payoutId           String?
+  orders             Int?
+  unresolvedOrders   Int?
+  netPayoutPaise     Decimal?       @db.Decimal(20, 0)
+  status             String?
+  statusMessage      String?
+  /// Always true (SQL CHECK).
+  isEstimate         Boolean        @default(true)
+  source             String
+  stagingImportId    String?
+  stagingImport      StagingImport? @relation(fields: [stagingImportId], references: [id], onDelete: SetNull)
+  supersededAt       DateTime?
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+
+  @@index([spaceId], map: "payout_estimates_space_idx")
+  @@index([restaurantId, outletId, platform, weekStart], map: "payout_estimates_owner_read_idx")
+  @@index([stagingImportId], map: "payout_estimates_import_idx")
+  @@map("payout_estimates")
 }
