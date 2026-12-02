@@ -3297,10 +3297,12 @@ model OfferCampaignRow {
   fetchId                String?
   /// Staged payout-file columns. Empty text, not null, keeps the current-row key simple.
   /// Current rows are unique on (outlet, platform, period, channel, offerKey, validity,
-  /// offerName, offerCode) where supersededAt is null; that partial index is created in SQL.
+  /// targetCustomers, instance, offerName, offerCode) where supersededAt is null; that partial index is created in SQL.
   channel                String         @default("")
   offerKey               String         @default("")
   validity               String         @default("")
+  /// Numbers an offer the file lists more than once in one block (Swiggy weekly). Part of the key.
+  instance               Int            @default(1)
   campaignId             String?
   isNoOffer              Boolean        @default(false)
   isItemLevel            Boolean        @default(false)

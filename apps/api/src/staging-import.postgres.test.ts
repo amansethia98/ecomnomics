@@ -281,8 +281,9 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
     expect(Number(promo?.salesPaise)).toBe(200_000);
     expect(Number(promo?.effectiveDiscountPct)).toBe(12.5);
     const deal = rows.find((row) => row.offerCode === "FLAT99");
-    // Zomato's discount for the owner list is promo + other.
-    expect(Number(deal?.discountPaise)).toBe(9_500);
+    // Zomato's displayed discount is promo only; other discount is kept apart.
+    expect(Number(deal?.discountPaise)).toBe(8_000);
+    expect(Number(deal?.otherDiscountPaise)).toBe(1_500);
     const imported = await asA(() =>
       db.stagingImport.findUniqueOrThrow({ where: { id: String(first.body.importId) } }),
     );
@@ -310,15 +311,22 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
 
   it("stores Swiggy channels as separate rows", async () => {
     const result = await post(fixture("swiggy-offers.json", outletA));
-    expect(result.body).toMatchObject({ status: "stored", written: 3 });
+    expect(result.body).toMatchObject({ status: "stored", written: 4 });
     const rows = await asA(() =>
       db.offerCampaignRow.findMany({
         where: { outletId: outletA, platform: "swiggy", supersededAt: null },
       }),
     );
+    // The same offer listed twice in one block is kept twice, told apart by instance.
     expect(
       rows
-        .filter((row) => row.offerKey === "TESTSAVE")
+        .filter((row) => row.channel === "toing")
+        .map((row) => row.instance)
+        .sort(),
+    ).toEqual([1, 2]);
+    expect(
+      rows
+        .filter((row) => row.offerKey === "TESTSAVE" && row.instance === 1)
         .map((row) => row.channel)
         .sort(),
     ).toEqual(["swiggy", "toing"]);

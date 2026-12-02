@@ -12,11 +12,12 @@
   "fetchedAt": "2026-03-10T03:00:00+05:30",
   "runId": "fixture-run-1",
   "source": "payout_workbook",
-  "rowCount": 3,
-  "rowsSha256": "f0ce9ede0a95e607b573c9f71d4baf4b328e4afbe388905cd014d25c69b38754",
+  "rowCount": 4,
+  "rowsSha256": "de59209d36e514081617f734aacf6c8da0cabe542ef2cd223cb8867456791058",
   "previousRowsSha256": null,
   "rows": [
     {
+      "instance": 1,
       "platform": "swiggy",
       "periodStart": "2026-03-02",
       "periodEnd": "2026-03-09",
@@ -36,6 +37,7 @@
       "source": "swiggy_discount_summary"
     },
     {
+      "instance": 1,
       "platform": "swiggy",
       "periodStart": "2026-03-02",
       "periodEnd": "2026-03-09",
@@ -55,6 +57,7 @@
       "source": "swiggy_discount_summary"
     },
     {
+      "instance": 1,
       "platform": "swiggy",
       "periodStart": "2026-03-02",
       "periodEnd": "2026-03-09",
@@ -68,6 +71,26 @@
       "restaurantSharePct": 100.0,
       "ordersAll": 2,
       "discountPaise": 12000,
+      "gmvPaise": null,
+      "effectiveDiscountPct": null,
+      "targetCustomers": "New",
+      "source": "swiggy_discount_summary"
+    },
+    {
+      "instance": 2,
+      "platform": "swiggy",
+      "periodStart": "2026-03-02",
+      "periodEnd": "2026-03-09",
+      "channel": "toing",
+      "offerKey": "TESTSAVE",
+      "offerName": "TESTSAVE [Flat 60 off]",
+      "offerCode": "TESTSAVE",
+      "campaignId": null,
+      "isItemLevel": false,
+      "validity": "2026-03-01 to 2026-03-31",
+      "restaurantSharePct": 100.0,
+      "ordersAll": 1,
+      "discountPaise": 6000,
       "gmvPaise": null,
       "effectiveDiscountPct": null,
       "targetCustomers": "New",

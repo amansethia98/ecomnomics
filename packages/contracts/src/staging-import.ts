@@ -65,6 +65,8 @@ export const StagedOfferRowSchema = z.looseObject({
   isNoOffer: z.boolean().optional(),
   isItemLevel: z.boolean().optional(),
   validity: Text,
+  /** 1, 2, ... when the file lists the same offer more than once in one block. */
+  instance: z.number().int().min(1).max(1000).optional(),
   targetCustomers: z
     .union([z.string().max(500), z.number()])
     .nullable()
@@ -212,15 +214,34 @@ export interface OfferDailyInput extends OfferRollupInput {
   date: string;
   channel: string;
   offerKey: string;
+  /** The payout cycle the row came from ([start, end), civil dates). */
+  cycleStart?: string;
+  cycleEnd?: string;
+}
+
+function cyclesOverlap(a: OfferDailyInput, b: OfferDailyInput): boolean {
+  if (!a.cycleStart || !a.cycleEnd || !b.cycleStart || !b.cycleEnd) return false;
+  if (a.cycleStart === b.cycleStart && a.cycleEnd === b.cycleEnd) return false;
+  return a.cycleStart < b.cycleEnd && b.cycleStart < a.cycleEnd;
+}
+
+function cycleLength(row: OfferDailyInput): number {
+  if (!row.cycleStart || !row.cycleEnd) return 0;
+  return Date.parse(row.cycleEnd) - Date.parse(row.cycleStart);
 }
 
 /**
  * Day totals per (date, channel, offer) across payout cycles. A payout cycle
- * groups by settlement, so one order date can be split over two cycles.
+ * groups by settlement, so one order date can be split over two cycles that
+ * follow each other: those are added. Two cycles that overlap (a Swiggy month
+ * annexure and a weekly invoice list the same orders) are never added: the
+ * longest cycle is kept and `overlappingCycles` is true.
  */
 export function offerDailyTotals(
   rows: OfferDailyInput[],
-): Array<{ date: string; channel: string; offerKey: string } & OfferRollup> {
+): Array<
+  { date: string; channel: string; offerKey: string; overlappingCycles: boolean } & OfferRollup
+> {
   const groups = new Map<string, OfferDailyInput[]>();
   for (const row of rows) {
     const key = `${row.date}\t${row.channel}\t${row.offerKey}`;
@@ -229,12 +250,27 @@ export function offerDailyTotals(
     else groups.set(key, [row]);
   }
   return [...groups.values()]
-    .map((group) => ({
-      date: group[0]!.date,
-      channel: group[0]!.channel,
-      offerKey: group[0]!.offerKey,
-      ...rollupOfferRows(group, { sameOffer: true }),
-    }))
+    .map((group) => {
+      const overlapping = group.some((a) => group.some((b) => cyclesOverlap(a, b)));
+      let kept = group;
+      if (overlapping) {
+        const longest = [...group].sort(
+          (a, b) =>
+            cycleLength(b) - cycleLength(a) ||
+            (b.cycleStart ?? "").localeCompare(a.cycleStart ?? ""),
+        )[0]!;
+        kept = group.filter(
+          (row) => row.cycleStart === longest.cycleStart && row.cycleEnd === longest.cycleEnd,
+        );
+      }
+      return {
+        date: group[0]!.date,
+        channel: group[0]!.channel,
+        offerKey: group[0]!.offerKey,
+        overlappingCycles: overlapping,
+        ...rollupOfferRows(kept, { sameOffer: true }),
+      };
+    })
     .sort((a, b) =>
       a.date === b.date
         ? `${a.channel}\t${a.offerKey}`.localeCompare(`${b.channel}\t${b.offerKey}`)

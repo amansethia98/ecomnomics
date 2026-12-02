@@ -141,6 +141,38 @@ describe("offer rebuild maths", () => {
   });
 });
 
+describe("overlapping payout cycles", () => {
+  const day = (cycleStart: string, cycleEnd: string, orders: number) => ({
+    platform: "swiggy" as const,
+    date: "2026-10-27",
+    channel: "swiggy",
+    offerKey: "TESTSAVE",
+    cycleStart,
+    cycleEnd,
+    ordersDelivered: orders,
+    ordersAll: orders,
+    subtotalDeliveredPaise: orders * 10_000,
+    promoDiscountPaise: null,
+    otherDiscountPaise: null,
+  });
+
+  it("never adds a month annexure and a weekly invoice that list the same orders", () => {
+    const [total] = offerDailyTotals([
+      day("2026-10-25", "2026-11-01", 4),
+      day("2026-10-01", "2026-11-01", 5),
+    ]);
+    expect(total).toMatchObject({ overlappingCycles: true, ordersAll: 5, ordersDelivered: 5 });
+  });
+
+  it("adds cycles that follow each other", () => {
+    const [total] = offerDailyTotals([
+      day("2026-10-20", "2026-10-27", 4),
+      day("2026-10-27", "2026-11-03", 5),
+    ]);
+    expect(total).toMatchObject({ overlappingCycles: false, ordersAll: 9 });
+  });
+});
+
 describe("coverage", () => {
   it("tells a confirmed zero from a day with no data", () => {
     expect(

@@ -49,11 +49,16 @@ CREATE POLICY staging_imports_system ON "staging_imports"
   USING ((SELECT app_rls_bypass()));
 
 -- Cycle-level offer rows from payout files. Empty text, not null, so the
--- current-row key below stays simple.
+-- current-row key below stays simple. A Swiggy weekly file can list the
+-- same coupon more than once (validity, target customers, instance tell the
+-- rows apart). discountPaise for Zomato is promo only, as the workbook shows
+-- it; promo and other discount are kept apart (their sum is the payout
+-- orders' discount).
 ALTER TABLE "offer_campaign_rows"
   ADD COLUMN "channel" TEXT NOT NULL DEFAULT '',
   ADD COLUMN "offerKey" TEXT NOT NULL DEFAULT '',
   ADD COLUMN "validity" TEXT NOT NULL DEFAULT '',
+  ADD COLUMN "instance" INTEGER NOT NULL DEFAULT 1,
   ADD COLUMN "campaignId" TEXT,
   ADD COLUMN "isNoOffer" BOOLEAN NOT NULL DEFAULT false,
   ADD COLUMN "isItemLevel" BOOLEAN NOT NULL DEFAULT false,
@@ -70,7 +75,7 @@ ALTER TABLE "offer_campaign_rows"
 
 DROP INDEX "offer_campaign_rows_current_key";
 CREATE UNIQUE INDEX "offer_campaign_rows_current_key" ON "offer_campaign_rows"
-  ("outletId", "platform", "periodStart", "periodEnd", "channel", "offerKey", "validity", "offerName", COALESCE("offerCode", ''))
+  ("outletId", "platform", "periodStart", "periodEnd", "channel", "offerKey", "validity", COALESCE("targetCustomers", ''), "instance", "offerName", COALESCE("offerCode", ''))
   WHERE "supersededAt" IS NULL;
 CREATE INDEX "offer_campaign_rows_import_idx" ON "offer_campaign_rows"("stagingImportId");
 

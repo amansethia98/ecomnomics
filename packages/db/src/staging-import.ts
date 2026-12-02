@@ -77,7 +77,8 @@ function num(value: Decimalish | undefined): number | null {
 function text(value: string | number | null | undefined): string | null {
   if (value == null) return null;
   const out = String(value).trim();
-  return out === "" ? null : out;
+  // Sheet placeholders such as "-" or "[  ]" mean no value.
+  return /^[\s\-[\]]*$/.test(out) ? null : out;
 }
 
 function sameValues(
@@ -329,6 +330,7 @@ function planOfferRows(rows: Array<Record<string, unknown>>, envelope: EnvelopeL
       channel: text(row.channel) ?? "",
       offerKey: row.offerKey,
       validity: text(row.validity) ?? "",
+      instance: row.instance ?? 1,
       offerName: row.offerName,
       offerCode: text(row.offerCode),
       campaignId: text(row.campaignId),
@@ -345,11 +347,8 @@ function planOfferRows(rows: Array<Record<string, unknown>>, envelope: EnvelopeL
       effectiveDiscountPct: pct(row.effectiveDiscountPct),
       // The owner offers list reads these three.
       orders: zomato ? (row.ordersDelivered ?? null) : (row.ordersAll ?? null),
-      discountPaise: zomato
-        ? promo == null || other == null
-          ? null
-          : promo + other
-        : (row.discountPaise ?? null),
+      // Zomato's "Discount given" is promo only; other discount stays in its own column.
+      discountPaise: zomato ? promo : (row.discountPaise ?? null),
       salesPaise: zomato ? (row.subtotalDeliveredPaise ?? null) : (row.gmvPaise ?? null),
       source,
     };
@@ -358,8 +357,8 @@ function planOfferRows(rows: Array<Record<string, unknown>>, envelope: EnvelopeL
         values.channel,
         values.offerKey,
         values.validity,
-        values.offerName,
-        values.offerCode ?? "",
+        values.targetCustomers ?? "",
+        values.instance,
       ].join("\u0000"),
       values,
       data: {
@@ -535,7 +534,9 @@ async function writeOfferRows(
   const plan = diff(
     stored,
     (row) =>
-      [row.channel, row.offerKey, row.validity, row.offerName, row.offerCode ?? ""].join("\u0000"),
+      [row.channel, row.offerKey, row.validity, row.targetCustomers ?? "", row.instance].join(
+        "\u0000",
+      ),
     planned,
   );
   if (plan.supersedeIds.length > 0) {
