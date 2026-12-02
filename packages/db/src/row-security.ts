@@ -197,6 +197,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "OfferDailyRow",
   "StagingImport",
   "StagingCoverageDay",
+  "AdsPortalDaily",
+  "ItemDailySale",
   "DataHealthDay",
   "Report",
   "ReportFile",

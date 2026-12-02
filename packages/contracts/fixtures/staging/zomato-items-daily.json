@@ -1,0 +1,72 @@
+{
+  "schema": "ecomnomics.staging.items_daily",
+  "schemaVersion": 1,
+  "platform": "zomato",
+  "report": "items_daily",
+  "outletId": "__OUTLET_ID__",
+  "platformOutletId": "Z-TEST-0001",
+  "granularity": "day",
+  "periodStart": "2026-03-02",
+  "periodEnd": "2026-03-05",
+  "periodEndExclusive": true,
+  "fetchedAt": "2026-03-10T03:00:00+05:30",
+  "runId": "fixture-run-1",
+  "source": "payout_workbook",
+  "rowCount": 4,
+  "rowsSha256": "b18afe75d7556ff28ed8c4db602728e5338543f83876294a70ce59c6dbd81d3a",
+  "previousRowsSha256": null,
+  "rows": [
+    {
+      "platform": "zomato",
+      "date": "2026-03-02",
+      "itemName": "Sample Paneer Roll",
+      "category": "Sample Rolls",
+      "subcategory": "Veg",
+      "qtySold": 4,
+      "unitPricePaise": 15000,
+      "ordersWithItem": 3,
+      "qtyPerOrder": 1.33,
+      "itemRating": 4.5,
+      "source": "zomato_item_sales_report"
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-02",
+      "itemName": "Sample Masala Fries",
+      "category": "Sample Rolls",
+      "subcategory": "Veg",
+      "qtySold": 2,
+      "unitPricePaise": 9000,
+      "ordersWithItem": 2,
+      "qtyPerOrder": 1.0,
+      "itemRating": 0.0,
+      "source": "zomato_item_sales_report"
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-03",
+      "itemName": "Sample Paneer Wrap",
+      "category": "Sample Rolls",
+      "subcategory": "Veg",
+      "qtySold": 3,
+      "unitPricePaise": 16000,
+      "ordersWithItem": 3,
+      "qtyPerOrder": 1.0,
+      "itemRating": null,
+      "source": "zomato_item_sales_report"
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-03",
+      "itemName": "Sample Masala Fries",
+      "category": "Sample Rolls",
+      "subcategory": "Veg",
+      "qtySold": 6,
+      "unitPricePaise": 10000,
+      "ordersWithItem": 4,
+      "qtyPerOrder": 1.5,
+      "itemRating": 4.0,
+      "source": "zomato_item_sales_report"
+    }
+  ]
+}

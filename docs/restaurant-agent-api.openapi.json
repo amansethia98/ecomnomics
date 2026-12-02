@@ -471,7 +471,7 @@
                   },
                   "report": {
                     "type": "string",
-                    "enum": ["offers", "offers_daily"]
+                    "enum": ["offers", "offers_daily", "ads_daily", "items_daily"]
                   },
                   "outletId": {
                     "type": "string"

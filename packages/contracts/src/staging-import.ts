@@ -11,11 +11,12 @@ const PLATFORMS = ["zomato", "swiggy"] as const;
  * `json.dumps(rows, sort_keys=True, ensure_ascii=False)`; the server rebuilds
  * that text from the request body so a changed row is caught.
  *
- * Round A accepts the offers reports. Other reports are refused until their
+ * Accepted: offers, offers_daily, ads_daily (Zomato ads portal) and
+ * items_daily (Zomato item sales). Other reports are refused until their
  * tables exist.
  */
 export const STAGING_SCHEMA_VERSION = 1;
-export const STAGING_REPORTS = ["offers", "offers_daily"] as const;
+export const STAGING_REPORTS = ["offers", "offers_daily", "ads_daily", "items_daily"] as const;
 export type StagingReport = (typeof STAGING_REPORTS)[number];
 
 /** Request body cap for one staged file. */
@@ -290,4 +291,205 @@ export function civilDays(start: string, end: string): string[] {
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return out;
+}
+
+/** One day from the Zomato ads portal (`report: "ads_daily"`). */
+export const StagedAdsDailyRowSchema = z.looseObject({
+  platform: z.literal("zomato"),
+  date: IsoDate,
+  definition: z.literal("ads_portal_attributed"),
+  adSpendPaise: Paise,
+  adSalesPaise: Paise,
+  totalSalesPaise: Paise,
+  adOrders: Count,
+  impressions: Count,
+  menuVisits: Count,
+  totalOrders: Count,
+  roi: Pct,
+  adOrdersPct: Pct,
+  deliveryPct: Pct,
+  productIds: Text,
+  source: z.string().min(1).max(100).optional(),
+});
+export type StagedAdsDailyRow = z.infer<typeof StagedAdsDailyRowSchema>;
+
+/** One item on one day from the Zomato item sales report (`report: "items_daily"`). */
+export const StagedItemDailyRowSchema = z.looseObject({
+  platform: z.literal("zomato"),
+  date: IsoDate,
+  itemName: z.string().trim().min(1).max(500),
+  category: z.string().max(500).nullable().optional(),
+  subcategory: z.string().max(500).nullable().optional(),
+  qtySold: Count,
+  unitPricePaise: Paise,
+  ordersWithItem: Count,
+  qtyPerOrder: Pct,
+  itemRating: Pct,
+  source: z.string().min(1).max(100).optional(),
+});
+export type StagedItemDailyRow = z.infer<typeof StagedItemDailyRowSchema>;
+
+/**
+ * The two ads measures. They count different orders (the business report uses
+ * a wider attribution than the ads portal), so each number is shown with its
+ * label and the two are never added or compared as one figure. Ad spend is the
+ * same money in both: show it once.
+ */
+export const ADS_DEFINITIONS = {
+  ads_business_report: {
+    label: "Ads (business report)",
+    note: "Zomato business report: wider attribution of sales and orders to ads.",
+    store: "restaurant_metric_values",
+    metricKeys: [
+      "ad_spend_paise",
+      "ads_sales_paise",
+      "ad_orders",
+      "ads_impressions",
+      "ads_menu_opens",
+      "ads_ctr_pct",
+      "ads_roi",
+    ],
+  },
+  ads_portal_attributed: {
+    label: "Ads (ads portal, ad-attributed)",
+    note: "Zomato ads portal: only sales and orders the portal attributes to ads.",
+    store: "ads_portal_daily",
+    metricKeys: [],
+  },
+} as const;
+export type AdsDefinition = keyof typeof ADS_DEFINITIONS;
+
+export interface AdsPortalDayInput {
+  date: string;
+  definition: string;
+  adSpendPaise: number | null;
+  adSalesPaise: number | null;
+  totalSalesPaise: number | null;
+  adOrders: number | null;
+  impressions: number | null;
+  menuVisits: number | null;
+  totalOrders: number | null;
+  deliveryPct: number | null;
+}
+
+export interface AdsPortalRollup {
+  definition: "ads_portal_attributed";
+  label: string;
+  days: number;
+  adSpendPaise: number | null;
+  adSalesPaise: number | null;
+  totalSalesPaise: number | null;
+  adOrders: number | null;
+  impressions: number | null;
+  menuVisits: number | null;
+  totalOrders: number | null;
+  /** Σ ad sales ÷ Σ ad spend, 2 places. Not a percent. */
+  roi: number | null;
+  /** Σ ad orders ÷ Σ total orders × 100, 2 places. */
+  adOrdersPct: number | null;
+  /** Budget delivery % is a day value: null for more than one day. */
+  deliveryPct: number | null;
+}
+
+function ratio(numerator: number | null, denominator: number | null, scale = 1): number | null {
+  if (numerator == null || denominator == null || denominator <= 0) return null;
+  return Math.round((numerator * scale * 100) / denominator) / 100;
+}
+
+/**
+ * Rebuilds ads-portal ratios for a range. Refuses rows of any other
+ * definition, so a business-report figure can never be added in.
+ */
+export function rollupAdsPortal(rows: AdsPortalDayInput[]): AdsPortalRollup {
+  for (const row of rows) {
+    if (row.definition !== "ads_portal_attributed") {
+      throw new Error(
+        `Ads definitions are never added together (got ${row.definition} with ads_portal_attributed).`,
+      );
+    }
+  }
+  const spend = sumOrNull(rows.map((row) => row.adSpendPaise));
+  const sales = sumOrNull(rows.map((row) => row.adSalesPaise));
+  const adOrders = sumOrNull(rows.map((row) => row.adOrders));
+  const totalOrders = sumOrNull(rows.map((row) => row.totalOrders));
+  return {
+    definition: "ads_portal_attributed",
+    label: ADS_DEFINITIONS.ads_portal_attributed.label,
+    days: rows.length,
+    adSpendPaise: spend,
+    adSalesPaise: sales,
+    totalSalesPaise: sumOrNull(rows.map((row) => row.totalSalesPaise)),
+    adOrders,
+    impressions: sumOrNull(rows.map((row) => row.impressions)),
+    menuVisits: sumOrNull(rows.map((row) => row.menuVisits)),
+    totalOrders,
+    roi: ratio(sales, spend),
+    adOrdersPct: ratio(adOrders, totalOrders, 100),
+    deliveryPct: rows.length === 1 ? (rows[0]?.deliveryPct ?? null) : null,
+  };
+}
+
+export interface ItemDayInput {
+  date: string;
+  itemName: string;
+  category: string;
+  subcategory: string;
+  qtySold: number | null;
+  unitPricePaise: number | null;
+  ordersWithItem: number | null;
+  itemRating: number | null;
+}
+
+export interface ItemRollup {
+  days: number;
+  qtySold: number | null;
+  /** Null across more than one item: an order with two items counts in both. */
+  ordersWithItem: number | null;
+  /** Σ qty ÷ Σ orders with item, one item only. */
+  qtyPerOrder: number | null;
+  /** Qty-weighted menu price over days that sold. */
+  unitPricePaise: number | null;
+  /** qty × menu price, before discounts. An estimate: the file has no revenue column. */
+  estimatedRevenuePaise: number | null;
+  revenueIsEstimate: true;
+  /** Ratings are day values (no rating count in the file): the latest rated day. */
+  latestRating: { date: string; rating: number } | null;
+}
+
+function itemKey(row: ItemDayInput): string {
+  return `${row.itemName}\t${row.category}\t${row.subcategory}`;
+}
+
+/**
+ * Rebuilds item figures for a range. An absent day on a covered date is 0
+ * sold, so pass only stored rows; a null part keeps its sum unknown.
+ */
+export function rollupItemSales(rows: ItemDayInput[]): ItemRollup {
+  const oneItem = new Set(rows.map(itemKey)).size <= 1;
+  const qty = sumOrNull(rows.map((row) => row.qtySold));
+  const orders = oneItem ? sumOrNull(rows.map((row) => row.ordersWithItem)) : null;
+  const priced = rows.filter((row) => (row.qtySold ?? 0) > 0);
+  const pricedQty = sumOrNull(priced.map((row) => row.qtySold));
+  const revenue = sumOrNull(
+    priced.map((row) =>
+      row.unitPricePaise == null || row.qtySold == null ? null : row.unitPricePaise * row.qtySold,
+    ),
+  );
+  const rated = rows
+    .filter((row) => row.itemRating != null && row.itemRating > 0)
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return {
+    days: new Set(rows.map((row) => row.date)).size,
+    qtySold: qty,
+    ordersWithItem: orders,
+    qtyPerOrder: oneItem ? ratio(qty, orders) : null,
+    unitPricePaise:
+      revenue != null && pricedQty != null && pricedQty > 0
+        ? Math.round(revenue / pricedQty)
+        : null,
+    estimatedRevenuePaise: revenue,
+    revenueIsEstimate: true,
+    latestRating:
+      oneItem && rated[0] ? { date: rated[0].date, rating: rated[0].itemRating as number } : null,
+  };
 }
