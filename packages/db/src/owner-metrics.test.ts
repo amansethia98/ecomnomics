@@ -66,6 +66,7 @@ function adjustment(overrides: Partial<OwnerAdjustmentFact> = {}): OwnerAdjustme
     outletId: north.id,
     platform: "zomato",
     type: "Ads",
+    bookedCycle: "cycle-north",
     periodFrom: "2026-01-01",
     periodTo: "2026-01-04",
     amountPaise: 100,

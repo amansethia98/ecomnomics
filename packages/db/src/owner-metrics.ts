@@ -1,15 +1,14 @@
 import type { OfferCampaignRow, OwnerMetricsQuery, OwnerMetricsResponse } from "@rakazo/contracts";
-import {
-  civilRangeBounds,
-  indiaCivilDate,
-  isHiddenOnOwnerScreen,
-  ownerCompareRange,
-} from "@rakazo/contracts";
+import { civilRangeBounds, indiaCivilDate, ownerCompareRange } from "@rakazo/contracts";
 import { getLogger } from "@rakazo/logging";
 import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import { applyLabelAging } from "./metric-label-aging.js";
-import type { OwnerCycleFact, OwnerOrderFact } from "./owner-metrics-assemble.js";
+import type {
+  OwnerCycleFact,
+  OwnerEstimateFact,
+  OwnerOrderFact,
+} from "./owner-metrics-assemble.js";
 import {
   assembleOwnerMetrics,
   fetchCoverageSpans,
@@ -36,12 +35,11 @@ export async function readOwnerMetricsForMember(
   query: OwnerMetricsQuery,
 ): Promise<OwnerMetricsResponse> {
   const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
-  const keys = query.keys.filter((key) => !isHiddenOnOwnerScreen(key));
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
     readOwnerMetrics(
       db,
       { restaurantId: restaurant.restaurantId, spaceId: restaurant.spaceId },
-      { ...query, keys },
+      query,
     ),
   );
 }
@@ -174,9 +172,14 @@ export async function readOwnerMetrics(
           outletId: true,
           platform: true,
           cycleId: true,
+          cycleStart: true,
+          cycleEnd: true,
           settlementStatus: true,
           settlementDate: true,
           utrLast4: true,
+          netPayoutPaise: true,
+          orderCount: true,
+          pendingFields: true,
           platformNetPayoutPaise: true,
           paidAmountPaise: true,
         },
@@ -249,6 +252,29 @@ export async function readOwnerMetrics(
             deliveryPct: true,
           },
         });
+  const estimateRows =
+    outletIds.length === 0 || (query.platform !== "all" && query.platform !== "swiggy")
+      ? []
+      : await db.payoutEstimate.findMany({
+          where: {
+            restaurantId: scope.restaurantId,
+            spaceId: scope.spaceId,
+            outletId: { in: outletIds },
+            platform: "swiggy",
+            supersededAt: null,
+          },
+          select: {
+            outletId: true,
+            platform: true,
+            asOf: true,
+            channel: true,
+            weekStart: true,
+            weekEnd: true,
+            netPayoutPaise: true,
+            expectedPayoutDate: true,
+            status: true,
+          },
+        });
   const cycleById = new Map(cycles.map((cycle) => [cycle.cycleId, cycle]));
   const response = assembleOwnerMetrics({
     query: scopedIds ? { ...query, outletIds } : query,
@@ -310,6 +336,7 @@ export async function readOwnerMetrics(
           outletId: row.outletId,
           platform: row.platform,
           type: row.type,
+          bookedCycle: row.bookedCycle,
           periodFrom: indiaCivilDate(row.periodFrom),
           periodTo: indiaCivilDate(row.periodTo),
           amountPaise: row.amountPaise,
@@ -366,6 +393,24 @@ export async function readOwnerMetrics(
           menuVisits: row.menuVisits,
           totalOrders: row.totalOrders,
           deliveryPct: row.deliveryPct == null ? null : Number(row.deliveryPct),
+        },
+      ];
+    }),
+    estimates: estimateRows.flatMap((row): OwnerEstimateFact[] => {
+      if (row.platform !== "swiggy") return [];
+      return [
+        {
+          outletId: row.outletId,
+          platform: "swiggy",
+          asOf: indiaCivilDate(row.asOf),
+          channel: row.channel,
+          weekStart: indiaCivilDate(row.weekStart),
+          weekEnd: indiaCivilDate(row.weekEnd),
+          netPayoutPaise: row.netPayoutPaise == null ? null : Number(row.netPayoutPaise.toString()),
+          expectedPayoutDate: row.expectedPayoutDate
+            ? indiaCivilDate(row.expectedPayoutDate)
+            : null,
+          status: row.status,
         },
       ];
     }),
@@ -483,18 +528,30 @@ function orderFact(row: {
 function cycleFact(row: {
   outletId: string;
   platform: "zomato" | "swiggy";
+  cycleId: string;
+  cycleStart: Date;
+  cycleEnd: Date;
   settlementStatus: string;
   settlementDate: Date | null;
   utrLast4: string | null;
+  netPayoutPaise: number | null;
+  orderCount: number | null;
+  pendingFields: string[];
   platformNetPayoutPaise: number | null;
   paidAmountPaise: number | null;
 }): OwnerCycleFact {
   return {
     outletId: row.outletId,
     platform: row.platform,
-    settlementStatus: row.settlementStatus === "settled" ? "settled" : "pending",
+    cycleId: row.cycleId,
+    from: indiaCivilDate(row.cycleStart),
+    to: indiaCivilDate(row.cycleEnd),
+    settlementStatus: row.settlementStatus,
     settlementDate: row.settlementDate ? indiaCivilDate(row.settlementDate) : null,
     utrLast4: row.utrLast4,
+    netPayoutPaise: row.netPayoutPaise,
+    orderCount: row.orderCount,
+    pendingFields: row.pendingFields,
     platformNetPayoutPaise: row.platformNetPayoutPaise,
     paidAmountPaise: row.paidAmountPaise,
   };
