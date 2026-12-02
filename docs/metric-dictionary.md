@@ -138,6 +138,57 @@ Amount the bank paid. Zomato's Amount Settled, or Swiggy's summary total payout.
 - swiggy source: Summary total payout
 - check: absolute 100 paise plus relative 0
 
+## `expected_payout_paise`
+
+Cycle expected payout: the file net after adjustment rows (netPayoutPaise minus adjustments). The denominator of the money check. Not the Swiggy next-week portal snapshot.
+
+- unit: paise
+- aggregation: sum
+- accuracy: exact
+- crossPlatform: true
+- platforms: zomato, swiggy
+- zomato source: I Net Payout after adjustments
+- swiggy source: G Net Payout after adjustments
+- check: absolute 100 paise plus relative 0
+
+## `payout_delta_paise`
+
+Paid minus expected for overlapping payout cycles. Null when any included cycle is pending or cannot be checked. Matched within 100 paise.
+
+- unit: paise
+- aggregation: sum
+- accuracy: exact
+- crossPlatform: true
+- platforms: zomato, swiggy
+- zomato source: Amount Settled minus expected
+- swiggy source: Summary total payout minus expected
+- check: absolute 100 paise plus relative 0
+
+## `payout_status`
+
+Money-check status for overlapping payout cycles: matched, short_paid, overpaid, pending_settlement, or cannot_tell. Reuses the payments check (100 paise tolerance). Not a boolean; pending and missing paid never flag as short.
+
+- unit: status
+- aggregation: snapshot_latest
+- accuracy: exact
+- crossPlatform: false
+- platforms: zomato, swiggy
+- zomato source: Amount Settled versus expected
+- swiggy source: Summary total payout versus expected
+- check: excluded: A status is not a numeric total.
+
+## `next_payout_estimate_paise`
+
+Swiggy's pending next-payout portal snapshot (channel all, never added to swiggy + toing). Hidden once a settled payout cycle covers that week. Zomato does not publish this figure.
+
+- unit: paise
+- aggregation: snapshot_latest
+- accuracy: approx
+- crossPlatform: false
+- platforms: swiggy
+- swiggy source: getRestaurantPayoutDetailsV3 netPayout
+- check: excluded: This is a daily-changing estimate, not settled money, and must not be added to cycle totals.
+
 ## `payout_orders`
 
 Payout-file orders: delivered plus cancelled or rejected, for the payout period.
@@ -818,7 +869,7 @@ Share of time the outlet was online. Days with scheduled hours are weighted by t
 
 Zomato's offline time for one platform window. The rounded daily hours do not add up.
 
-Not shown on owner Home or Kitchen. The hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes. The Stage 1 agreement was to take that line off the screens rather than invent minutes.
+Not on the default Home or Kitchen list. The hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes. The API returns the key when the client asks.
 
 - unit: hours
 - aggregation: platform_only
@@ -826,6 +877,20 @@ Not shown on owner Home or Kitchen. The hours are rounded and do not total, and 
 - crossPlatform: false
 - platforms: zomato
 - zomato source: Customer experience / Offline time (in hours)
+- check: excluded: Zomato rounds offline hours to whole hours a day, so the days do not add up.
+- ownerScreen: false
+
+## `offline_time_minutes`
+
+Zomato offline minutes derived as offline_time_hours × 60. Approximate: Zomato already rounds to whole hours, so minutes move in 60-minute steps and must not be summed across days. Swiggy does not publish offline minutes; use online_pct (Online Availability %) as a labelled substitute.
+
+- unit: minutes
+- aggregation: platform_only
+- accuracy: approx
+- crossPlatform: false
+- platforms: zomato
+- zomato source: Customer experience / Offline time (in hours)
+- derivation: offline_time_hours*60
 - check: excluded: Zomato rounds offline hours to whole hours a day, so the days do not add up.
 - ownerScreen: false
 
@@ -1716,7 +1781,10 @@ Whether Swiggy showed the 48-hour lag banner. The numbers on screen are still st
 
 ## Exclusions
 
-- `offline_time_hours`: Zomato rounds offline hours to whole hours a day, so the days do not add up. Not shown on owner Home or Kitchen (Swiggy has no matching minutes figure).
+- `offline_time_hours`: Zomato rounds offline hours to whole hours a day, so the days do not add up. Not on the default Home list (Swiggy has no matching minutes figure).
+- `offline_time_minutes`: Zomato rounds offline hours to whole hours a day, so the days do not add up.
+- `payout_status`: A status is not a numeric total.
+- `next_payout_estimate_paise`: This is a daily-changing estimate, not settled money, and must not be added to cycle totals.
 - `cpc_ads_depth_pct`: Swiggy's monthly CPC Ads Depth does not match its own parts.
 
 ## Retired keys

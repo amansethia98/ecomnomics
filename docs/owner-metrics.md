@@ -111,7 +111,7 @@ The same `GET /api/v1/restaurants/:restaurantId/metrics` and `GET /agent/v1/metr
 - **sum** — add across days (and across platforms only when the key is marked cross-platform).
 - **rebuild** — rates, averages (including AOV), and similar figures are rebuilt from their parts. They are never added or simple-averaged.
 - **window_only** — figures the platform only publishes for a matching day, week, or month (for example Swiggy New / Repeat / Dormant customers). A custom range returns `not_available`.
-- **hidden** — `offline_time_hours` is not returned on the owner or agent `/metrics` read, even if the client asks for it. `ownerMetricLoadKeys` drops it before load on both paths.
+- **hidden** — `offline_time_hours` and `offline_time_minutes` stay off the default Home / Kitchen list (`ownerScreen: false`). The `/metrics` API returns them when the client asks.
 
 Weeks on this service are Monday–Sunday (`grain=week_mon_sun`). `week_sun_sat` remains as a labelled cross-check only. A custom range may be at most 400 days. `to` is exclusive.
 

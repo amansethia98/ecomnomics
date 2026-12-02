@@ -205,6 +205,8 @@ export interface OwnerMetricValue {
   value: number | null;
   status: "ok" | "not_available" | "updating";
   reason?: string;
+  /** Money-check status (`matched`, `short_paid`, …) when key is payout_status. */
+  code?: string;
   coverageDays: number;
   expectedDays: number;
   missingDates: string[];

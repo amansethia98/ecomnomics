@@ -14,6 +14,7 @@ export const METRIC_UNITS = [
   "minutes",
   "hours",
   "boolean",
+  "status",
 ] as const;
 export type MetricUnit = (typeof METRIC_UNITS)[number];
 
@@ -230,6 +231,49 @@ export const METRIC_DEFINITIONS = {
     "Summary total payout",
     true,
   ),
+  expected_payout_paise: payout(
+    "paise",
+    "Cycle expected payout: the file net after adjustment rows (netPayoutPaise minus adjustments). The denominator of the money check. Not the Swiggy next-week portal snapshot.",
+    "I Net Payout after adjustments",
+    "G Net Payout after adjustments",
+    true,
+  ),
+  payout_delta_paise: payout(
+    "paise",
+    "Paid minus expected for overlapping payout cycles. Null when any included cycle is pending or cannot be checked. Matched within 100 paise.",
+    "Amount Settled minus expected",
+    "Summary total payout minus expected",
+    true,
+  ),
+  payout_status: {
+    unit: "status",
+    definition:
+      "Money-check status for overlapping payout cycles: matched, short_paid, overpaid, pending_settlement, or cannot_tell. Reuses the payments check (100 paise tolerance). Not a boolean; pending and missing paid never flag as short.",
+    kind: "snapshot_latest",
+    accuracy: "exact",
+    crossPlatform: false,
+    platforms: both,
+    sourceLabel: {
+      zomato: { label: "Amount Settled versus expected" },
+      swiggy: { label: "Summary total payout versus expected" },
+    },
+    check: { mode: "excluded", reason: "A status is not a numeric total." },
+  },
+  next_payout_estimate_paise: {
+    unit: "paise",
+    definition:
+      "Swiggy's pending next-payout portal snapshot (channel all, never added to swiggy + toing). Hidden once a settled payout cycle covers that week. Zomato does not publish this figure.",
+    kind: "snapshot_latest",
+    accuracy: "approx",
+    crossPlatform: false,
+    platforms: sOnly,
+    sourceLabel: { swiggy: { label: "getRestaurantPayoutDetailsV3 netPayout" } },
+    check: {
+      mode: "excluded",
+      reason:
+        "This is a daily-changing estimate, not settled money, and must not be added to cycle totals.",
+    },
+  },
   payout_orders: payout(
     "count",
     "Payout-file orders: delivered plus cancelled or rejected, for the payout period.",
@@ -731,13 +775,27 @@ export const METRIC_DEFINITIONS = {
   offline_time_hours: {
     unit: "hours",
     definition:
-      "Zomato's offline time for one platform window. The rounded daily hours do not add up. Not shown on owner Home or Kitchen: the hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes.",
+      "Zomato's offline time for one platform window. The rounded daily hours do not add up. Not on the default Home list: the hours are rounded and do not total, and Swiggy only publishes a lagging Online Availability %, not minutes. Returned when the client asks.",
     kind: "platform_only",
     accuracy: "approx",
     crossPlatform: false,
     platforms: zOnly,
     sourceLabel: { zomato: label("Customer experience", "Offline time (in hours)") },
     decimals: 4,
+    check: offlineExcluded,
+    ownerScreen: false,
+  },
+  offline_time_minutes: {
+    unit: "minutes",
+    definition:
+      "Zomato offline minutes derived as offline_time_hours × 60. Approximate: Zomato already rounds to whole hours, so minutes move in 60-minute steps and must not be summed across days. Swiggy does not publish offline minutes; use online_pct (Online Availability %) as a labelled substitute.",
+    kind: "platform_only",
+    accuracy: "approx",
+    crossPlatform: false,
+    platforms: zOnly,
+    sourceLabel: { zomato: label("Customer experience", "Offline time (in hours)") },
+    derivation: "offline_time_hours*60",
+    decimals: 0,
     check: offlineExcluded,
     ownerScreen: false,
   },
@@ -1505,6 +1563,8 @@ export const CROSS_PLATFORM_KEYS = [
   "tcs_paise",
   "cv_paise",
   "paid_amount_paise",
+  "expected_payout_paise",
+  "payout_delta_paise",
   "payout_orders",
 ] as const satisfies readonly MetricKey[];
 
@@ -1526,6 +1586,8 @@ export const APPROX_METRIC_KEYS = [
   "for_accurate_est",
   "market_share_pct",
   "offline_time_hours",
+  "offline_time_minutes",
+  "next_payout_estimate_paise",
 ] as const satisfies readonly MetricKey[];
 
 const CROSS_PLATFORM = new Set<string>(CROSS_PLATFORM_KEYS);

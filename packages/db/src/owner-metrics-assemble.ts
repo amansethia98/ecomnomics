@@ -25,12 +25,13 @@ import type {
 import {
   addIsoDays,
   canSumAcrossDays,
+  checkMoney,
   comparisonRange,
   DATA_HEALTH_STATUSES,
   daysBetween,
+  estimateIsSettled,
   incomparableFunnelDays,
   indiaCivilDate,
-  isHiddenOnOwnerScreen,
   isoWeekday,
   lastCompleteDay,
   lastDaysWithSales,
@@ -41,6 +42,7 @@ import {
   NOT_SETTLEMENT_FIGURE,
   NOT_ZOMATO_CUSTOMERS,
   ownerCompareRange,
+  payoutEstimateWeeks,
   rollupAdsPortal,
   rollupMetrics,
   saneOfferOrders,
@@ -49,6 +51,7 @@ import {
 } from "@rakazo/contracts";
 
 const DERIVED_DEPENDENCIES: Record<string, readonly string[]> = {
+  offline_time_minutes: ["offline_time_hours"],
   effective_discount_pct: ["discount_paise", "gross_sales_paise"],
   ads_pct: ["ad_spend_paise", "gross_sales_paise"],
   payout_pct: ["net_payout_paise", "gross_sales_paise"],
@@ -104,9 +107,16 @@ const SETTLEMENT_KEYS = new Set<string>([
   ...ORDER_SUM_KEYS,
   "paid_amount_paise",
   "platform_net_payout_paise",
+  "expected_payout_paise",
+  "payout_delta_paise",
+  "payout_status",
+  "next_payout_estimate_paise",
+  "offline_time_minutes",
   "unique_customers",
   "commission_pg_gst_paise",
 ]);
+
+const CYCLE_MONEY_KEYS = new Set(["expected_payout_paise", "payout_delta_paise", "payout_status"]);
 
 const PER_OUTLET_KINDS = new Set<AggregationKind>([
   "snapshot_latest",
@@ -181,21 +191,43 @@ export interface OwnerAdjustmentFact {
   outletId: string;
   platform: MetricPlatform;
   type: string;
+  bookedCycle: string;
   periodFrom: string;
   periodTo: string;
   amountPaise: number;
   settlementDate: string | null;
-  settlementStatus: "settled" | "pending";
+  settlementStatus: string;
 }
 
 export interface OwnerCycleFact {
   outletId: string;
   platform: MetricPlatform;
-  settlementStatus: "settled" | "pending";
+  cycleId: string;
+  /** Inclusive civil start. */
+  from: string;
+  /** Exclusive civil end. */
+  to: string;
+  settlementStatus: string;
   settlementDate: string | null;
   utrLast4: string | null;
+  netPayoutPaise: number | null;
+  orderCount: number | null;
+  pendingFields: readonly string[];
   platformNetPayoutPaise: number | null;
   paidAmountPaise: number | null;
+}
+
+export interface OwnerEstimateFact {
+  outletId: string;
+  platform: MetricPlatform;
+  asOf: string;
+  channel: string;
+  weekStart: string;
+  /** Inclusive, as stored on the snapshot. */
+  weekEnd: string;
+  netPayoutPaise: number | null;
+  expectedPayoutDate: string | null;
+  status: string | null;
 }
 
 export interface OwnerHealthDay {
@@ -242,16 +274,17 @@ export interface OwnerMetricsInput {
   orders: readonly OwnerOrderFact[];
   adjustments: readonly OwnerAdjustmentFact[];
   cycles: readonly OwnerCycleFact[];
+  estimates?: readonly OwnerEstimateFact[];
   healthDays?: readonly OwnerHealthDay[];
   offers?: readonly OfferCampaignRow[];
   adsPortalDays?: readonly (AdsPortalDayInput & { outletId: string })[];
 }
 
 export function ownerMetricLoadKeys(keys: readonly string[]): string[] {
-  const visible = keys.filter((key) => !isHiddenOnOwnerScreen(key));
-  const needed = new Set<string>(visible);
+  const requested = [...keys];
+  const needed = new Set<string>(requested);
   needed.add("lag_banner");
-  for (const key of visible) {
+  for (const key of requested) {
     const definition = metricDefinition(key);
     if (definition) {
       if (definition.numeratorKey) needed.add(definition.numeratorKey);
@@ -522,7 +555,14 @@ function assignValueHealth(
 ): void {
   if (blank) {
     value.health = "empty";
-    if (value.value == null || value.value === 0) {
+    // Cycle / estimate / minutes keys can be decided with no daily facts
+    // (and payout_status stores its result in `code` with a null value).
+    const keepBlankValue =
+      value.code != null ||
+      CYCLE_MONEY_KEYS.has(value.key) ||
+      value.key === "next_payout_estimate_paise" ||
+      value.key === "offline_time_minutes";
+    if (!keepBlankValue && (value.value == null || value.value === 0)) {
       value.value = null;
       if (value.status === "ok") {
         value.status = "not_available";
@@ -1069,6 +1109,8 @@ function orderValues(
   }
   return input.query.keys.flatMap((key) =>
     placeKey(input, key, from, to, included, platforms, days, rolled, combined, (platform) => {
+      const money = moneySnapshotKey(input, key, from, to, included, platform, days);
+      if (money !== undefined) return money;
       if (
         (key === "paid_amount_paise" || key === "platform_net_payout_paise") &&
         payoutPlatforms.has(platform)
@@ -1154,6 +1196,8 @@ function settlementValues(
       rolled,
       combined,
       (platform) => {
+        const money = moneySnapshotKey(input, key, from, to, included, platform, days);
+        if (money !== undefined) return money;
         if (key === "paid_amount_paise")
           return paidAmount(input, from, to, included, platform, days);
         if (key === "platform_net_payout_paise") {
@@ -1566,6 +1610,363 @@ function customers(
     new Set(orders.map((order) => order.customerHash)).size,
     days.length,
     [],
+  );
+}
+
+function moneySnapshotKey(
+  input: OwnerMetricsInput,
+  key: string,
+  from: string,
+  to: string,
+  included: ReadonlySet<string>,
+  platform: MetricPlatform,
+  days: readonly string[],
+): OwnerMetricValue | undefined {
+  if (CYCLE_MONEY_KEYS.has(key)) {
+    return cycleMoneyValue(input, key, from, to, included, platform, days);
+  }
+  if (key === "next_payout_estimate_paise") {
+    return nextPayoutEstimateValue(input, from, to, included, platform, days);
+  }
+  if (key === "offline_time_minutes") {
+    return offlineMinutesValue(input, from, to, included, platform, days);
+  }
+  return undefined;
+}
+
+function overlappingCycles(
+  input: OwnerMetricsInput,
+  from: string,
+  to: string,
+  included: ReadonlySet<string>,
+  platform: MetricPlatform,
+): OwnerCycleFact[] {
+  return input.cycles.filter(
+    (cycle) =>
+      included.has(cycle.outletId) &&
+      cycle.platform === platform &&
+      cycle.from < to &&
+      cycle.to > from,
+  );
+}
+
+function cycleExpectedPaise(input: OwnerMetricsInput, cycle: OwnerCycleFact): number | null {
+  if (cycle.netPayoutPaise == null) return null;
+  const adjustments = input.adjustments
+    .filter((row) => row.bookedCycle === cycle.cycleId && row.platform === cycle.platform)
+    .reduce((total, row) => total + row.amountPaise, 0);
+  return cycle.netPayoutPaise - adjustments;
+}
+
+function cycleMoneyValue(
+  input: OwnerMetricsInput,
+  key: string,
+  from: string,
+  to: string,
+  included: ReadonlySet<string>,
+  platform: MetricPlatform,
+  days: readonly string[],
+): OwnerMetricValue | undefined {
+  const cycles = overlappingCycles(input, from, to, included, platform);
+  if (cycles.length === 0) {
+    // Let platform=all sums skip a platform that has no overlapping cycle.
+    if (input.query.platform === "all" && key !== "payout_status") return undefined;
+    return unavailable(key, platform, "No payout cycle overlaps this window.", days.length);
+  }
+  const rows = cycles.map((cycle) => {
+    const expectedPaise = cycleExpectedPaise(input, cycle);
+    const check = checkMoney({
+      expectedPaise,
+      paidAmountPaise: cycle.paidAmountPaise,
+      from: cycle.from,
+      to: cycle.to,
+      orderCount: cycle.orderCount,
+      settlementStatus: cycle.settlementStatus,
+      pendingFields: cycle.pendingFields,
+      today: input.today,
+      settlementDate: cycle.settlementDate,
+    });
+    return {
+      expectedPaise,
+      check,
+      contained: cycle.from >= from && cycle.to <= to,
+    };
+  });
+  const overlapNote = rows.some((row) => !row.contained)
+    ? "Includes at least one cycle that is only partly inside this window."
+    : undefined;
+  if (key === "expected_payout_paise") {
+    const amounts = rows
+      .map((row) => row.expectedPaise)
+      .filter((value): value is number => value != null);
+    if (amounts.length === 0) {
+      return unavailable(
+        key,
+        platform,
+        "The file's expected net is missing, so paid cannot be checked.",
+        days.length,
+      );
+    }
+    return okValue(
+      key,
+      platform,
+      "paise",
+      "sum",
+      "exact",
+      amounts.reduce((total, value) => total + value, 0),
+      days.length,
+      [],
+      overlapNote ? { reason: overlapNote } : undefined,
+    );
+  }
+  if (key === "payout_delta_paise") {
+    if (
+      rows.some(
+        (row) =>
+          row.check.status === "pending_settlement" ||
+          row.check.status === "cannot_tell" ||
+          row.check.deltaPaise == null,
+      )
+    ) {
+      return unavailable(
+        key,
+        platform,
+        "Paid cannot be checked until every overlapping cycle is settled.",
+        days.length,
+      );
+    }
+    return okValue(
+      key,
+      platform,
+      "paise",
+      "sum",
+      "exact",
+      rows.reduce((total, row) => total + (row.check.deltaPaise ?? 0), 0),
+      days.length,
+      [],
+      overlapNote ? { reason: overlapNote } : undefined,
+    );
+  }
+  const pending = rows.filter((row) => row.check.status === "pending_settlement");
+  const unknown = rows.filter((row) => row.check.status === "cannot_tell");
+  if (pending.length > 0) {
+    return okValue(key, platform, "status", "snapshot_latest", "exact", null, days.length, [], {
+      code: "pending_settlement",
+      reason: pending[0]?.check.reason ?? "This payout has not settled yet.",
+    });
+  }
+  if (unknown.length > 0) {
+    return okValue(key, platform, "status", "snapshot_latest", "exact", null, days.length, [], {
+      code: "cannot_tell",
+      reason: unknown[0]?.check.reason ?? "The payout file is not in yet.",
+    });
+  }
+  const expectedPaise = rows.every((row) => row.expectedPaise != null)
+    ? rows.reduce((total, row) => total + (row.expectedPaise ?? 0), 0)
+    : null;
+  const paidAmountPaise = rows.every((row) => row.check.paidPaise != null)
+    ? rows.reduce((total, row) => total + (row.check.paidPaise ?? 0), 0)
+    : null;
+  const first = rows[0];
+  const last = rows[rows.length - 1] ?? first;
+  const rolled = checkMoney({
+    expectedPaise,
+    paidAmountPaise,
+    from: first?.check ? cycles[0]!.from : from,
+    to: last ? cycles[cycles.length - 1]!.to : to,
+    orderCount: cycles.reduce((total, cycle) => total + (cycle.orderCount ?? 0), 0),
+    settlementStatus: "settled",
+    today: input.today,
+  });
+  return okValue(key, platform, "status", "snapshot_latest", "exact", null, days.length, [], {
+    code: rolled.status,
+    reason: rolled.reason ?? overlapNote,
+  });
+}
+
+function nextPayoutEstimateValue(
+  input: OwnerMetricsInput,
+  from: string,
+  to: string,
+  included: ReadonlySet<string>,
+  platform: MetricPlatform,
+  days: readonly string[],
+): OwnerMetricValue {
+  if (platform !== "swiggy") {
+    return unavailable(
+      "next_payout_estimate_paise",
+      platform,
+      "Zomato does not publish a next-payout estimate.",
+      days.length,
+    );
+  }
+  const visible = visibleEstimateWeeks(input, included, from, to);
+  if (visible.length === 0) {
+    const any = (input.estimates ?? []).some(
+      (row) => included.has(row.outletId) && row.platform === "swiggy",
+    );
+    return unavailable(
+      "next_payout_estimate_paise",
+      platform,
+      any
+        ? "The settled payout file has replaced this estimate."
+        : "No Swiggy payout estimate overlaps this window.",
+      days.length,
+    );
+  }
+  const picked = visible[visible.length - 1]!;
+  const reasonParts = [
+    "This is an estimate, not settled money.",
+    picked.expectedPayoutDate ? `Expected by ${picked.expectedPayoutDate}.` : undefined,
+  ].filter((part): part is string => part != null);
+  return okValue(
+    "next_payout_estimate_paise",
+    platform,
+    "paise",
+    "snapshot_latest",
+    "approx",
+    picked.netPayoutPaise,
+    days.length,
+    [],
+    { reason: reasonParts.join(" ") },
+  );
+}
+
+function visibleEstimateWeeks(
+  input: OwnerMetricsInput,
+  included: ReadonlySet<string>,
+  from: string,
+  to: string,
+): Array<{
+  weekStart: string;
+  weekEnd: string;
+  netPayoutPaise: number | null;
+  expectedPayoutDate: string | null;
+  asOf: string;
+}> {
+  const rows = (input.estimates ?? []).filter(
+    (row) => included.has(row.outletId) && row.platform === "swiggy",
+  );
+  if (rows.length === 0) return [];
+  const settled = input.cycles
+    .filter(
+      (cycle) =>
+        included.has(cycle.outletId) &&
+        cycle.platform === "swiggy" &&
+        cycle.settlementStatus === "settled",
+    )
+    .map((cycle) => ({ cycleStart: cycle.from, cycleEnd: cycle.to }));
+  const newest = new Map<string, string>();
+  for (const row of rows) {
+    if (row.asOf > (newest.get(row.weekStart) ?? "")) newest.set(row.weekStart, row.asOf);
+  }
+  const current = rows.filter((row) => row.asOf === newest.get(row.weekStart));
+  const byAsOf = new Map<string, typeof current>();
+  const meta = new Map<string, { expectedPayoutDate: string | null }>();
+  for (const row of current) {
+    const list = byAsOf.get(row.asOf) ?? [];
+    list.push(row);
+    byAsOf.set(row.asOf, list);
+    meta.set(`${row.asOf}|${row.weekStart}`, { expectedPayoutDate: row.expectedPayoutDate });
+  }
+  const weeks = [...byAsOf.values()].flatMap((list) =>
+    payoutEstimateWeeks(
+      list.map((row) => ({
+        asOf: row.asOf,
+        channel: row.channel,
+        weekStart: row.weekStart,
+        weekEnd: row.weekEnd,
+        orders: null,
+        netPayoutPaise: row.netPayoutPaise,
+      })),
+    ),
+  );
+  return weeks
+    .filter((week) => week.weekStart < to && week.weekEnd >= from)
+    .filter((week) => !estimateIsSettled(week, settled))
+    .map((week) => ({
+      weekStart: week.weekStart,
+      weekEnd: week.weekEnd,
+      netPayoutPaise: week.netPayoutPaise,
+      expectedPayoutDate: meta.get(`${week.asOf}|${week.weekStart}`)?.expectedPayoutDate ?? null,
+      asOf: week.asOf,
+    }))
+    .sort(
+      (left, right) =>
+        left.weekStart.localeCompare(right.weekStart) || left.asOf.localeCompare(right.asOf),
+    );
+}
+
+function offlineMinutesValue(
+  input: OwnerMetricsInput,
+  from: string,
+  to: string,
+  included: ReadonlySet<string>,
+  platform: MetricPlatform,
+  days: readonly string[],
+): OwnerMetricValue {
+  if (platform !== "zomato") {
+    return unavailable(
+      "offline_time_minutes",
+      platform,
+      "Swiggy does not publish offline minutes. Online Availability % (online_pct) is the closest figure.",
+      days.length,
+    );
+  }
+  const daily: number[] = [];
+  let windowHours: number | null = null;
+  for (const fact of input.facts) {
+    if (fact.key !== "offline_time_hours" || fact.platform !== "zomato") continue;
+    if (!included.has(fact.outletId) || fact.value == null) continue;
+    if (fact.granularity === "day") {
+      if (fact.date >= from && fact.date < to) daily.push(fact.value);
+      continue;
+    }
+    if (fact.date === from && fact.periodEnd === to) windowHours = fact.value;
+  }
+  const approx =
+    "Approximate: Zomato reports whole hours only, so minutes move in 60-minute steps.";
+  if (daily.length === 1 && windowHours == null) {
+    return okValue(
+      "offline_time_minutes",
+      platform,
+      "minutes",
+      "platform_only",
+      "approx",
+      daily[0]! * 60,
+      days.length,
+      [],
+      { reason: approx },
+    );
+  }
+  if (daily.length > 1) {
+    return unavailable(
+      "offline_time_minutes",
+      platform,
+      "Zomato rounds offline hours to whole hours a day, so the days do not add up.",
+      days.length,
+    );
+  }
+  if (windowHours != null) {
+    return okValue(
+      "offline_time_minutes",
+      platform,
+      "minutes",
+      "platform_only",
+      "approx",
+      windowHours * 60,
+      days.length,
+      [],
+      {
+        reason: `${approx} A weekly file is not the sum of daily hours.`,
+      },
+    );
+  }
+  return unavailable(
+    "offline_time_minutes",
+    platform,
+    "No offline hours are stored for this window.",
+    days.length,
   );
 }
 
@@ -2139,9 +2540,10 @@ function okValue(
   unit: OwnerMetricValue["unit"],
   kind: AggregationKind,
   accuracy: MetricAccuracy,
-  value: number,
+  value: number | null,
   expectedDays: number,
   missingDates: string[],
+  extra?: { reason?: string; code?: string },
 ): OwnerMetricValue {
   return {
     key,
@@ -2151,6 +2553,8 @@ function okValue(
     accuracy,
     value,
     status: "ok",
+    reason: extra?.reason,
+    ...(extra?.code ? { code: extra.code } : {}),
     coverageDays: expectedDays - missingDates.length,
     expectedDays,
     missingDates,
@@ -2382,6 +2786,16 @@ function presentInWindow(
       platforms.includes(fetch.platform) &&
       fetch.from < to &&
       fetch.to > from
+    ) {
+      return true;
+    }
+  }
+  for (const cycle of input.cycles) {
+    if (
+      cycle.outletId === outletId &&
+      platforms.includes(cycle.platform) &&
+      cycle.from < to &&
+      cycle.to > from
     ) {
       return true;
     }
