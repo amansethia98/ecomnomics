@@ -112,6 +112,21 @@ write("zomato-items-daily.json", "items_daily", "zomato", "Z-TEST-0001", "2026-0
 ])
 
 
+def est(channel, orders, net):
+    return dict(platform="swiggy", asOf="2026-03-04", channel=channel, payoutId="0", weekStart="2026-03-03",
+                weekEnd="2026-03-09", weekEndInclusive=True, expectedPayoutDate="2026-03-12", orders=orders,
+                unresolvedOrders=0, netPayoutPaise=net, status="Pending", statusMessage="Expected by 2026-03-12",
+                isEstimate=True, source="swiggy_payout_details")
+
+
+# A snapshot of one day: periodEnd is asOf + 1 (exclusive). Channel "all" is the portal's own total of the others.
+write("swiggy-payout-estimate.json", "payout_estimate", "swiggy", "S-TEST-0001", "2026-03-04", "2026-03-05", "snapshot", [
+    est("all", 10, 400000),
+    est("swiggy", 9, 380000),
+    est("toing", 1, 20000),
+])
+
+
 def s_day(date, channel, orders, subtotal, restaurant_discount):
     return dict(platform="swiggy", date=date, channel=channel, offerKey="9001", campaignId="9001",
                 ordersDelivered=orders, ordersAll=orders, itemTotalDeliveredPaise=subtotal,

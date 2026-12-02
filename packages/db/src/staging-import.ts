@@ -4,6 +4,7 @@ import type {
   StagedItemDailyRow,
   StagedOfferDailyRow,
   StagedOfferRow,
+  StagedPayoutEstimateRow,
   StagingEnvelope,
   StagingReport,
 } from "@rakazo/contracts";
@@ -15,6 +16,7 @@ import {
   StagedItemDailyRowSchema,
   StagedOfferDailyRowSchema,
   StagedOfferRowSchema,
+  StagedPayoutEstimateRowSchema,
   StagingEnvelopeSchema,
   stagedOfferSource,
   stagingRowsCanonicalJson,
@@ -164,7 +166,9 @@ export function parseStagingFile(bodyText: string): {
         ? planOfferDailyRows(envelope.rows, envelope)
         : report === "ads_daily"
           ? planAdsRows(envelope.rows, envelope)
-          : planItemRows(envelope.rows, envelope);
+          : report === "items_daily"
+            ? planItemRows(envelope.rows, envelope)
+            : planPayoutEstimateRows(envelope.rows, envelope);
   return { envelope, report, plan };
 }
 
@@ -266,7 +270,9 @@ export async function ingestStagingReport(
           ? await writeOfferDailyRows(tx, envelope, planned, common, base.fetchedAt)
           : report === "ads_daily"
             ? await writeAdsRows(tx, envelope, planned, common, base.fetchedAt)
-            : await writeItemRows(tx, envelope, planned, common, base.fetchedAt);
+            : report === "items_daily"
+              ? await writeItemRows(tx, envelope, planned, common, base.fetchedAt)
+              : await writePayoutEstimateRows(tx, envelope, planned, common, base.fetchedAt);
     const coverage = await writeCoverage(tx, scope, envelope, report, imported.id, planned);
     const overlap = counts.overlap ?? null;
     const reason = overlap
@@ -496,6 +502,49 @@ function planItemRows(rows: Array<Record<string, unknown>>, envelope: EnvelopeLi
       key: [row.date, values.itemName, values.category, values.subcategory].join("\u0000"),
       values,
       data: { ...values, date: day(row.date) },
+    };
+  });
+  assertUniqueKeys(planned);
+  return planned;
+}
+
+function planPayoutEstimateRows(
+  rows: Array<Record<string, unknown>>,
+  envelope: EnvelopeLike,
+): PlannedRow[] {
+  if (envelope.platform !== "swiggy") {
+    fail("invalid_rows", 422, "Payout estimate files are Swiggy only.");
+  }
+  const parsed = parseRows<StagedPayoutEstimateRow>(rows, StagedPayoutEstimateRowSchema);
+  const planned = parsed.map((row) => {
+    // The snapshot day is the file's period (periodEnd = asOf + 1, exclusive).
+    assertDayInFile(row.asOf, envelope);
+    if (row.weekEnd < row.weekStart) {
+      fail("invalid_rows", 422, "A row's weekEnd is before its weekStart.");
+    }
+    const values = {
+      weekEnd: row.weekEnd,
+      expectedPayoutDate: row.expectedPayoutDate ?? null,
+      payoutId: text(row.payoutId),
+      orders: row.orders ?? null,
+      unresolvedOrders: row.unresolvedOrders ?? null,
+      netPayoutPaise: row.netPayoutPaise ?? null,
+      status: text(row.status),
+      statusMessage: text(row.statusMessage),
+      isEstimate: true,
+      source: text(row.source) ?? "swiggy_payout_details",
+    };
+    return {
+      key: [row.asOf, row.channel, row.weekStart].join("\u0000"),
+      values,
+      data: {
+        ...values,
+        asOf: day(row.asOf),
+        channel: row.channel,
+        weekStart: day(row.weekStart),
+        weekEnd: day(row.weekEnd),
+        expectedPayoutDate: row.expectedPayoutDate ? day(row.expectedPayoutDate) : null,
+      },
     };
   });
   assertUniqueKeys(planned);
@@ -766,6 +815,58 @@ async function writeItemRows(
 }
 
 /**
+ * An estimate file is a snapshot of one asOf day. A re-sent file for that day
+ * supersedes the day's old rows (including rows it no longer has); other days'
+ * snapshots stay as history. Nothing is deleted.
+ */
+async function writePayoutEstimateRows(
+  tx: Tx,
+  envelope: EnvelopeLike,
+  planned: PlannedRow[],
+  common: Record<string, unknown>,
+  at: Date,
+): Promise<WriteCounts> {
+  const stored = (
+    await tx.payoutEstimate.findMany({
+      where: {
+        outletId: common.outletId as string,
+        platform: envelope.platform,
+        asOf: { gte: day(envelope.periodStart), lt: day(envelope.periodEnd) },
+        supersededAt: null,
+      },
+    })
+  ).map((row) => ({
+    ...row,
+    weekEnd: dayText(row.weekEnd),
+    expectedPayoutDate: row.expectedPayoutDate ? dayText(row.expectedPayoutDate) : null,
+  }));
+  const plan = diff(
+    stored,
+    (row) =>
+      [dayText(row.asOf as Date), row.channel, dayText(row.weekStart as Date)].join("\u0000"),
+    planned,
+  );
+  if (plan.supersedeIds.length > 0) {
+    await tx.payoutEstimate.updateMany({
+      where: { id: { in: plan.supersedeIds } },
+      data: { supersededAt: at },
+    });
+  }
+  if (plan.inserts.length > 0) {
+    await tx.payoutEstimate.createMany({
+      data: plan.inserts.map(
+        (row) => ({ ...common, ...row.data }) as Prisma.PayoutEstimateCreateManyInput,
+      ),
+    });
+  }
+  return {
+    written: plan.inserts.length,
+    superseded: plan.supersedeIds.length,
+    unchanged: plan.unchanged,
+  };
+}
+
+/**
  * Marks each day the file covered. The state comes from the current stored
  * rows, so another cycle's rows for the same day are never hidden as zero.
  */
@@ -789,6 +890,18 @@ async function writeCoverage(
   const withRows = new Set<string>();
   if (report === "ads_daily") {
     for (const date of dates) withRows.add(date);
+  } else if (report === "payout_estimate") {
+    const rows = await tx.payoutEstimate.findMany({
+      where: {
+        outletId: envelope.outletId,
+        platform: envelope.platform,
+        supersededAt: null,
+        asOf: { in: [...dates].map(day) },
+      },
+      select: { asOf: true },
+      distinct: ["asOf"],
+    });
+    for (const row of rows) withRows.add(dayText(row.asOf));
   } else if (report === "items_daily") {
     const rows = await tx.itemDailySale.findMany({
       where: {
