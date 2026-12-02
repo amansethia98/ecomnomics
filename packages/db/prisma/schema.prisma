@@ -2794,6 +2794,8 @@ model Restaurant {
   payoutEstimates   PayoutEstimate[]
   ownerLicence    OwnerLicence?
   dataHealthDays  DataHealthDay[]
+  brands          RestaurantBrand[]
+  platformLogins  PlatformLogin[]
 
   @@unique([id, spaceId])
   @@map("restaurants")
@@ -2806,7 +2808,17 @@ model Outlet {
   spaceId             String
   name                String
   city                String
+  area                String?
   active              Boolean       @default(true)
+  /// live, paused, or closed. Closed outlets free their platform ids.
+  status              String        @default("live")
+  closedOn            DateTime?     @db.Date
+  brandId             String?
+  brand               RestaurantBrand? @relation(fields: [brandId], references: [id], onDelete: SetNull)
+  zomatoLoginId       String?
+  zomatoLogin         PlatformLogin? @relation("OutletZomatoLogin", fields: [zomatoLoginId], references: [id], onDelete: SetNull)
+  swiggyLoginId       String?
+  swiggyLogin         PlatformLogin? @relation("OutletSwiggyLogin", fields: [swiggyLoginId], references: [id], onDelete: SetNull)
   zomatoResId         String?
   zomatoCommissionPct Decimal?      @db.Decimal(6, 3)
   swiggyRid           String?
@@ -2841,6 +2853,81 @@ model Outlet {
   @@index([spaceId])
   @@index([restaurantId])
   @@map("outlets")
+}
+
+/// A named group of outlets inside one restaurant. Holds no logins and no metrics.
+model RestaurantBrand {
+  id           String     @id @default(cuid())
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId      String
+  name         String
+  sortOrder    Int        @default(0)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+  outlets      Outlet[]
+
+  @@unique([id, spaceId])
+  @@index([spaceId], map: "restaurant_brands_space_idx")
+  @@index([restaurantId], map: "restaurant_brands_restaurant_idx")
+  @@map("restaurant_brands")
+}
+
+/// A platform account used to fetch outlets. The secret itself is never stored;
+/// `credentialRef` is an opaque name in the operator credential store.
+/// One restaurant has its own row, even when several restaurants share a
+/// `credentialRef` (a shared login). Tenants only see their own rows.
+model PlatformLogin {
+  id                     String     @id @default(cuid())
+  restaurantId           String
+  restaurant             Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId                String
+  platform               String
+  label                  String
+  /// password or email_code
+  kind                   String
+  /// Opaque name only. Never a password, token, or OTP.
+  credentialRef          String
+  sharedAcrossCustomers  Boolean    @default(false)
+  /// not_signed_in, ok, signed_out, needs_code, locked, held
+  status                 String     @default("not_signed_in")
+  lastOkAt               DateTime?
+  lastFailAt             DateTime?
+  createdAt              DateTime   @default(now())
+  updatedAt              DateTime   @updatedAt
+  zomatoOutlets          Outlet[]   @relation("OutletZomatoLogin")
+  swiggyOutlets          Outlet[]   @relation("OutletSwiggyLogin")
+
+  @@unique([id, spaceId])
+  @@unique([restaurantId, credentialRef], map: "platform_logins_restaurant_cred_key")
+  @@index([spaceId], map: "platform_logins_space_idx")
+  @@index([credentialRef, platform], map: "platform_logins_credential_idx")
+  @@map("platform_logins")
+}
+
+/// Outlets seen on a platform login's own list. Keyed by credential, not by
+/// restaurant, so a shared login has one list. Admin and system can read it;
+/// a tenant cannot. Phone and FSSAI are business identifiers, not secrets.
+model PlatformOutletDiscovery {
+  id               String    @id @default(cuid())
+  credentialRef    String
+  platform         String
+  platformOutletId String
+  name             String?
+  area             String?
+  city             String?
+  fssai            String?
+  pincode          String?
+  latitude         Decimal?  @db.Decimal(9, 6)
+  longitude        Decimal?  @db.Decimal(9, 6)
+  phone            String?
+  online           Boolean?
+  discoveredAt     DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@unique([credentialRef, platform, platformOutletId], map: "platform_outlet_discoveries_key")
+  @@index([credentialRef, platform], map: "platform_outlet_discoveries_login_idx")
+  @@map("platform_outlet_discoveries")
 }
 
 model MetricValue {
