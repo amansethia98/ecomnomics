@@ -728,6 +728,160 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
     expect(outside.body.code).toBe("invalid_rows");
   });
 
+  const swiggyDaily = { platform: "swiggy", platformOutletId: "S-TEST-0001" };
+  function sDay(date: string, channel: string, orders: number): Row {
+    return {
+      platform: "swiggy",
+      date,
+      channel,
+      offerKey: "9001",
+      campaignId: "9001",
+      ordersDelivered: orders,
+      ordersAll: orders,
+      itemTotalDeliveredPaise: orders * 10_000,
+      restaurantDiscountPaise: orders * 1000,
+    };
+  }
+  async function swiggyDayTotals() {
+    const rows = await asA(() =>
+      db.offerDailyRow.findMany({
+        where: { outletId: outletA, platform: "swiggy", supersededAt: null },
+      }),
+    );
+    const byDate = new Map<string, number>();
+    const itemTotals = new Map<string, number>();
+    for (const row of rows) {
+      const date = row.date.toISOString().slice(0, 10);
+      byDate.set(date, (byDate.get(date) ?? 0) + (row.ordersAll ?? 0));
+      itemTotals.set(date, (itemTotals.get(date) ?? 0) + Number(row.subtotalDeliveredPaise ?? 0));
+    }
+    const totals = offerDailyTotals(
+      rows.map((row) => ({
+        platform: "swiggy" as const,
+        date: row.date.toISOString().slice(0, 10),
+        channel: row.channel,
+        offerKey: row.offerKey,
+        cycleStart: row.cycleStart.toISOString().slice(0, 10),
+        cycleEnd: row.cycleEnd.toISOString().slice(0, 10),
+        ordersDelivered: row.ordersDelivered,
+        ordersAll: row.ordersAll,
+        subtotalDeliveredPaise:
+          row.subtotalDeliveredPaise == null ? null : Number(row.subtotalDeliveredPaise),
+        promoDiscountPaise: null,
+        otherDiscountPaise: null,
+      })),
+    );
+    return { byDate, itemTotals, totals };
+  }
+
+  it("keeps one source per day: a weekly annexure wins and the month never adds to it", async () => {
+    const weekly = await post(fixture("swiggy-offers-daily-weekly.json", outletA));
+    expect(weekly.body).toMatchObject({ status: "stored", written: 3, overlap: null });
+    const monthly = await post(fixture("swiggy-offers-daily-monthly.json", outletA));
+    // Two month rows list orders the weekly file already has (one order relabelled
+    // train_order -> swiggy): not stored, flagged. 2026-03-15 has no weekly coverage.
+    expect(monthly.body).toMatchObject({
+      status: "stored",
+      written: 1,
+      superseded: 0,
+      overlap: { skippedDays: ["2026-03-02", "2026-03-03"], skippedRows: 2, supersededRows: 0 },
+    });
+    expect(String(monthly.body.reason)).toMatch(/restatement candidates/);
+    const { byDate, itemTotals, totals } = await swiggyDayTotals();
+    expect(Object.fromEntries(byDate)).toEqual({
+      "2026-03-02": 6,
+      "2026-03-03": 2,
+      "2026-03-15": 3,
+    });
+    // The item total (itemTotalDeliveredPaise) is the weekly figure too, never doubled.
+    expect(Object.fromEntries(itemTotals)).toEqual({
+      "2026-03-02": 60_000,
+      "2026-03-03": 20_000,
+      "2026-03-15": 30_000,
+    });
+    // The weekly labels win: the relabelled order stays on train_order.
+    const march2 = totals.filter((total) => total.date === "2026-03-02");
+    expect(march2.map((total) => [total.channel, total.ordersAll])).toEqual([
+      ["swiggy", 5],
+      ["train_order", 1],
+    ]);
+    // Sent again: no change.
+    expect((await post(fixture("swiggy-offers-daily-monthly.json", outletA))).body.status).toBe(
+      "skipped",
+    );
+    // A restated month file still does not add to the weekly days.
+    const restated = await post(
+      envelope(
+        outletA,
+        "offers_daily",
+        "2026-03-01",
+        "2026-04-01",
+        [
+          sDay("2026-03-02", "swiggy", 6),
+          sDay("2026-03-03", "toing", 2),
+          sDay("2026-03-15", "swiggy", 4),
+        ],
+        { ...swiggyDaily, fetchedAt: "2026-04-05T03:00:00+05:30" },
+      ),
+    );
+    expect(restated.body).toMatchObject({
+      status: "stored",
+      written: 1,
+      superseded: 1,
+      overlap: { skippedRows: 2 },
+    });
+    expect([...(await swiggyDayTotals()).byDate.values()].reduce((a, b) => a + b, 0)).toBe(12);
+  });
+
+  it("lets a weekly file that arrives after the month take over its days", async () => {
+    const month = await post(
+      envelope(
+        outletA,
+        "offers_daily",
+        "2026-04-01",
+        "2026-05-01",
+        [
+          sDay("2026-04-06", "swiggy", 6),
+          sDay("2026-04-07", "toing", 2),
+          sDay("2026-04-20", "swiggy", 3),
+        ],
+        swiggyDaily,
+      ),
+    );
+    expect(month.body).toMatchObject({ status: "stored", written: 3, overlap: null });
+    const week = await post(
+      envelope(
+        outletA,
+        "offers_daily",
+        "2026-04-05",
+        "2026-04-12",
+        [
+          sDay("2026-04-06", "swiggy", 5),
+          sDay("2026-04-06", "train_order", 1),
+          sDay("2026-04-07", "toing", 2),
+        ],
+        swiggyDaily,
+      ),
+    );
+    expect(week.body).toMatchObject({
+      status: "stored",
+      written: 3,
+      superseded: 2,
+      overlap: { skippedRows: 0, supersededRows: 2, supersededDays: ["2026-04-06", "2026-04-07"] },
+    });
+    const { byDate } = await swiggyDayTotals();
+    expect(byDate.get("2026-04-06")).toBe(6);
+    expect(byDate.get("2026-04-07")).toBe(2);
+    expect(byDate.get("2026-04-20")).toBe(3);
+    // The month's rows for the weekly days stay as history.
+    const history = await asA(() =>
+      db.offerDailyRow.count({
+        where: { outletId: outletA, platform: "swiggy", supersededAt: { not: null } },
+      }),
+    );
+    expect(history).toBeGreaterThanOrEqual(2);
+  });
+
   it("keeps staged rows inside their space (RLS)", async () => {
     for (const read of [
       () => db.offerCampaignRow.count({ where: { outletId: outletA } }),
