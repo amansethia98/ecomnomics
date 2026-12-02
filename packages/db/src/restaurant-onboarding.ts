@@ -761,8 +761,10 @@ export async function listDiscoveriesForAdmin(
         : [];
     const suggestedById = new Map<string, string>();
     for (const suggestion of suggestions) {
-      const selfId = input.platform === "zomato" ? suggestion.zomatoId : suggestion.swiggyId;
-      const partnerId = input.platform === "zomato" ? suggestion.swiggyId : suggestion.zomatoId;
+      const selfId =
+        input.platform === "zomato" ? suggestion.zomatoPlatformId : suggestion.swiggyPlatformId;
+      const partnerId =
+        input.platform === "zomato" ? suggestion.swiggyPlatformId : suggestion.zomatoPlatformId;
       suggestedById.set(selfId, partnerId);
     }
     const suggested: DiscoveryGroupRow[] = [];

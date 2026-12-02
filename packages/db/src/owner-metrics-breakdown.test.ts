@@ -99,9 +99,9 @@ const keys = [
 
 describe("owner metrics breakdown, compare, and scope maths", () => {
   const scopes = [
-    { name: "single outlet", outletIds: [north.id] },
-    { name: "outletIds set", outletIds: [north.id, south.id] },
-    { name: "customer-wide", outletIds: undefined },
+    { name: "single outlet", outletIds: [north.id], empty: false },
+    { name: "outletIds set", outletIds: [north.id, south.id], empty: false },
+    { name: "customer-wide", outletIds: undefined, empty: false },
     { name: "empty", outletIds: ["missing-none"], empty: true },
   ] as const;
   const breakdowns = [
@@ -146,8 +146,9 @@ describe("owner metrics breakdown, compare, and scope maths", () => {
                 : {}),
             }),
           });
+          const breakdownKeys = breakdown.breakdown ? [...breakdown.breakdown] : [];
           expect(result.values).toBeDefined();
-          if (!breakdown.breakdown) expect(result.breakdown).toBeNull();
+          if (breakdownKeys.length === 0) expect(result.breakdown).toBeNull();
           else expect(result.breakdown?.length ?? 0).toBeGreaterThanOrEqual(0);
           if (compare.compare) {
             expect(result.compare?.kind).toBe(compare.compare);
@@ -170,7 +171,7 @@ describe("owner metrics breakdown, compare, and scope maths", () => {
               expect(online.value).toBeLessThanOrEqual(100);
             }
           }
-          if (compare.compare && breakdown.breakdown?.includes("outlet") && !scope.empty) {
+          if (compare.compare && breakdownKeys.includes("outlet") && !scope.empty) {
             const salesRows = (result.breakdown ?? []).filter((row) => row.outletId);
             const target =
               result.compare?.deltas.find(
