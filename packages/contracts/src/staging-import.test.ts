@@ -20,7 +20,13 @@ function sha(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-const FIXTURES = ["zomato-offers.json", "zomato-offers-daily.json", "swiggy-offers.json"];
+const FIXTURES = [
+  "zomato-offers.json",
+  "zomato-offers-daily.json",
+  "swiggy-offers.json",
+  "swiggy-offers-daily-weekly.json",
+  "swiggy-offers-daily-monthly.json",
+];
 
 describe("staging envelope", () => {
   it.each(FIXTURES)("rebuilds the fetch job's rowsSha256 for %s", (name) => {
@@ -48,8 +54,12 @@ describe("staging envelope", () => {
     for (const name of ["zomato-offers.json", "swiggy-offers.json"]) {
       for (const row of JSON.parse(fixture(name)).rows) StagedOfferRowSchema.parse(row);
     }
-    for (const row of JSON.parse(fixture("zomato-offers-daily.json")).rows) {
-      StagedOfferDailyRowSchema.parse(row);
+    for (const name of [
+      "zomato-offers-daily.json",
+      "swiggy-offers-daily-weekly.json",
+      "swiggy-offers-daily-monthly.json",
+    ]) {
+      for (const row of JSON.parse(fixture(name)).rows) StagedOfferDailyRowSchema.parse(row);
     }
   });
 });
@@ -139,12 +149,10 @@ describe("overlapping payout cycles", () => {
     otherDiscountPaise: null,
   });
 
-  it("never adds a month annexure and a weekly invoice that list the same orders", () => {
-    const [total] = offerDailyTotals([
-      day("2026-10-25", "2026-11-01", 4),
-      day("2026-10-01", "2026-11-01", 5),
-    ]);
-    expect(total).toMatchObject({ overlappingCycles: true, ordersAll: 5, ordersDelivered: 5 });
+  it("refuses to add a month annexure and a weekly one that both have the same day", () => {
+    expect(() =>
+      offerDailyTotals([day("2026-10-25", "2026-11-01", 4), day("2026-10-01", "2026-11-01", 5)]),
+    ).toThrow(/never added together/);
   });
 
   it("adds cycles that follow each other", () => {
@@ -152,7 +160,7 @@ describe("overlapping payout cycles", () => {
       day("2026-10-20", "2026-10-27", 4),
       day("2026-10-27", "2026-11-03", 5),
     ]);
-    expect(total).toMatchObject({ overlappingCycles: false, ordersAll: 9 });
+    expect(total).toMatchObject({ ordersAll: 9 });
   });
 });
 

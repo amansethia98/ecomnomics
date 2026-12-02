@@ -25,6 +25,21 @@ export interface IngestStagingResult {
   superseded: number;
   unchanged: number;
   coverage: { days: number; hasRows: number; emptyConfirmed: number };
+  /**
+   * offers_daily only: days another, overlapping payout cycle already covers.
+   * The shorter cycle (a weekly annexure) is the one source for its days, so
+   * a longer one (a month annexure) never adds to them. Null when nothing overlapped.
+   */
+  overlap: OverlapFlag | null;
+}
+
+export interface OverlapFlag {
+  /** Days of this file that were not stored: a shorter (or equal) cycle already has them. */
+  skippedDays: string[];
+  skippedRows: number;
+  /** Rows of an older, longer cycle superseded because this shorter cycle covers their day. */
+  supersededRows: number;
+  supersededDays: string[];
 }
 
 type Tx = Prisma.TransactionClient;
@@ -221,17 +236,24 @@ export async function ingestStagingReport(
         ? await writeOfferRows(tx, envelope, planned, common, base.fetchedAt)
         : await writeOfferDailyRows(tx, envelope, planned, common, base.fetchedAt);
     const coverage = await writeCoverage(tx, scope, envelope, report, imported.id, planned);
+    const overlap = counts.overlap ?? null;
+    const reason = overlap
+      ? `Overlapping payout cycles (restatement candidates): ${overlap.skippedRows} rows on ${overlap.skippedDays.length} days were not stored because a shorter cycle already has those days; ${overlap.supersededRows} rows of a longer cycle were superseded.`
+      : null;
     await tx.stagingImport.update({
       where: { id: imported.id },
-      data: { written: counts.written, superseded: counts.superseded },
+      data: { written: counts.written, superseded: counts.superseded, reason },
     });
     return {
       importId: imported.id,
       report,
       status: "stored" as const,
-      reason: null,
-      ...counts,
+      reason,
+      written: counts.written,
+      superseded: counts.superseded,
+      unchanged: counts.unchanged,
       coverage,
+      overlap,
     };
   });
 }
@@ -252,6 +274,7 @@ function result(
     superseded: 0,
     unchanged,
     coverage: NO_COVERAGE,
+    overlap: null,
   };
 }
 
@@ -383,6 +406,7 @@ interface WriteCounts {
   written: number;
   superseded: number;
   unchanged: number;
+  overlap?: OverlapFlag | null;
 }
 
 function diff(
@@ -459,19 +483,61 @@ async function writeOfferRows(
   };
 }
 
+/**
+ * Daily totals have exactly one source per outlet, platform and day. When two
+ * payout cycles overlap (a Swiggy weekly annexure inside a month annexure),
+ * the shorter cycle owns its days: a longer file never adds rows to them, and
+ * a shorter file that arrives later supersedes the longer file's rows on the
+ * days it has (history kept). Cycles that only follow each other still add up
+ * (one order date can be split over two settlements).
+ */
 async function writeOfferDailyRows(
   tx: Tx,
   envelope: EnvelopeLike,
-  planned: PlannedRow[],
+  allPlanned: PlannedRow[],
   common: Record<string, unknown>,
   at: Date,
 ): Promise<WriteCounts> {
+  const cycleStart = day(envelope.periodStart);
+  const cycleEnd = day(envelope.periodEnd);
+  const length = cycleEnd.getTime() - cycleStart.getTime();
+  const plannedDates = [...new Set(allPlanned.map((row) => dayText(row.data.date as Date)))];
+  const others =
+    plannedDates.length === 0
+      ? []
+      : await tx.offerDailyRow.findMany({
+          where: {
+            outletId: common.outletId as string,
+            platform: envelope.platform,
+            supersededAt: null,
+            date: { in: plannedDates.map(day) },
+            cycleStart: { lt: cycleEnd },
+            cycleEnd: { gt: cycleStart },
+            NOT: { cycleStart, cycleEnd },
+          },
+          select: { id: true, date: true, cycleStart: true, cycleEnd: true },
+        });
+  const shortest = new Map<string, number>();
+  for (const row of others) {
+    const date = dayText(row.date);
+    const span = row.cycleEnd.getTime() - row.cycleStart.getTime();
+    shortest.set(date, Math.min(shortest.get(date) ?? Number.POSITIVE_INFINITY, span));
+  }
+  // An equal-length cycle that is already stored wins too: the first source stays.
+  const ownedElsewhere = new Set(
+    [...shortest].filter(([, span]) => span <= length).map(([date]) => date),
+  );
+  const planned = allPlanned.filter((row) => !ownedElsewhere.has(dayText(row.data.date as Date)));
+  const takeOver = new Set(
+    plannedDates.filter((date) => shortest.has(date) && !ownedElsewhere.has(date)),
+  );
+  const takeOverIds = others.filter((row) => takeOver.has(dayText(row.date))).map((row) => row.id);
   const stored = await tx.offerDailyRow.findMany({
     where: {
       outletId: common.outletId as string,
       platform: envelope.platform,
-      cycleStart: day(envelope.periodStart),
-      cycleEnd: day(envelope.periodEnd),
+      cycleStart,
+      cycleEnd,
       supersededAt: null,
     },
   });
@@ -480,9 +546,10 @@ async function writeOfferDailyRows(
     (row) => [dayText(row.date as Date), row.channel, row.offerKey].join("\u0000"),
     planned,
   );
-  if (plan.supersedeIds.length > 0) {
+  const supersedeIds = [...plan.supersedeIds, ...takeOverIds];
+  if (supersedeIds.length > 0) {
     await tx.offerDailyRow.updateMany({
-      where: { id: { in: plan.supersedeIds } },
+      where: { id: { in: supersedeIds } },
       data: { supersededAt: at },
     });
   }
@@ -493,10 +560,21 @@ async function writeOfferDailyRows(
       ),
     });
   }
+  const skippedRows = allPlanned.length - planned.length;
+  const overlap: OverlapFlag | null =
+    skippedRows > 0 || takeOverIds.length > 0
+      ? {
+          skippedDays: [...ownedElsewhere].sort(),
+          skippedRows,
+          supersededRows: takeOverIds.length,
+          supersededDays: [...takeOver].sort(),
+        }
+      : null;
   return {
     written: plan.inserts.length,
-    superseded: plan.supersedeIds.length,
+    superseded: supersedeIds.length,
     unchanged: plan.unchanged,
+    overlap,
   };
 }
 

@@ -527,7 +527,7 @@
         },
         "responses": {
           "200": {
-            "description": "stored, skipped (same rows already stored) or stale (a newer file for the period is stored). The body has written, superseded and unchanged counts and day coverage."
+            "description": "stored, skipped (same rows already stored) or stale (a newer file for the period is stored). The body has written, superseded and unchanged counts, day coverage and, for offers_daily, an overlap flag when a shorter payout cycle already owns some of the file's days (those rows are not stored)."
           },
           "422": {
             "description": "file_identity (platform outlet id does not match, logged), hash_mismatch, invalid_rows, unsupported_report, unsupported_schema_version, unknown_outlet or missing_platform_id. Nothing from the file is stored."

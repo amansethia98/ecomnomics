@@ -1,0 +1,53 @@
+{
+  "schema": "ecomnomics.staging.offers_daily",
+  "schemaVersion": 1,
+  "platform": "swiggy",
+  "report": "offers_daily",
+  "outletId": "__OUTLET_ID__",
+  "platformOutletId": "S-TEST-0001",
+  "granularity": "day",
+  "periodStart": "2026-03-01",
+  "periodEnd": "2026-03-08",
+  "periodEndExclusive": true,
+  "fetchedAt": "2026-03-10T03:00:00+05:30",
+  "runId": "fixture-run-1",
+  "source": "payout_workbook",
+  "rowCount": 3,
+  "rowsSha256": "bcdb02ca850f3d906c21acd12d15152410b6b1e2a50973d06724aeabf192bc33",
+  "previousRowsSha256": null,
+  "rows": [
+    {
+      "platform": "swiggy",
+      "date": "2026-03-02",
+      "channel": "swiggy",
+      "offerKey": "9001",
+      "campaignId": "9001",
+      "ordersDelivered": 5,
+      "ordersAll": 5,
+      "itemTotalDeliveredPaise": 50000,
+      "restaurantDiscountPaise": 5000
+    },
+    {
+      "platform": "swiggy",
+      "date": "2026-03-02",
+      "channel": "train_order",
+      "offerKey": "9001",
+      "campaignId": "9001",
+      "ordersDelivered": 1,
+      "ordersAll": 1,
+      "itemTotalDeliveredPaise": 10000,
+      "restaurantDiscountPaise": 1000
+    },
+    {
+      "platform": "swiggy",
+      "date": "2026-03-03",
+      "channel": "toing",
+      "offerKey": "9001",
+      "campaignId": "9001",
+      "ordersDelivered": 2,
+      "ordersAll": 2,
+      "itemTotalDeliveredPaise": 20000,
+      "restaurantDiscountPaise": 2000
+    }
+  ]
+}
