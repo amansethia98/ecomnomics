@@ -430,6 +430,111 @@
         }
       }
     },
+    "/agent/v1/staging-reports": {
+      "post": {
+        "operationId": "ingestStagingReport",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "schema",
+                  "schemaVersion",
+                  "platform",
+                  "report",
+                  "outletId",
+                  "platformOutletId",
+                  "granularity",
+                  "periodStart",
+                  "periodEnd",
+                  "periodEndExclusive",
+                  "fetchedAt",
+                  "runId",
+                  "source",
+                  "rowCount",
+                  "rowsSha256",
+                  "rows"
+                ],
+                "properties": {
+                  "schema": {
+                    "type": "string"
+                  },
+                  "schemaVersion": {
+                    "type": "integer",
+                    "enum": [1]
+                  },
+                  "platform": {
+                    "type": "string",
+                    "enum": ["zomato", "swiggy"]
+                  },
+                  "report": {
+                    "type": "string",
+                    "enum": ["offers", "offers_daily"]
+                  },
+                  "outletId": {
+                    "type": "string"
+                  },
+                  "platformOutletId": {
+                    "type": "string"
+                  },
+                  "granularity": {
+                    "type": "string"
+                  },
+                  "periodStart": {
+                    "type": "string"
+                  },
+                  "periodEnd": {
+                    "type": "string",
+                    "description": "Exclusive."
+                  },
+                  "periodEndExclusive": {
+                    "type": "boolean",
+                    "enum": [true]
+                  },
+                  "fetchedAt": {
+                    "type": "string"
+                  },
+                  "runId": {
+                    "type": "string"
+                  },
+                  "source": {
+                    "type": "string"
+                  },
+                  "rowCount": {
+                    "type": "integer"
+                  },
+                  "rowsSha256": {
+                    "type": "string"
+                  },
+                  "previousRowsSha256": {
+                    "type": ["string", "null"]
+                  },
+                  "rawSha256": {
+                    "type": "string"
+                  },
+                  "rows": {
+                    "type": "array",
+                    "items": {
+                      "type": "object"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "stored, skipped (same rows already stored) or stale (a newer file for the period is stored). The body has written, superseded and unchanged counts and day coverage."
+          },
+          "422": {
+            "description": "file_identity (platform outlet id does not match, logged), hash_mismatch, invalid_rows, unsupported_report, unsupported_schema_version, unknown_outlet or missing_platform_id. Nothing from the file is stored."
+          }
+        }
+      }
+    },
     "/agent/v1/payout-reports": {
       "post": {
         "operationId": "ingestPayoutReport",

@@ -1,0 +1,86 @@
+{
+  "schema": "ecomnomics.staging.offers_daily",
+  "schemaVersion": 1,
+  "platform": "zomato",
+  "report": "offers_daily",
+  "outletId": "__OUTLET_ID__",
+  "platformOutletId": "Z-TEST-0001",
+  "granularity": "day",
+  "periodStart": "2026-03-02",
+  "periodEnd": "2026-03-09",
+  "periodEndExclusive": true,
+  "fetchedAt": "2026-03-10T03:00:00+05:30",
+  "runId": "fixture-run-1",
+  "source": "payout_workbook",
+  "rowCount": 6,
+  "rowsSha256": "e049d5b1194125f0ad3613d985f24a59ffe01b7cdb58d300f5e90f5767e0782d",
+  "previousRowsSha256": null,
+  "rows": [
+    {
+      "platform": "zomato",
+      "date": "2026-03-01",
+      "channel": null,
+      "offerKey": "NA",
+      "ordersDelivered": 1,
+      "ordersAll": 1,
+      "subtotalDeliveredPaise": 20000,
+      "promoDiscountPaise": 0,
+      "otherDiscountPaise": 0
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-02",
+      "channel": null,
+      "offerKey": "NA",
+      "ordersDelivered": 5,
+      "ordersAll": 6,
+      "subtotalDeliveredPaise": 130000,
+      "promoDiscountPaise": 0,
+      "otherDiscountPaise": 0
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-02",
+      "channel": null,
+      "offerKey": "Sample Promo TRYNEW50",
+      "ordersDelivered": 4,
+      "ordersAll": 4,
+      "subtotalDeliveredPaise": 100000,
+      "promoDiscountPaise": 12500,
+      "otherDiscountPaise": 0
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-03",
+      "channel": null,
+      "offerKey": "NA",
+      "ordersDelivered": 4,
+      "ordersAll": 4,
+      "subtotalDeliveredPaise": 100000,
+      "promoDiscountPaise": 0,
+      "otherDiscountPaise": 0
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-03",
+      "channel": null,
+      "offerKey": "Sample Promo TRYNEW50",
+      "ordersDelivered": 4,
+      "ordersAll": 5,
+      "subtotalDeliveredPaise": 100000,
+      "promoDiscountPaise": 12500,
+      "otherDiscountPaise": 0
+    },
+    {
+      "platform": "zomato",
+      "date": "2026-03-04",
+      "channel": null,
+      "offerKey": "Sample Deal ₹99 FLAT99",
+      "ordersDelivered": 4,
+      "ordersAll": 4,
+      "subtotalDeliveredPaise": 80000,
+      "promoDiscountPaise": 8000,
+      "otherDiscountPaise": 1500
+    }
+  ]
+}

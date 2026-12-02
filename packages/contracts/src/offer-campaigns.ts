@@ -10,7 +10,8 @@
 export type OfferCampaignSource =
   | "zomato_track_offers"
   | "swiggy_coupon_performance"
-  | "swiggy_discount_summary";
+  | "swiggy_discount_summary"
+  | "zomato_payout_order_level";
 
 export interface OfferCampaignRow {
   platform: "zomato" | "swiggy";
@@ -22,6 +23,8 @@ export interface OfferCampaignRow {
   discountPaise: number | null;
   salesPaise: number | null;
   source: OfferCampaignSource;
+  /** Swiggy `swiggy` or `toing` (separate blocks in the payout file). Empty when the source has none. */
+  channel?: string;
   /** Set on /metrics reads so a multi-outlet response can be split by outlet. */
   outletId?: string;
   /** Offer orders that fail the sanity check are returned as not_available, never invented. */

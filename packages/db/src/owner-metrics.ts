@@ -227,6 +227,7 @@ export async function readOwnerMetrics(
               discountPaise: true,
               salesPaise: true,
               source: true,
+              channel: true,
             },
           })
         : Promise.resolve([]),
@@ -312,7 +313,8 @@ export async function readOwnerMetrics(
       if (
         row.source !== "zomato_track_offers" &&
         row.source !== "swiggy_coupon_performance" &&
-        row.source !== "swiggy_discount_summary"
+        row.source !== "swiggy_discount_summary" &&
+        row.source !== "zomato_payout_order_level"
       ) {
         return [];
       }
@@ -328,6 +330,7 @@ export async function readOwnerMetrics(
           discountPaise: row.discountPaise == null ? null : Number(row.discountPaise),
           salesPaise: row.salesPaise == null ? null : Number(row.salesPaise),
           source: row.source,
+          ...(row.channel ? { channel: row.channel } : {}),
         } satisfies OfferCampaignRow,
       ];
     }),
