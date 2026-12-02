@@ -14,6 +14,17 @@ playwright-report
 .env
 .env.local
 .env.*.local
+
+# Local/deploy secrets and their backups — never commit
+token.env
+fetch.env
+*.cred
+rclone.conf
+backup.env
+backup.env*
+*.identity
+*.env.bak-*
+*.cred.bak-*
 data
 apps/**/data
 .tmp
