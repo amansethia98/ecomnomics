@@ -173,6 +173,9 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
       async listUnknownLabels() {
         return { labels: [] };
       },
+      async recordAudit() {
+        return { ok: true as const };
+      },
     };
     const adminRoutes = platformAdminRoutes({
       allowlist: [adminEmail],

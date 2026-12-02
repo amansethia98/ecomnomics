@@ -1,4 +1,6 @@
 import type {
+  AdsPortalDayInput,
+  AdsPortalRollup,
   AggregationKind,
   CompleteDayInput,
   DashReading,
@@ -7,7 +9,10 @@ import type {
   MetricPlatform,
   OfferCampaignRow,
   OwnerAdjustmentLine,
+  OwnerBreakdownDrivers,
+  OwnerBreakdownRow,
   OwnerGrain,
+  OwnerMetricDelta,
   OwnerMetricsGap,
   OwnerMetricsHeadline,
   OwnerMetricsQuery,
@@ -19,6 +24,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   addIsoDays,
+  canSumAcrossDays,
   comparisonRange,
   DATA_HEALTH_STATUSES,
   daysBetween,
@@ -34,6 +40,8 @@ import {
   NOT_CYCLE_TOTAL,
   NOT_SETTLEMENT_FIGURE,
   NOT_ZOMATO_CUSTOMERS,
+  ownerCompareRange,
+  rollupAdsPortal,
   rollupMetrics,
   saneOfferOrders,
   swiggyWindowLagBanner,
@@ -55,6 +63,8 @@ const NOT_PUBLISHED = {
   swiggy: "This figure is not published for Swiggy.",
 } as const;
 const SNAPSHOT_OUTLET = "This figure is a snapshot for one outlet. Ask for one outlet.";
+const NOT_ACROSS_OUTLETS = "Distinct customers are not available across outlets.";
+const PER_OUTLET_ONLY = "This figure is per outlet. Ask for one outlet.";
 const NO_FULL_COVERAGE = "No outlet has data for every day in this range.";
 const NO_OUTLETS = "This restaurant has no outlets.";
 const LIKE_FOR_LIKE_NOTE = "The total uses only outlets with data on every day.";
@@ -234,6 +244,7 @@ export interface OwnerMetricsInput {
   cycles: readonly OwnerCycleFact[];
   healthDays?: readonly OwnerHealthDay[];
   offers?: readonly OfferCampaignRow[];
+  adsPortalDays?: readonly (AdsPortalDayInput & { outletId: string })[];
 }
 
 export function ownerMetricLoadKeys(keys: readonly string[]): string[] {
@@ -263,6 +274,7 @@ export function ownerMetricLoadKeys(keys: readonly string[]): string[] {
       }
     }
     for (const part of DERIVED_DEPENDENCIES[key] ?? []) needed.add(part);
+    if (key === "rating") needed.add("rated_orders");
   }
   return [...needed];
 }
@@ -272,7 +284,12 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
   const days = daysBetween(query.from, query.to);
   const platforms = query.platform === "all" ? (["zomato", "swiggy"] as const) : [query.platform];
   const selected = resolveOutlets(input, days, platforms);
-  const included = new Set(selected.filter((outlet) => outlet.included).map((outlet) => outlet.id));
+  const included = applyBothWindowLikeForLike(
+    input,
+    platforms,
+    new Set(selected.filter((outlet) => outlet.included).map((outlet) => outlet.id)),
+    selected,
+  );
   const occupied = occupiedDays(input, included);
   const window = readWindow(input, query.from, query.to, included, platforms, days);
   const dayFacts = new Map<string, OwnerMetricFact[]>();
@@ -352,6 +369,9 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
     for (const point of series) sanitizeOfferOrderValues(point.values);
   }
   const compared = query.compare ? readComparison(input, included, platforms, query.compare) : null;
+  if (compared) {
+    compared.deltas = metricDeltas(window.values, compared.values, included.size);
+  }
   const completeDays = completeDayInputs(input, included, platforms, query.from, query.to);
   const lastComplete = lastCompleteDay(completeDays, query.from, query.to);
   const headline = readHeadline(input, included, platforms, completeDays, occupied);
@@ -384,6 +404,8 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
       query.includeOffers === true
         ? sanitizeOfferRows(input, included, query.from, query.to)
         : null,
+    adsPortal: portalRollup(input, included, query.from, query.to),
+    breakdown: buildBreakdown(input, included, platforms, selected, compared),
   };
 }
 
@@ -831,7 +853,8 @@ function readComparison(
   platforms: readonly MetricPlatform[],
   kind: NonNullable<OwnerMetricsQuery["compare"]>,
 ): OwnerMetricsResponse["compare"] {
-  const range = comparisonRange(input.query.from, input.query.to, kind);
+  const range =
+    ownerCompareRange(input.query) ?? comparisonRange(input.query.from, input.query.to, kind);
   const days = daysBetween(range.from, range.to);
   const window = readWindow(input, range.from, range.to, included, platforms, days);
   applyStoredHealth(
@@ -845,7 +868,7 @@ function readComparison(
     isBlankWindow(input, included, range.from, range.to, occupiedDays(input, included)),
   );
   sanitizeOfferOrderValues(window.values);
-  return { kind, from: range.from, to: range.to, values: window.values };
+  return { kind, from: range.from, to: range.to, values: window.values, deltas: [] };
 }
 
 function resolveOutlets(
@@ -853,11 +876,9 @@ function resolveOutlets(
   days: readonly string[],
   platforms: readonly MetricPlatform[],
 ): OwnerMetricsResponse["outlets"] {
-  const listed = (
-    input.query.outletIds
-      ? input.outlets.filter((outlet) => input.query.outletIds?.includes(outlet.id))
-      : input.outlets
-  ).filter((outlet) => outlet.active !== false);
+  const listed = input.query.outletIds
+    ? input.outlets.filter((outlet) => input.query.outletIds?.includes(outlet.id))
+    : input.outlets.filter((outlet) => outlet.active !== false);
   return listed.map((outlet) => {
     const partialDates = uncoveredDays(input, outlet.id, days, platforms);
     const partial = partialDates.length > 0;
@@ -1241,10 +1262,37 @@ function placeKey(
         included,
       );
     }
-    if (many && PER_OUTLET_KINDS.has(described.kind) && key !== "unique_customers") {
+    if (many && described.kind === "distinct") {
       return finish(
         input,
-        unavailable(key, platform, SNAPSHOT_OUTLET, days.length),
+        unavailable(key, platform, NOT_ACROSS_OUTLETS, days.length),
+        key,
+        platform,
+        from,
+        to,
+        included,
+      );
+    }
+    if (many && key === "rating") {
+      return finish(
+        input,
+        ratingAcrossOutlets(input, from, to, included, platform, days),
+        key,
+        platform,
+        from,
+        to,
+        included,
+      );
+    }
+    if (many && PER_OUTLET_KINDS.has(described.kind)) {
+      return finish(
+        input,
+        unavailable(
+          key,
+          platform,
+          described.kind === "platform_only" ? PER_OUTLET_ONLY : SNAPSHOT_OUTLET,
+          days.length,
+        ),
         key,
         platform,
         from,
@@ -2167,4 +2215,377 @@ function slotOf(platform: string, date: string, key: string): string {
 
 function overlaps(from: string, to: string, start: string, end: string): boolean {
   return from < end && to > start;
+}
+
+function portalRollup(
+  input: OwnerMetricsInput,
+  included: ReadonlySet<string>,
+  from: string,
+  to: string,
+): AdsPortalRollup | null {
+  const rows = (input.adsPortalDays ?? []).filter(
+    (row) => included.has(row.outletId) && row.date >= from && row.date < to,
+  );
+  if (rows.length === 0) return null;
+  return rollupAdsPortal(rows);
+}
+
+function factSum(
+  input: OwnerMetricsInput,
+  outletId: string,
+  platform: MetricPlatform,
+  key: string,
+  from: string,
+  to: string,
+): number | null {
+  let total = 0;
+  let seen = false;
+  for (const fact of input.facts) {
+    if (
+      fact.outletId !== outletId ||
+      fact.platform !== platform ||
+      fact.key !== key ||
+      fact.date < from ||
+      fact.date >= to ||
+      fact.value == null
+    ) {
+      continue;
+    }
+    total += fact.value;
+    seen = true;
+  }
+  return seen ? total : null;
+}
+
+function ratingAcrossOutlets(
+  input: OwnerMetricsInput,
+  from: string,
+  to: string,
+  included: ReadonlySet<string>,
+  platform: MetricPlatform,
+  days: readonly string[],
+): OwnerMetricValue {
+  const rows: Array<{ rating: number; weight: number | null }> = [];
+  for (const outletId of included) {
+    const snapshotSum = factSum(input, outletId, platform, "rating_snapshot_sum", from, to);
+    const snapshotDays = factSum(input, outletId, platform, "rating_snapshot_days", from, to);
+    const rating =
+      snapshotSum != null && snapshotDays != null && snapshotDays > 0
+        ? snapshotSum / snapshotDays
+        : factSum(input, outletId, platform, "rating", from, to) == null
+          ? null
+          : averageFact(input, outletId, platform, "rating", from, to);
+    if (rating == null) continue;
+    rows.push({
+      rating,
+      weight: factSum(input, outletId, platform, "rated_orders", from, to),
+    });
+  }
+  if (rows.length === 0) {
+    return unavailable("rating", platform, SNAPSHOT_OUTLET, days.length);
+  }
+  const min = Math.min(...rows.map((row) => row.rating));
+  const max = Math.max(...rows.map((row) => row.rating));
+  const range = min === max ? min.toFixed(1) : `${formatRating(min)} – ${formatRating(max)}`;
+  const weighted = rows.every((row) => row.weight != null && row.weight > 0);
+  if (weighted) {
+    const weight = rows.reduce((sum, row) => sum + (row.weight ?? 0), 0);
+    const value = rows.reduce((sum, row) => sum + row.rating * (row.weight ?? 0), 0) / weight;
+    return okValue("rating", platform, "decimal", "snapshot_mean", "exact", value, days.length, []);
+  }
+  return unavailable("rating", platform, `Shown per outlet (${range}).`, days.length);
+}
+
+function averageFact(
+  input: OwnerMetricsInput,
+  outletId: string,
+  platform: MetricPlatform,
+  key: string,
+  from: string,
+  to: string,
+): number | null {
+  let total = 0;
+  let count = 0;
+  for (const fact of input.facts) {
+    if (
+      fact.outletId !== outletId ||
+      fact.platform !== platform ||
+      fact.key !== key ||
+      fact.date < from ||
+      fact.date >= to ||
+      fact.value == null
+    ) {
+      continue;
+    }
+    total += fact.value;
+    count += 1;
+  }
+  return count > 0 ? total / count : null;
+}
+
+function formatRating(value: number): string {
+  return (Math.round(value * 10) / 10).toFixed(1);
+}
+
+function applyBothWindowLikeForLike(
+  input: OwnerMetricsInput,
+  platforms: readonly MetricPlatform[],
+  included: Set<string>,
+  selected: OwnerMetricsResponse["outlets"],
+): Set<string> {
+  if (!input.query.likeForLike || !input.query.compare) return included;
+  const range = ownerCompareRange(input.query);
+  if (!range) return included;
+  const kept = new Set(
+    [...included].filter(
+      (id) =>
+        presentInWindow(input, id, platforms, input.query.from, input.query.to) &&
+        presentInWindow(input, id, platforms, range.from, range.to),
+    ),
+  );
+  for (const outlet of selected) {
+    if (!kept.has(outlet.id)) outlet.included = false;
+  }
+  return kept;
+}
+
+function presentInWindow(
+  input: OwnerMetricsInput,
+  outletId: string,
+  platforms: readonly MetricPlatform[],
+  from: string,
+  to: string,
+): boolean {
+  for (const fact of input.facts) {
+    if (
+      fact.outletId === outletId &&
+      platforms.includes(fact.platform) &&
+      fact.date >= from &&
+      fact.date < to
+    ) {
+      return true;
+    }
+  }
+  for (const order of input.orders) {
+    if (
+      order.outletId === outletId &&
+      platforms.includes(order.platform) &&
+      order.orderDate >= from &&
+      order.orderDate < to
+    ) {
+      return true;
+    }
+  }
+  for (const fetch of input.fetches) {
+    if (
+      fetch.outletId === outletId &&
+      platforms.includes(fetch.platform) &&
+      fetch.from < to &&
+      fetch.to > from
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function metricDeltas(
+  current: readonly OwnerMetricValue[],
+  comparison: readonly OwnerMetricValue[],
+  includedCount: number,
+): OwnerMetricDelta[] {
+  return current.map((row) => {
+    const prior =
+      comparison.find((value) => value.key === row.key && value.platform === row.platform) ?? null;
+    const now = row.value;
+    const then = prior?.value ?? null;
+    const hasNow = now != null;
+    const hasThen = then != null;
+    const delta = hasNow && hasThen ? now - then : hasNow && !hasThen ? now : null;
+    const deltaPct = hasNow && hasThen && then !== 0 ? (now - then) / then : null;
+    const summable = canSumAcrossDays(row.key) && row.kind === "sum";
+    return {
+      key: row.key,
+      platform: row.platform,
+      current: now,
+      comparison: then,
+      delta,
+      deltaPct,
+      contribution: summable && includedCount > 0 ? delta : null,
+    };
+  });
+}
+
+function buildBreakdown(
+  input: OwnerMetricsInput,
+  included: ReadonlySet<string>,
+  platforms: readonly MetricPlatform[],
+  selected: OwnerMetricsResponse["outlets"],
+  compared: OwnerMetricsResponse["compare"],
+): OwnerBreakdownRow[] | null {
+  const grouping = input.query.breakdown;
+  if (!grouping?.length) return null;
+  const compareRange = compared ? { from: compared.from, to: compared.to } : null;
+  const outer = grouping[0];
+  const nested = grouping[1];
+  if (outer === "outlet") {
+    return selected
+      .filter((outlet) => included.has(outlet.id))
+      .map((outlet) => {
+        const ids = new Set([outlet.id]);
+        const row = breakdownRow(input, ids, platforms, compareRange, {
+          outletId: outlet.id,
+          name: outlet.name,
+        });
+        if (nested === "platform") {
+          row.children = platforms.map((platform) =>
+            breakdownRow(input, ids, [platform], compareRange, { platform }),
+          );
+        }
+        return row;
+      });
+  }
+  return platforms.map((platform) => {
+    const row = breakdownRow(input, included, [platform], compareRange, { platform });
+    if (nested === "outlet") {
+      row.children = selected
+        .filter((outlet) => included.has(outlet.id))
+        .map((outlet) =>
+          breakdownRow(input, new Set([outlet.id]), [platform], compareRange, {
+            outletId: outlet.id,
+            name: outlet.name,
+            platform,
+          }),
+        );
+    }
+    return row;
+  });
+}
+
+function breakdownRow(
+  input: OwnerMetricsInput,
+  included: ReadonlySet<string>,
+  platforms: readonly MetricPlatform[],
+  compareRange: { from: string; to: string } | null,
+  identity: { outletId?: string; name?: string; platform?: OwnerPlatform },
+): OwnerBreakdownRow {
+  const days = daysBetween(input.query.from, input.query.to);
+  const current = readWindow(input, input.query.from, input.query.to, included, platforms, days);
+  const comparison = compareRange
+    ? readWindow(
+        input,
+        compareRange.from,
+        compareRange.to,
+        included,
+        platforms,
+        daysBetween(compareRange.from, compareRange.to),
+      )
+    : null;
+  return {
+    ...identity,
+    values: current.values,
+    compare: comparison ? metricDeltas(current.values, comparison.values, included.size) : null,
+    drivers: rowDrivers(current.values, comparison?.values ?? null, platforms),
+  };
+}
+
+function pickValue(
+  values: readonly OwnerMetricValue[] | null,
+  key: string,
+  platforms: readonly MetricPlatform[],
+): number | null {
+  if (!values) return null;
+  for (const platform of [...platforms, "all" as const]) {
+    const row = values.find((value) => value.key === key && value.platform === platform);
+    if (row?.value != null) return row.value;
+  }
+  return null;
+}
+
+function pairDelta(
+  current: number | null,
+  comparison: number | null,
+): { current: number | null; comparison: number | null; delta: number | null } {
+  const delta =
+    current != null && comparison != null
+      ? current - comparison
+      : current != null && comparison == null
+        ? current
+        : null;
+  return { current, comparison, delta };
+}
+
+function rowDrivers(
+  current: readonly OwnerMetricValue[],
+  comparison: readonly OwnerMetricValue[] | null,
+  platforms: readonly MetricPlatform[],
+): OwnerBreakdownDrivers {
+  const salesKey =
+    platforms.length === 1 && platforms[0] === "swiggy"
+      ? "swiggy_net_sales_paise"
+      : "ops_sales_paise";
+  let salesNow = pickValue(current, salesKey, platforms);
+  if (salesNow == null) salesNow = pickValue(current, "gross_sales_paise", platforms);
+  let salesThen = pickValue(comparison, salesKey, platforms);
+  if (salesThen == null) salesThen = pickValue(comparison, "gross_sales_paise", platforms);
+  const ordersNow = pickValue(current, "delivered_orders", platforms);
+  const ordersThen = pickValue(comparison, "delivered_orders", platforms);
+  const aovNow =
+    pickValue(current, "aov_paise", platforms) ??
+    (salesNow != null && ordersNow != null && ordersNow !== 0 ? salesNow / ordersNow : null);
+  const aovThen =
+    pickValue(comparison, "aov_paise", platforms) ??
+    (salesThen != null && ordersThen != null && ordersThen !== 0 ? salesThen / ordersThen : null);
+  const ordersEffect =
+    ordersNow != null && ordersThen != null && aovThen != null
+      ? (ordersNow - ordersThen) * aovThen
+      : null;
+  const aovEffect =
+    aovNow != null && aovThen != null && ordersNow != null ? (aovNow - aovThen) * ordersNow : null;
+  const sales =
+    salesNow != null || salesThen != null
+      ? {
+          ...pairDelta(salesNow, salesThen),
+          ordersEffectPaise: ordersEffect,
+          aovEffectPaise: aovEffect,
+        }
+      : null;
+  const online = pairDelta(
+    pickValue(current, "online_pct", platforms),
+    pickValue(comparison, "online_pct", platforms),
+  );
+  const offlineHours = pairDelta(
+    pickValue(current, "offline_time_hours", platforms),
+    pickValue(comparison, "offline_time_hours", platforms),
+  );
+  const offlineMins =
+    offlineHours.current != null || offlineHours.comparison != null
+      ? {
+          current: offlineHours.current != null ? offlineHours.current * 60 : null,
+          comparison: offlineHours.comparison != null ? offlineHours.comparison * 60 : null,
+          delta: offlineHours.delta != null ? offlineHours.delta * 60 : null,
+        }
+      : null;
+  const rating = pairDelta(
+    pickValue(current, "rating", platforms),
+    pickValue(comparison, "rating", platforms),
+  );
+  const ads = pairDelta(
+    pickValue(current, "ad_spend_paise", platforms),
+    pickValue(comparison, "ad_spend_paise", platforms),
+  );
+  const discount = pairDelta(
+    pickValue(current, "discount_paise", platforms),
+    pickValue(comparison, "discount_paise", platforms),
+  );
+  const present = (pair: { current: number | null; comparison: number | null }) =>
+    pair.current != null || pair.comparison != null;
+  return {
+    salesPaise: sales,
+    onlinePct: present(online) ? online : null,
+    offlineMins,
+    rating: present(rating) ? rating : null,
+    adSpendPaise: present(ads) ? ads : null,
+    discountPaise: present(discount) ? discount : null,
+  };
 }

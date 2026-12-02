@@ -56,6 +56,7 @@ function unusedLabels(): Pick<
   | "addLabelAlias"
   | "retireLabelAlias"
   | "listUnknownLabels"
+  | "recordAudit"
 > {
   return {
     async listLabelFindings() {
@@ -84,6 +85,9 @@ function unusedLabels(): Pick<
     },
     async listUnknownLabels() {
       return { labels: [] };
+    },
+    async recordAudit() {
+      return { ok: true as const };
     },
   };
 }

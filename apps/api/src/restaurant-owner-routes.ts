@@ -313,7 +313,11 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
 function queryOf(c: Context, likeForLike: boolean): unknown {
   const grain = c.req.query("grain");
   const outletIds = listQuery(c, "outletIds");
+  const brandIds = listQuery(c, "brandIds");
+  const breakdown = listQuery(c, "breakdown");
   const compare = c.req.query("compare");
+  const compareFrom = c.req.query("compareFrom");
+  const compareTo = c.req.query("compareTo");
   const includeOffers = c.req.query("includeOffers");
   return {
     platform: c.req.query("platform"),
@@ -323,8 +327,12 @@ function queryOf(c: Context, likeForLike: boolean): unknown {
     basis: c.req.query("basis") ?? "order_date",
     likeForLike,
     ...(outletIds ? { outletIds } : {}),
+    ...(brandIds ? { brandIds } : {}),
+    ...(breakdown ? { breakdown } : {}),
     ...(grain ? { grain } : {}),
     ...(compare ? { compare } : {}),
+    ...(compareFrom ? { compareFrom } : {}),
+    ...(compareTo ? { compareTo } : {}),
     ...(includeOffers === "true" || includeOffers === "false"
       ? { includeOffers: includeOffers === "true" }
       : {}),

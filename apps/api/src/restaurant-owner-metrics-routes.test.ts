@@ -57,6 +57,37 @@ describe("owner metrics routes", () => {
     expect(body.includeOffers).toBe(true);
   });
 
+  it("passes brandIds, breakdown, and a custom compare through to the numbers service", async () => {
+    readOwnerMetricsForMember.mockResolvedValue({
+      values: [],
+      breakdown: [],
+      compare: {
+        kind: "custom",
+        from: "2026-01-01",
+        to: "2026-01-08",
+        values: [],
+        deltas: [],
+      },
+    });
+    const response = await appFor("user-1").request(
+      "/api/v1/restaurants/r1/metrics?platform=zomato&from=2026-01-08&to=2026-01-15&basis=order_date&keys=delivered_orders&brandIds=brand-1&outletIds=out-1&breakdown=outlet&breakdown=platform&compare=custom&compareFrom=2026-01-01&compareTo=2026-01-08",
+    );
+    expect(response.status).toBe(200);
+    expect(readOwnerMetricsForMember).toHaveBeenCalledWith(
+      expect.anything(),
+      "user-1",
+      "r1",
+      expect.objectContaining({
+        brandIds: ["brand-1"],
+        outletIds: ["out-1"],
+        breakdown: ["outlet", "platform"],
+        compare: "custom",
+        compareFrom: "2026-01-01",
+        compareTo: "2026-01-08",
+      }),
+    );
+  });
+
   it("rejects an unknown compare value", async () => {
     const response = await appFor("user-1").request(
       "/api/v1/restaurants/r1/metrics?platform=zomato&from=2026-10-08&to=2026-10-15&basis=order_date&keys=delivered_orders&compare=year",

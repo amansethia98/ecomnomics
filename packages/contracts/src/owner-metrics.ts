@@ -11,6 +11,7 @@ import { METRIC_KEYS } from "./metric-dictionary.js";
 import type { OfferCampaignRow } from "./offer-campaigns.js";
 import type { OwnerCompare } from "./owner-shown-metrics.js";
 import { OWNER_COMPARES } from "./owner-shown-metrics.js";
+import type { AdsPortalRollup } from "./staging-import.js";
 
 const METRIC_BASES = ["order_date", "settlement_date"] as const;
 
@@ -31,6 +32,9 @@ export type OwnerPlatform = (typeof OWNER_PLATFORMS)[number];
 export const OWNER_GRAINS = ["day", "week_mon_sun", "week_sun_sat", "month"] as const;
 export type OwnerGrain = (typeof OWNER_GRAINS)[number];
 
+export const OWNER_BREAKDOWNS = ["outlet", "platform"] as const;
+export type OwnerBreakdown = (typeof OWNER_BREAKDOWNS)[number];
+
 export { OWNER_COMPARES, type OwnerCompare } from "./owner-shown-metrics.js";
 
 export const MAX_OWNER_RANGE_DAYS = 400;
@@ -43,6 +47,7 @@ const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Use a date as 
 export const OwnerMetricsQuerySchema = z
   .object({
     outletIds: z.array(z.string().trim().min(1).max(200)).max(200).optional(),
+    brandIds: z.array(z.string().trim().min(1).max(200)).max(200).optional(),
     platform: z.enum(OWNER_PLATFORMS, { error: "platform must be zomato, swiggy, or all." }),
     from: IsoDate,
     to: IsoDate,
@@ -56,8 +61,15 @@ export const OwnerMetricsQuerySchema = z
     likeForLike: z.boolean(),
     compare: z
       .enum(OWNER_COMPARES, {
-        error: "compare must be wow, mom, or same_weekday.",
+        error:
+          "compare must be wow, mom, same_weekday, previous_period, same_weekday_last_week, or custom.",
       })
+      .optional(),
+    compareFrom: IsoDate.optional(),
+    compareTo: IsoDate.optional(),
+    breakdown: z
+      .array(z.enum(OWNER_BREAKDOWNS, { error: "breakdown must be outlet or platform." }))
+      .max(2)
       .optional(),
     includeOffers: z.boolean().optional(),
   })
@@ -114,13 +126,64 @@ export const OwnerMetricsQuerySchema = z
         message: "Name at least one outlet, or omit outletIds to read every outlet.",
       });
     }
+    if (value.brandIds?.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["brandIds"],
+        message: "Name at least one brand, or omit brandIds to read every outlet.",
+      });
+    }
+    if (value.breakdown?.length === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["breakdown"],
+        message: "Name outlet, platform, or both, or omit breakdown.",
+      });
+    }
+    if (value.compare === "custom") {
+      if (!value.compareFrom) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["compareFrom"],
+          message: "custom compare needs compareFrom and compareTo.",
+        });
+      }
+      if (!value.compareTo) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["compareTo"],
+          message: "custom compare needs compareFrom and compareTo.",
+        });
+      }
+      if (
+        value.compareFrom &&
+        value.compareTo &&
+        realDate(value.compareFrom) &&
+        realDate(value.compareTo) &&
+        value.compareTo <= value.compareFrom
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["compareTo"],
+          message: "compareTo must be after compareFrom.",
+        });
+      }
+    } else if (value.compareFrom != null || value.compareTo != null) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["compareFrom"],
+        message: "compareFrom and compareTo are only used with compare=custom.",
+      });
+    }
   })
   .transform((value) => {
-    const { outletIds, ...rest } = value;
+    const { outletIds, brandIds, breakdown, ...rest } = value;
     return {
       ...rest,
       keys: [...new Set(value.keys)],
       ...(outletIds ? { outletIds: [...new Set(outletIds)] } : {}),
+      ...(brandIds ? { brandIds: [...new Set(brandIds)] } : {}),
+      ...(breakdown ? { breakdown: [...new Set(breakdown)] } : {}),
     };
   });
 
@@ -192,6 +255,43 @@ export interface OwnerMetricsCompare {
   from: string;
   to: string;
   values: OwnerMetricValue[];
+  deltas: OwnerMetricDelta[];
+}
+
+export interface OwnerMetricDelta {
+  key: string;
+  platform: OwnerPlatform;
+  current: number | null;
+  comparison: number | null;
+  delta: number | null;
+  deltaPct: number | null;
+  /** Same units as the metric for summable keys; omitted (null) for non-summables. */
+  contribution: number | null;
+}
+
+export interface OwnerBreakdownDrivers {
+  salesPaise: {
+    current: number | null;
+    comparison: number | null;
+    delta: number | null;
+    ordersEffectPaise: number | null;
+    aovEffectPaise: number | null;
+  } | null;
+  onlinePct: { current: number | null; comparison: number | null; delta: number | null } | null;
+  offlineMins: { current: number | null; comparison: number | null; delta: number | null } | null;
+  rating: { current: number | null; comparison: number | null; delta: number | null } | null;
+  adSpendPaise: { current: number | null; comparison: number | null; delta: number | null } | null;
+  discountPaise: { current: number | null; comparison: number | null; delta: number | null } | null;
+}
+
+export interface OwnerBreakdownRow {
+  outletId?: string;
+  name?: string;
+  platform?: OwnerPlatform;
+  values: OwnerMetricValue[];
+  compare: OwnerMetricDelta[] | null;
+  drivers: OwnerBreakdownDrivers | null;
+  children?: OwnerBreakdownRow[];
 }
 
 export interface OwnerMetricsResponse {
@@ -236,6 +336,12 @@ export interface OwnerMetricsResponse {
   }>;
   /** Present when includeOffers is true. Missing cells stay null, never 0. */
   offers: OfferCampaignRow[] | null;
+  /**
+   * Ads-portal attributed totals for the same window and outlets.
+   * Never added to business-report ads keys in `values`.
+   */
+  adsPortal: AdsPortalRollup | null;
+  breakdown: OwnerBreakdownRow[] | null;
 }
 
 function realDate(value: string): boolean {

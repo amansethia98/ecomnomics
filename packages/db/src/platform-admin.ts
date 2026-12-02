@@ -383,6 +383,12 @@ export function createPlatformAdminStore(db: PrismaClient) {
         return listUnknownLabels(db);
       });
     },
+    async recordAudit(audit: PlatformAdminAudit) {
+      return runAsPlatformAdmin(audit.adminUserId, async () => {
+        await db.adminAuditLog.create({ data: auditRow(audit) });
+        return { ok: true as const };
+      });
+    },
   };
 }
 

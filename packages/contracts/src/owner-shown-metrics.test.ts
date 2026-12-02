@@ -110,4 +110,21 @@ describe("owner shown metrics", () => {
     expect(saneOfferOrders(20, 12).value).toBeNull();
     expect(saneOfferOrders(20, 12).reason).toMatch(/delivered orders/i);
   });
+
+  it("aliases previous_period to wow and same_weekday_last_week to a seven-day shift", () => {
+    expect(comparisonRange("2026-10-08", "2026-10-15", "previous_period")).toEqual({
+      from: "2026-10-01",
+      to: "2026-10-08",
+    });
+    expect(comparisonRange("2026-11-03", "2026-11-04", "same_weekday_last_week")).toEqual({
+      from: "2026-10-27",
+      to: "2026-10-28",
+    });
+    expect(
+      comparisonRange("2026-10-08", "2026-10-15", "custom", {
+        from: "2026-09-01",
+        to: "2026-09-08",
+      }),
+    ).toEqual({ from: "2026-09-01", to: "2026-09-08" });
+  });
 });

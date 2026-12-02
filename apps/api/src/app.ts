@@ -900,6 +900,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
     platformAdminRoutes({
       allowlist: env.platformAdminEmails,
       store: adminDatabase ? createPlatformAdminStore(adminDatabase.prisma) : null,
+      prisma,
       getSession: async (headers) => {
         const session = await auth.api.getSession({ headers });
         if (!session?.user.email) return null;

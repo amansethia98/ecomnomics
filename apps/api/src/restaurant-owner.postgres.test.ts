@@ -215,10 +215,11 @@ describePostgres("owner metrics read (PostgreSQL)", () => {
     expect(body.error).toBe("Restaurant not found.");
 
     const guessed = await call(restaurantA, ids.a.user, `&outletIds=${outletB}`);
-    expect(guessed.status).toBe(422);
+    expect(guessed.status).toBe(404);
     const guessBody = (await guessed.json()) as { error: string };
-    expect(guessBody.error).toBe("Outlet is not part of this restaurant.");
+    expect(guessBody.error).toBe("Restaurant not found.");
     expect(JSON.stringify(guessBody)).not.toContain("999");
+    expect(JSON.stringify(guessBody)).not.toContain(outletB);
 
     const own = await call(restaurantA, ids.a.user);
     expect(own.status).toBe(200);
