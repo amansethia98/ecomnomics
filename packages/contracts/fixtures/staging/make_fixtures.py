@@ -75,3 +75,36 @@ write("swiggy-offers.json", "offers", "swiggy", "S-TEST-0001", "2026-03-02", "20
     s_cycle("swiggy", "Item level discounts and Cashbacks", "Item level discounts and Cashbacks", None, 50.0, 3, 9000, None, None, None, None),
     s_cycle("toing", "TESTSAVE", "TESTSAVE [Flat 60 off]", "TESTSAVE", 100.0, 2, 12000, None, None, "2026-03-01 to 2026-03-31", "New"),
 ])
+
+
+def ads_day(date, spend, sales, ad_orders, total_orders, delivery):
+    return dict(platform="zomato", date=date, adSpendPaise=spend, adSalesPaise=sales, adOrders=ad_orders,
+                roi=round(sales / spend, 2) if spend else None, impressions=1000, menuVisits=50,
+                adOrdersPct=round(ad_orders * 100 / total_orders, 2) if total_orders else None,
+                deliveryPct=delivery, totalSalesPaise=total_orders * 30000, totalOrders=total_orders,
+                productIds="1,2", definition="ads_portal_attributed", source="zomato_ads_portal")
+
+
+# The window asks for 4 days; the portal only offered 3 (the last is not out yet), so 2026-03-05 has no row.
+write("zomato-ads-daily.json", "ads_daily", "zomato", "Z-TEST-0001", "2026-03-02", "2026-03-06", "day", [
+    ads_day("2026-03-02", 100000, 150000, 3, 20, 116.0),
+    ads_day("2026-03-03", 100000, 50000, 1, 25, 98.5),
+    ads_day("2026-03-04", 0, 0, 0, 18, 0.0),
+])
+
+
+def item(date, name, qty, price, orders, rating):
+    return dict(platform="zomato", date=date, itemName=name, category="Sample Rolls", subcategory="Veg",
+                qtySold=qty, unitPricePaise=price, ordersWithItem=orders,
+                qtyPerOrder=round(qty / orders, 2) if orders else None, itemRating=rating,
+                source="zomato_item_sales_report")
+
+
+# 2026-03-04 sold nothing (no rows: a real zero). The roll is renamed to a wrap on 2026-03-03.
+# A 0.0 rating means no rating that day.
+write("zomato-items-daily.json", "items_daily", "zomato", "Z-TEST-0001", "2026-03-02", "2026-03-05", "day", [
+    item("2026-03-02", "Sample Paneer Roll", 4, 15000, 3, 4.5),
+    item("2026-03-02", "Sample Masala Fries", 2, 9000, 2, 0.0),
+    item("2026-03-03", "Sample Paneer Wrap", 3, 16000, 3, None),
+    item("2026-03-03", "Sample Masala Fries", 6, 10000, 4, 4.0),
+])

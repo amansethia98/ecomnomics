@@ -1,9 +1,17 @@
 import { createHash } from "node:crypto";
-import type { StagedOfferDailyRow, StagedOfferRow, StagingReport } from "@rakazo/contracts";
+import type {
+  StagedAdsDailyRow,
+  StagedItemDailyRow,
+  StagedOfferDailyRow,
+  StagedOfferRow,
+  StagingReport,
+} from "@rakazo/contracts";
 import {
   civilDays,
   STAGING_REPORTS,
   STAGING_SCHEMA_VERSION,
+  StagedAdsDailyRowSchema,
+  StagedItemDailyRowSchema,
   StagedOfferDailyRowSchema,
   StagedOfferRowSchema,
   StagingEnvelopeSchema,
@@ -171,7 +179,11 @@ export async function ingestStagingReport(
   const planned =
     report === "offers"
       ? planOfferRows(envelope.rows, envelope)
-      : planOfferDailyRows(envelope.rows, envelope);
+      : report === "offers_daily"
+        ? planOfferDailyRows(envelope.rows, envelope)
+        : report === "ads_daily"
+          ? planAdsRows(envelope.rows, envelope)
+          : planItemRows(envelope.rows, envelope);
 
   return db.$transaction(async (tx) => {
     await lockMetricWindow(
@@ -218,7 +230,11 @@ export async function ingestStagingReport(
     const counts =
       report === "offers"
         ? await writeOfferRows(tx, envelope, planned, common, base.fetchedAt)
-        : await writeOfferDailyRows(tx, envelope, planned, common, base.fetchedAt);
+        : report === "offers_daily"
+          ? await writeOfferDailyRows(tx, envelope, planned, common, base.fetchedAt)
+          : report === "ads_daily"
+            ? await writeAdsRows(tx, envelope, planned, common, base.fetchedAt)
+            : await writeItemRows(tx, envelope, planned, common, base.fetchedAt);
     const coverage = await writeCoverage(tx, scope, envelope, report, imported.id, planned);
     await tx.stagingImport.update({
       where: { id: imported.id },
@@ -380,6 +396,74 @@ function planOfferDailyRows(
   return planned;
 }
 
+function assertDayInFile(date: string, envelope: EnvelopeLike): void {
+  if (date < envelope.periodStart || date >= envelope.periodEnd) {
+    fail("invalid_rows", 422, "A row's date is outside the file's period.");
+  }
+}
+
+function planAdsRows(rows: Array<Record<string, unknown>>, envelope: EnvelopeLike): PlannedRow[] {
+  if (envelope.platform !== "zomato") {
+    fail("invalid_rows", 422, "Ads portal files are Zomato only.");
+  }
+  const parsed = parseRows<StagedAdsDailyRow>(rows, StagedAdsDailyRowSchema);
+  const planned = parsed.map((row) => {
+    assertDayInFile(row.date, envelope);
+    const values = {
+      definition: row.definition,
+      adSpendPaise: row.adSpendPaise ?? null,
+      adSalesPaise: row.adSalesPaise ?? null,
+      totalSalesPaise: row.totalSalesPaise ?? null,
+      adOrders: row.adOrders ?? null,
+      impressions: row.impressions ?? null,
+      menuVisits: row.menuVisits ?? null,
+      totalOrders: row.totalOrders ?? null,
+      roi: pct(row.roi),
+      adOrdersPct: pct(row.adOrdersPct),
+      deliveryPct: pct(row.deliveryPct),
+      productIds: text(row.productIds),
+      source: text(row.source) ?? "zomato_ads_portal",
+    };
+    return {
+      key: [row.date, values.definition].join("\u0000"),
+      values,
+      data: { ...values, date: day(row.date) },
+    };
+  });
+  assertUniqueKeys(planned);
+  return planned;
+}
+
+function planItemRows(rows: Array<Record<string, unknown>>, envelope: EnvelopeLike): PlannedRow[] {
+  if (envelope.platform !== "zomato") {
+    fail("invalid_rows", 422, "Item sales files are Zomato only.");
+  }
+  const parsed = parseRows<StagedItemDailyRow>(rows, StagedItemDailyRowSchema);
+  const planned = parsed.map((row) => {
+    assertDayInFile(row.date, envelope);
+    const rating = row.itemRating == null || row.itemRating <= 0 ? null : row.itemRating;
+    const values = {
+      itemName: row.itemName.trim(),
+      category: text(row.category) ?? "",
+      subcategory: text(row.subcategory) ?? "",
+      qtySold: row.qtySold ?? null,
+      unitPricePaise: row.unitPricePaise ?? null,
+      ordersWithItem: row.ordersWithItem ?? null,
+      qtyPerOrder: pct(row.qtyPerOrder),
+      // 0.00 in the file means no rating that day.
+      itemRating: rating == null ? null : Number(rating.toFixed(2)),
+      source: text(row.source) ?? "zomato_item_sales_report",
+    };
+    return {
+      key: [row.date, values.itemName, values.category, values.subcategory].join("\u0000"),
+      values,
+      data: { ...values, date: day(row.date) },
+    };
+  });
+  assertUniqueKeys(planned);
+  return planned;
+}
+
 interface WriteCounts {
   written: number;
   superseded: number;
@@ -499,6 +583,93 @@ async function writeOfferDailyRows(
   };
 }
 
+/** Ads days are superseded only for the dates the new file has: a day the portal did not offer is not a vanished row. */
+async function writeAdsRows(
+  tx: Tx,
+  envelope: EnvelopeLike,
+  planned: PlannedRow[],
+  common: Record<string, unknown>,
+  at: Date,
+): Promise<WriteCounts> {
+  const dates = [...new Set(planned.map((row) => dayText(row.data.date as Date)))].map(day);
+  const stored =
+    dates.length === 0
+      ? []
+      : await tx.adsPortalDaily.findMany({
+          where: {
+            outletId: common.outletId as string,
+            platform: envelope.platform,
+            date: { in: dates },
+            supersededAt: null,
+          },
+        });
+  const plan = diff(
+    stored,
+    (row) => [dayText(row.date as Date), row.definition].join("\u0000"),
+    planned,
+  );
+  if (plan.supersedeIds.length > 0) {
+    await tx.adsPortalDaily.updateMany({
+      where: { id: { in: plan.supersedeIds } },
+      data: { supersededAt: at },
+    });
+  }
+  if (plan.inserts.length > 0) {
+    await tx.adsPortalDaily.createMany({
+      data: plan.inserts.map(
+        (row) => ({ ...common, ...row.data }) as Prisma.AdsPortalDailyCreateManyInput,
+      ),
+    });
+  }
+  return {
+    written: plan.inserts.length,
+    superseded: plan.supersedeIds.length,
+    unchanged: plan.unchanged,
+  };
+}
+
+/** The item file covers every day of its period: an item missing on a day sold 0, so its old row is superseded. */
+async function writeItemRows(
+  tx: Tx,
+  envelope: EnvelopeLike,
+  planned: PlannedRow[],
+  common: Record<string, unknown>,
+  at: Date,
+): Promise<WriteCounts> {
+  const stored = await tx.itemDailySale.findMany({
+    where: {
+      outletId: common.outletId as string,
+      platform: envelope.platform,
+      date: { gte: day(envelope.periodStart), lt: day(envelope.periodEnd) },
+      supersededAt: null,
+    },
+  });
+  const plan = diff(
+    stored,
+    (row) =>
+      [dayText(row.date as Date), row.itemName, row.category, row.subcategory].join("\u0000"),
+    planned,
+  );
+  if (plan.supersedeIds.length > 0) {
+    await tx.itemDailySale.updateMany({
+      where: { id: { in: plan.supersedeIds } },
+      data: { supersededAt: at },
+    });
+  }
+  if (plan.inserts.length > 0) {
+    await tx.itemDailySale.createMany({
+      data: plan.inserts.map(
+        (row) => ({ ...common, ...row.data }) as Prisma.ItemDailySaleCreateManyInput,
+      ),
+    });
+  }
+  return {
+    written: plan.inserts.length,
+    superseded: plan.supersedeIds.length,
+    unchanged: plan.unchanged,
+  };
+}
+
 /**
  * Marks each day the file covered. The state comes from the current stored
  * rows, so another cycle's rows for the same day are never hidden as zero.
@@ -511,12 +682,31 @@ async function writeCoverage(
   importId: string,
   planned: PlannedRow[],
 ): Promise<IngestStagingResult["coverage"]> {
-  const dates = new Set(civilDays(envelope.periodStart, envelope.periodEnd));
-  if (report === "offers_daily") {
+  // Ads: only the days the portal returned are covered. A day it did not
+  // offer (not out yet, before ads started) stays without a mark: no data.
+  const dates =
+    report === "ads_daily"
+      ? new Set<string>()
+      : new Set(civilDays(envelope.periodStart, envelope.periodEnd));
+  if (report === "offers_daily" || report === "ads_daily") {
     for (const row of planned) dates.add(dayText(row.data.date as Date));
   }
   const withRows = new Set<string>();
-  if (report === "offers_daily") {
+  if (report === "ads_daily") {
+    for (const date of dates) withRows.add(date);
+  } else if (report === "items_daily") {
+    const rows = await tx.itemDailySale.findMany({
+      where: {
+        outletId: envelope.outletId,
+        platform: envelope.platform,
+        supersededAt: null,
+        date: { in: [...dates].map(day) },
+      },
+      select: { date: true },
+      distinct: ["date"],
+    });
+    for (const row of rows) withRows.add(dayText(row.date));
+  } else if (report === "offers_daily") {
     const rows = await tx.offerDailyRow.findMany({
       where: {
         outletId: envelope.outletId,

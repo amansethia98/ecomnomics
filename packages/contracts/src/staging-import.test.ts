@@ -2,10 +2,15 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  ADS_DEFINITIONS,
   civilDays,
   coverageForRange,
   offerDailyTotals,
+  rollupAdsPortal,
+  rollupItemSales,
   rollupOfferRows,
+  StagedAdsDailyRowSchema,
+  StagedItemDailyRowSchema,
   StagedOfferDailyRowSchema,
   StagedOfferRowSchema,
   StagingEnvelopeSchema,
@@ -20,7 +25,13 @@ function sha(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-const FIXTURES = ["zomato-offers.json", "zomato-offers-daily.json", "swiggy-offers.json"];
+const FIXTURES = [
+  "zomato-offers.json",
+  "zomato-offers-daily.json",
+  "swiggy-offers.json",
+  "zomato-ads-daily.json",
+  "zomato-items-daily.json",
+];
 
 describe("staging envelope", () => {
   it.each(FIXTURES)("rebuilds the fetch job's rowsSha256 for %s", (name) => {
@@ -50,6 +61,12 @@ describe("staging envelope", () => {
     }
     for (const row of JSON.parse(fixture("zomato-offers-daily.json")).rows) {
       StagedOfferDailyRowSchema.parse(row);
+    }
+    for (const row of JSON.parse(fixture("zomato-ads-daily.json")).rows) {
+      StagedAdsDailyRowSchema.parse(row);
+    }
+    for (const row of JSON.parse(fixture("zomato-items-daily.json")).rows) {
+      StagedItemDailyRowSchema.parse(row);
     }
   });
 });
@@ -145,5 +162,95 @@ describe("coverage", () => {
       "2026-03-01",
     ]);
     expect(civilDays("2026-03-02", "2026-03-02")).toEqual([]);
+  });
+});
+
+describe("ads portal rebuild maths", () => {
+  const ads = (date: string, spend: number, sales: number, adOrders: number, total: number) => ({
+    date,
+    definition: "ads_portal_attributed",
+    adSpendPaise: spend,
+    adSalesPaise: sales,
+    totalSalesPaise: total * 30_000,
+    adOrders,
+    impressions: 1_000,
+    menuVisits: 50,
+    totalOrders: total,
+    deliveryPct: 116,
+  });
+
+  it("rebuilds ROI and ad-orders % from sums, and keeps delivery % per day", () => {
+    const total = rollupAdsPortal([
+      ads("2026-03-02", 100_000, 150_000, 3, 20),
+      ads("2026-03-03", 100_000, 50_000, 1, 25),
+      ads("2026-03-04", 0, 0, 0, 18),
+    ]);
+    // 200,000 / 200,000 = 1.00, not the average of 1.5, 0.5 and nothing.
+    expect(total.roi).toBe(1);
+    // 4 / 63 orders.
+    expect(total.adOrdersPct).toBe(6.35);
+    expect(total.deliveryPct).toBeNull();
+    expect(total.label).toBe(ADS_DEFINITIONS.ads_portal_attributed.label);
+    expect(rollupAdsPortal([ads("2026-03-02", 100_000, 150_000, 3, 20)]).deliveryPct).toBe(116);
+    expect(rollupAdsPortal([ads("2026-03-04", 0, 0, 0, 18)]).roi).toBeNull();
+  });
+
+  it("never adds the business-report ads to the ads-portal ads", () => {
+    expect(() =>
+      rollupAdsPortal([
+        ads("2026-03-02", 100_000, 150_000, 3, 20),
+        { ...ads("2026-03-02", 100_000, 900_000, 24, 20), definition: "ads_business_report" },
+      ]),
+    ).toThrow(/never added together/);
+    expect(ADS_DEFINITIONS.ads_business_report.label).not.toBe(
+      ADS_DEFINITIONS.ads_portal_attributed.label,
+    );
+    expect(ADS_DEFINITIONS.ads_business_report.store).toBe("restaurant_metric_values");
+    expect(ADS_DEFINITIONS.ads_portal_attributed.store).toBe("ads_portal_daily");
+  });
+});
+
+describe("item rebuild maths", () => {
+  const item = (date: string, name: string, qty: number, price: number, orders: number) => ({
+    date,
+    itemName: name,
+    category: "Sample Rolls",
+    subcategory: "Veg",
+    qtySold: qty,
+    unitPricePaise: price,
+    ordersWithItem: orders,
+    itemRating: null as number | null,
+  });
+
+  it("weights the unit price by quantity and labels revenue as an estimate", () => {
+    const total = rollupItemSales([
+      item("2026-03-02", "Sample Masala Fries", 2, 9_000, 2),
+      item("2026-03-03", "Sample Masala Fries", 6, 10_000, 4),
+    ]);
+    expect(total.qtySold).toBe(8);
+    expect(total.ordersWithItem).toBe(6);
+    // 8 / 6 = 1.33, not the average of 1 and 1.5.
+    expect(total.qtyPerOrder).toBe(1.33);
+    // (2 x 9,000 + 6 x 10,000) / 8 = 9,750.
+    expect(total.unitPricePaise).toBe(9_750);
+    expect(total.estimatedRevenuePaise).toBe(78_000);
+    expect(total.revenueIsEstimate).toBe(true);
+  });
+
+  it("does not add orders-with-item across items, and keeps ratings as day values", () => {
+    const total = rollupItemSales([
+      { ...item("2026-03-02", "Sample Paneer Roll", 4, 15_000, 3), itemRating: 4.5 },
+      item("2026-03-02", "Sample Masala Fries", 2, 9_000, 2),
+    ]);
+    expect(total.qtySold).toBe(6);
+    expect(total.ordersWithItem).toBeNull();
+    expect(total.qtyPerOrder).toBeNull();
+    expect(total.latestRating).toBeNull();
+    expect(
+      rollupItemSales([
+        { ...item("2026-03-02", "Sample Paneer Roll", 4, 15_000, 3), itemRating: 4.5 },
+        { ...item("2026-03-03", "Sample Paneer Roll", 1, 15_000, 1), itemRating: 3.5 },
+      ]).latestRating,
+    ).toEqual({ date: "2026-03-03", rating: 3.5 });
   });
 });

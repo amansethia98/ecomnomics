@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { coverageForRange, offerDailyTotals, stagingRowsCanonicalJson } from "@rakazo/contracts";
+import {
+  coverageForRange,
+  offerDailyTotals,
+  rollupAdsPortal,
+  stagingRowsCanonicalJson,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createDb,
@@ -70,9 +75,45 @@ function zDay(date: string, key: string, delivered: number, promo: number): Row 
   };
 }
 
+function adsDay(date: string, spend: number, sales: number, adOrders: number): Row {
+  return {
+    platform: "zomato",
+    date,
+    adSpendPaise: spend,
+    adSalesPaise: sales,
+    adOrders,
+    roi: spend ? Math.round((sales / spend) * 100) / 100 : null,
+    impressions: 1000,
+    menuVisits: 50,
+    adOrdersPct: null,
+    deliveryPct: 100,
+    totalSalesPaise: 600_000,
+    totalOrders: 20,
+    productIds: "1,2",
+    definition: "ads_portal_attributed",
+    source: "zomato_ads_portal",
+  };
+}
+
+function itemDay(date: string, name: string, qty: number): Row {
+  return {
+    platform: "zomato",
+    date,
+    itemName: name,
+    category: "Sample Rolls",
+    subcategory: "Veg",
+    qtySold: qty,
+    unitPricePaise: 10_000,
+    ordersWithItem: qty,
+    qtyPerOrder: 1,
+    itemRating: null,
+    source: "zomato_item_sales_report",
+  };
+}
+
 function envelope(
   outletId: string,
-  report: "offers" | "offers_daily",
+  report: "offers" | "offers_daily" | "ads_daily" | "items_daily",
   start: string,
   end: string,
   rows: Row[],
@@ -86,12 +127,12 @@ function envelope(
     outletId,
     platformOutletId: "Z-TEST-0001",
     granularity: report === "offers" ? "payout_cycle" : "day",
+    source: report === "ads_daily" ? "zomato_ads_portal" : "payout_workbook",
     periodStart: start,
     periodEnd: end,
     periodEndExclusive: true,
     fetchedAt: "2026-04-01T03:00:00+05:30",
     runId: "test-run",
-    source: "payout_workbook",
     rowCount: rows.length,
     rowsSha256: sha(stagingRowsCanonicalJson(JSON.stringify({ rows }))),
     previousRowsSha256: null,
@@ -475,12 +516,218 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
     expect(version.body.code).toBe("unsupported_schema_version");
   });
 
+  it("stores ads-portal days apart from the business report's ads, never summed", async () => {
+    // The business report's ads for the same day, as the existing import stores them.
+    await runAsSystem("business report ads fixture", () =>
+      ownerDb.metricValue.createMany({
+        data: [
+          ["ad_spend_paise", 100_000],
+          ["ads_sales_paise", 900_000],
+          ["ad_orders", 24],
+        ].map(([key, value]) => ({
+          restaurantId: restaurantA,
+          spaceId: spaceA,
+          outletId: outletA,
+          platform: "zomato",
+          granularity: "day",
+          periodStart: new Date("2026-03-02T00:00:00.000Z"),
+          periodEnd: new Date("2026-03-03T00:00:00.000Z"),
+          key: String(key),
+          value: Number(value),
+          runId: "business-report",
+          source: "business-report",
+          capturedAt: new Date("2026-03-03T03:00:00.000Z"),
+        })),
+      }),
+    );
+    const result = await post(fixture("zomato-ads-daily.json", outletA));
+    expect(result.body).toMatchObject({ status: "stored", written: 3 });
+    expect(result.body.coverage).toEqual({ days: 3, hasRows: 3, emptyConfirmed: 0 });
+
+    const business = await asA(() =>
+      db.metricValue.findMany({
+        where: { outletId: outletA, key: { in: ["ads_sales_paise", "ad_orders"] } },
+      }),
+    );
+    expect(business.map((row) => Number(row.value)).sort((a, b) => a - b)).toEqual([24, 900_000]);
+    const portal = await asA(() =>
+      db.adsPortalDaily.findMany({ where: { outletId: outletA, supersededAt: null } }),
+    );
+    expect(portal.every((row) => row.definition === "ads_portal_attributed")).toBe(true);
+    const day2 = portal.find((row) => row.date.toISOString().startsWith("2026-03-02"));
+    expect(Number(day2?.adSalesPaise)).toBe(150_000);
+    expect(Number(day2?.deliveryPct)).toBe(116);
+    const total = rollupAdsPortal(
+      portal.map((row) => ({
+        date: row.date.toISOString().slice(0, 10),
+        definition: row.definition,
+        adSpendPaise: Number(row.adSpendPaise),
+        adSalesPaise: Number(row.adSalesPaise),
+        totalSalesPaise: Number(row.totalSalesPaise),
+        adOrders: row.adOrders,
+        impressions: row.impressions,
+        menuVisits: row.menuVisits,
+        totalOrders: row.totalOrders,
+        deliveryPct: row.deliveryPct == null ? null : Number(row.deliveryPct),
+      })),
+    );
+    expect(total).toMatchObject({ adSalesPaise: 200_000, adOrders: 4, roi: 1, deliveryPct: null });
+    expect(() =>
+      rollupAdsPortal([
+        {
+          date: "2026-03-02",
+          definition: "ads_business_report",
+          adSpendPaise: 100_000,
+          adSalesPaise: 900_000,
+          totalSalesPaise: null,
+          adOrders: 24,
+          impressions: null,
+          menuVisits: null,
+          totalOrders: null,
+          deliveryPct: null,
+        },
+      ]),
+    ).toThrow(/never added together/);
+    // The table only holds the portal definition.
+    await expect(
+      asA(() =>
+        db.adsPortalDaily.create({
+          data: {
+            restaurantId: restaurantA,
+            spaceId: spaceA,
+            outletId: outletA,
+            platform: "zomato",
+            date: new Date("2026-03-20"),
+            definition: "ads_business_report",
+            source: "test",
+          },
+        }),
+      ),
+    ).rejects.toThrow();
+
+    // The portal did not offer 2026-03-05 yet: no data, not zero.
+    const stored = await asA(() =>
+      readStagingCoverage(
+        db,
+        { restaurantId: restaurantA, spaceId: spaceA, userId: userA },
+        {
+          outletId: outletA,
+          platform: "zomato",
+          report: "ads_daily",
+          from: "2026-03-02",
+          to: "2026-03-06",
+        },
+      ),
+    );
+    expect(coverageForRange("2026-03-02", "2026-03-06", stored).map((day) => day.state)).toEqual([
+      "has_rows",
+      "has_rows",
+      "has_rows",
+      "missing",
+    ]);
+  });
+
+  it("restates an ads day and keeps days the new file does not have", async () => {
+    const result = await post(
+      envelope(
+        outletA,
+        "ads_daily",
+        "2026-03-04",
+        "2026-03-07",
+        [adsDay("2026-03-04", 10_000, 30_000, 1), adsDay("2026-03-05", 20_000, 0, 0)],
+        { fetchedAt: "2026-04-03T03:00:00+05:30" },
+      ),
+    );
+    expect(result.body).toMatchObject({ status: "stored", written: 2, superseded: 1 });
+    const all = await asA(() => db.adsPortalDaily.findMany({ where: { outletId: outletA } }));
+    const current = all.filter((row) => row.supersededAt === null);
+    expect(current.map((row) => row.date.toISOString().slice(0, 10)).sort()).toEqual([
+      "2026-03-02",
+      "2026-03-03",
+      "2026-03-04",
+      "2026-03-05",
+    ]);
+    const history = all.filter((row) => row.supersededAt !== null);
+    expect(history.map((row) => Number(row.adSpendPaise))).toEqual([0]);
+  });
+
+  it("stores item days: rating 0.00 is null, a renamed item is new, a day with no rows is zero", async () => {
+    const result = await post(fixture("zomato-items-daily.json", outletA));
+    expect(result.body).toMatchObject({ status: "stored", written: 4 });
+    expect(result.body.coverage).toEqual({ days: 3, hasRows: 2, emptyConfirmed: 1 });
+    const rows = await asA(() =>
+      db.itemDailySale.findMany({ where: { outletId: outletA, supersededAt: null } }),
+    );
+    expect(new Set(rows.map((row) => row.itemName))).toEqual(
+      new Set(["Sample Paneer Roll", "Sample Paneer Wrap", "Sample Masala Fries"]),
+    );
+    const unrated = rows.find(
+      (row) =>
+        row.itemName === "Sample Masala Fries" && row.date.toISOString().startsWith("2026-03-02"),
+    );
+    expect(unrated?.itemRating).toBeNull();
+    const stored = await asA(() =>
+      readStagingCoverage(
+        db,
+        { restaurantId: restaurantA, spaceId: spaceA, userId: userA },
+        {
+          outletId: outletA,
+          platform: "zomato",
+          report: "items_daily",
+          from: "2026-03-02",
+          to: "2026-03-06",
+        },
+      ),
+    );
+    expect(coverageForRange("2026-03-02", "2026-03-06", stored).map((day) => day.state)).toEqual([
+      "has_rows",
+      "has_rows",
+      "empty_confirmed",
+      "missing",
+    ]);
+  });
+
+  it("supersedes an item that a re-sent day no longer has", async () => {
+    const result = await post(
+      envelope(
+        outletA,
+        "items_daily",
+        "2026-03-03",
+        "2026-03-04",
+        [itemDay("2026-03-03", "Sample Paneer Wrap", 3)],
+        { fetchedAt: "2026-04-03T03:00:00+05:30" },
+      ),
+    );
+    // The wrap's price and orders differ from the fixture, so it is restated; the fries vanished.
+    expect(result.body).toMatchObject({ status: "stored", superseded: 2, written: 1 });
+    const current = await asA(() =>
+      db.itemDailySale.findMany({
+        where: { outletId: outletA, supersededAt: null, date: new Date("2026-03-03") },
+      }),
+    );
+    expect(current.map((row) => row.itemName)).toEqual(["Sample Paneer Wrap"]);
+    expect(
+      await asA(() =>
+        db.itemDailySale.count({ where: { outletId: outletA, date: new Date("2026-03-03") } }),
+      ),
+    ).toBe(3);
+    const outside = await post(
+      envelope(outletA, "items_daily", "2026-03-03", "2026-03-04", [
+        itemDay("2026-03-09", "Sample Paneer Wrap", 1),
+      ]),
+    );
+    expect(outside.status).toBe(422);
+    expect(outside.body.code).toBe("invalid_rows");
+  });
+
   it("keeps staged rows inside their space (RLS)", async () => {
     for (const read of [
       () => db.offerCampaignRow.count({ where: { outletId: outletA } }),
       () => db.offerDailyRow.count({ where: { outletId: outletA } }),
       () => db.stagingImport.count({ where: { outletId: outletA } }),
       () => db.stagingCoverageDay.count({ where: { outletId: outletA } }),
+      () => db.adsPortalDaily.count({ where: { outletId: outletA } }),
+      () => db.itemDailySale.count({ where: { outletId: outletA } }),
     ]) {
       expect(await asA(read)).toBeGreaterThan(0);
       expect(await asB(read)).toBe(0);

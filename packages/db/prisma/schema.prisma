@@ -2789,6 +2789,8 @@ model Restaurant {
   stagingImports    StagingImport[]
   offerDailyRows    OfferDailyRow[]
   stagingCoverage   StagingCoverageDay[]
+  adsPortalDays     AdsPortalDaily[]
+  itemDailySales    ItemDailySale[]
   ownerLicence    OwnerLicence?
   dataHealthDays  DataHealthDay[]
 
@@ -2829,6 +2831,8 @@ model Outlet {
   stagingImports      StagingImport[]
   offerDailyRows      OfferDailyRow[]
   stagingCoverage     StagingCoverageDay[]
+  adsPortalDays       AdsPortalDaily[]
+  itemDailySales      ItemDailySale[]
   dataHealthDays      DataHealthDay[]
 
   @@unique([id, spaceId])
@@ -3355,6 +3359,8 @@ model StagingImport {
   offerRows          OfferCampaignRow[]
   offerDailyRows     OfferDailyRow[]
   coverageDays       StagingCoverageDay[]
+  adsPortalDays      AdsPortalDaily[]
+  itemDailySales     ItemDailySale[]
 
   @@index([spaceId], map: "staging_imports_space_idx")
   @@index([outletId, platform, report, periodStart, periodEnd, fetchedAt], map: "staging_imports_window_idx")
@@ -3395,6 +3401,84 @@ model OfferDailyRow {
   @@index([restaurantId, outletId, platform, date], map: "offer_daily_rows_owner_read_idx")
   @@index([stagingImportId], map: "offer_daily_rows_import_idx")
   @@map("offer_daily_rows")
+}
+
+/// Zomato ads portal, one day per row. definition is always ads_portal_attributed:
+/// the narrower, ad-attributed measure. The business report's ads stay in
+/// restaurant_metric_values (ads_business_report); never add the two together.
+/// Current rows are unique on (outlet, platform, date, definition) where supersededAt is null (SQL).
+model AdsPortalDaily {
+  id              String         @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId         String
+  outletId        String
+  outlet          Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform        String
+  date            DateTime       @db.Date
+  definition      String         @default("ads_portal_attributed")
+  adSpendPaise    Decimal?       @db.Decimal(20, 0)
+  adSalesPaise    Decimal?       @db.Decimal(20, 0)
+  totalSalesPaise Decimal?       @db.Decimal(20, 0)
+  adOrders        Int?
+  impressions     Int?
+  menuVisits      Int?
+  totalOrders     Int?
+  /// Not summable: rebuild as sum of ad sales / sum of ad spend.
+  roi             Decimal?       @db.Decimal(12, 4)
+  /// Not summable: rebuild as sum of ad orders / sum of total orders x 100.
+  adOrdersPct     Decimal?       @db.Decimal(9, 4)
+  /// Budget delivery %, day only. Can exceed 100; its target is not exposed.
+  deliveryPct     Decimal?       @db.Decimal(9, 4)
+  productIds      String?
+  source          String
+  stagingImportId String?
+  stagingImport   StagingImport? @relation(fields: [stagingImportId], references: [id], onDelete: SetNull)
+  supersededAt    DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([spaceId], map: "ads_portal_daily_space_idx")
+  @@index([restaurantId, outletId, platform, date], map: "ads_portal_daily_owner_read_idx")
+  @@index([stagingImportId], map: "ads_portal_daily_import_idx")
+  @@map("ads_portal_daily")
+}
+
+/// Zomato item sales, one item per day. No item id in the file, so a renamed item is a
+/// new item. No row on a covered day means 0 sold. Current rows are unique on
+/// (outlet, platform, date, itemName, category, subcategory) where supersededAt is null (SQL).
+model ItemDailySale {
+  id              String         @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId         String
+  outletId        String
+  outlet          Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform        String
+  date            DateTime       @db.Date
+  itemName        String
+  category        String         @default("")
+  subcategory     String         @default("")
+  qtySold         Int?
+  /// Menu price that day. Not summable: qty-weighted for a period.
+  unitPricePaise  Decimal?       @db.Decimal(20, 0)
+  /// Summable across days for one item, never across items.
+  ordersWithItem  Int?
+  /// Not summable: rebuild as sum of qty / sum of orders with item.
+  qtyPerOrder     Decimal?       @db.Decimal(12, 4)
+  /// Day value only. The file's 0.00 (no rating) is stored as null.
+  itemRating      Decimal?       @db.Decimal(4, 2)
+  source          String
+  stagingImportId String?
+  stagingImport   StagingImport? @relation(fields: [stagingImportId], references: [id], onDelete: SetNull)
+  supersededAt    DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([spaceId], map: "item_daily_sales_space_idx")
+  @@index([restaurantId, outletId, platform, date], map: "item_daily_sales_owner_read_idx")
+  @@index([stagingImportId], map: "item_daily_sales_import_idx")
+  @@map("item_daily_sales")
 }
 
 /// A civil day a staged report covers. has_rows or empty_confirmed (a real zero).
