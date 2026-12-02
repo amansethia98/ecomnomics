@@ -230,6 +230,25 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
     });
   });
 
+  afterEach(async () => {
+    // These file-backed tests reuse Swiggy/Zomato ids 900001 and 900002. The
+    // unique live-id index now requires the previous test's outlet to be closed
+    // first. The beforeAll outlets use z-1/s-1 and are left alone.
+    await runAsSystem("free reused payout fixture ids", async () => {
+      await ownerDb.outlet.updateMany({
+        where: {
+          status: { not: "closed" },
+          OR: [{ swiggyRid: "900001" }, { zomatoResId: "900002" }],
+        },
+        data: {
+          status: "closed",
+          closedOn: new Date("2020-01-01T00:00:00.000Z"),
+          active: false,
+        },
+      });
+    });
+  });
+
   afterAll(async () => {
     await runAsSystem("restaurant agent cleanup", async () => {
       await ownerDb.organization.deleteMany({
