@@ -3145,6 +3145,17 @@ class DownloadHoldIdentityTest(unittest.TestCase):
                 proc.wait(timeout=2)
 
         self.addCleanup(_stop)
+        # On a busy runner /proc can still show the starting interpreter for a
+        # moment. Wait until the command line is the hold's before using it.
+        deadline = time.monotonic() + 5
+        while not helper.cmdline_is_our_hold(helper.process_cmdline(proc.pid), downloads):
+            if time.monotonic() > deadline or proc.poll() is not None:
+                break
+            time.sleep(0.02)
+        self.assertTrue(
+            helper.cmdline_is_our_hold(helper.process_cmdline(proc.pid), downloads),
+            "fake hold never showed its command line",
+        )
         self.assertIsNotNone(helper.process_starttime(proc.pid))
         return proc
 
