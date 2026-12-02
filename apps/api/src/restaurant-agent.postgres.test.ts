@@ -17,7 +17,7 @@ import {
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { restaurantAgentRoutes } from "./restaurant-agent-routes.js";
 
 const runtimeUrl = process.env.DATABASE_URL;
@@ -227,6 +227,25 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
       outletB = second.id;
       tokenA = await mintAgentToken(ownerDb, restaurantA.id);
       tokenB = await mintAgentToken(ownerDb, restaurantB.id);
+    });
+  });
+
+  afterEach(async () => {
+    // These file-backed tests reuse Swiggy/Zomato ids 900001 and 900002. The
+    // unique live-id index now requires the previous test's outlet to be closed
+    // first. The beforeAll outlets use z-1/s-1 and are left alone.
+    await runAsSystem("free reused payout fixture ids", async () => {
+      await ownerDb.outlet.updateMany({
+        where: {
+          status: { not: "closed" },
+          OR: [{ swiggyRid: "900001" }, { zomatoResId: "900002" }],
+        },
+        data: {
+          status: "closed",
+          closedOn: new Date("2020-01-01T00:00:00.000Z"),
+          active: false,
+        },
+      });
     });
   });
 
@@ -1961,11 +1980,6 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
       city: "Testcity",
       swiggyRid: "900001",
     });
-    const sheetOutlet = await createOutlet(ownerDb, await restaurantA(), {
-      name: "Test Kitchen",
-      city: "Testcity",
-      swiggyRid: "900001",
-    });
     const body = {
       platform: "swiggy",
       report: "daily",
@@ -1981,6 +1995,25 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
       csv,
       runId: `sheet-csv-${suffix}`,
     });
+    expect(csvResponse.status).toBe(200);
+    const csvFacts = await storedFacts(csvOutlet.id);
+    // Only one live outlet may hold this Swiggy id, so close the csv outlet
+    // before importing the same workbook through a second outlet.
+    await runAsSystem("free 900001 after the csv import", () =>
+      ownerDb.outlet.update({
+        where: { id: csvOutlet.id },
+        data: {
+          status: "closed",
+          closedOn: new Date("2020-01-01T00:00:00.000Z"),
+          active: false,
+        },
+      }),
+    );
+    const sheetOutlet = await createOutlet(ownerDb, await restaurantA(), {
+      name: "Test Kitchen",
+      city: "Testcity",
+      swiggyRid: "900001",
+    });
     const sheetResponse = await call("POST", "/agent/v1/metric-reports", tokenA, {
       ...body,
       outletId: sheetOutlet.id,
@@ -1989,9 +2022,8 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
       rawSha256: createHash("sha256").update(bytes).digest("hex"),
       runId: `sheet-xlsx-${suffix}`,
     });
-    expect(csvResponse.status).toBe(200);
     expect(sheetResponse.status).toBe(200);
-    expect(await storedFacts(csvOutlet.id)).toEqual(await storedFacts(sheetOutlet.id));
+    expect(await storedFacts(sheetOutlet.id)).toEqual(csvFacts);
     expect((await storedFacts(sheetOutlet.id)).values.length).toBeGreaterThan(0);
     expect(storage.objects.size).toBe(storedFiles);
   });
@@ -2224,11 +2256,14 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
     );
     const restaurantId = await restaurantA();
     const outlets: Array<{ outletId: string; response: Response }> = [];
-    for (const run of ["rename-a", "rename-b"]) {
+    for (const [run, rid] of [
+      ["rename-a", "900001"],
+      ["rename-b", "900011"],
+    ] as const) {
       const outlet = await createOutlet(ownerDb, restaurantId, {
         name: "Test Kitchen",
         city: "Testcity",
-        swiggyRid: "900001",
+        swiggyRid: rid,
       });
       const response = await call("POST", "/agent/v1/metric-reports", tokenA, {
         outletId: outlet.id,
@@ -2236,7 +2271,7 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
         report: "daily",
         periodStart: "2026-11-02",
         periodEnd: "2026-11-09",
-        csv,
+        csv: rid === "900001" ? csv : csv.replaceAll("900001", rid),
         runId: `${run}-${suffix}`,
         source: "export",
         capturedAt: "2026-11-09T05:00:00.000Z",

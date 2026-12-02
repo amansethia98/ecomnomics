@@ -109,8 +109,8 @@ describePostgres("owner metrics read (PostgreSQL)", () => {
       const other = await createOutlet(ownerDb, restaurantB, {
         name: "Other",
         city: "Testcity",
-        swiggyRid: "900001",
-        zomatoResId: "900002",
+        swiggyRid: "900003",
+        zomatoResId: "900004",
       });
       outletA1 = first.id;
       outletA2 = second.id;

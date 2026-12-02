@@ -239,8 +239,8 @@ describePostgres("staging import, offers (PostgreSQL)", () => {
         await createOutlet(ownerDb, restaurantB, {
           name: "Other Kitchen",
           city: "Testcity",
-          zomatoResId: "Z-TEST-0001",
-          swiggyRid: "S-TEST-0001",
+          zomatoResId: "Z-TEST-0002",
+          swiggyRid: "S-TEST-0002",
         })
       ).id;
       tokenA = await mintAgentToken(ownerDb, restaurantA, "staging");
