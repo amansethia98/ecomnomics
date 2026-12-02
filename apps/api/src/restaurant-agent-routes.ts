@@ -14,6 +14,7 @@ import {
   isIsoDate,
   ListFetchesQuerySchema,
   LogFetchSchema,
+  MAX_STAGING_REPORT_BYTES,
   MAX_SWIGGY_WORKBOOK_BYTES,
   METRIC_KEYS,
   OpsDeliveryRequestSchema,
@@ -36,6 +37,7 @@ import {
   createReport,
   ingestBusinessReport,
   ingestPayoutReport,
+  ingestStagingReport,
   listMetricFetches,
   listOpsAlerts,
   logMetricFetch,
@@ -106,6 +108,10 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
   app.use(
     "/agent/v1/payout-reports",
     requestBodyLimit(MAX_PAYOUT_REPORT_BYTES, "Request body is too large.", "invalid_body"),
+  );
+  app.use(
+    "/agent/v1/staging-reports",
+    requestBodyLimit(MAX_STAGING_REPORT_BYTES, "Request body is too large.", "invalid_body"),
   );
   app.use("/agent/v1/reports", jsonLimit);
   app.use("/agent/v1/actions", jsonLimit);
@@ -257,6 +263,31 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
       const result = await ingestBusinessReport(options.prisma, scopeOf(c), { ...input, csv });
       const rejected = rejectedFile(c, result);
       if (rejected) return rejected;
+      return c.json(result);
+    } catch (error) {
+      return agentFailure(c, error);
+    }
+  });
+
+  /** One staged file from the fetch job (staging envelope, schemaVersion 1). */
+  app.post("/agent/v1/staging-reports", async (c) => {
+    try {
+      const text = await c.req.text();
+      if (!text.trim()) {
+        throw new RestaurantAgentError("invalid_body", 400, "Send a JSON body.");
+      }
+      const result = await ingestStagingReport(options.prisma, scopeOf(c), text);
+      if (result.status === "rejected_mismatch") {
+        return c.json(
+          {
+            error: result.reason ?? "The file does not match the requested outlet.",
+            code: "file_identity",
+            importId: result.importId,
+            status: result.status,
+          },
+          422,
+        );
+      }
       return c.json(result);
     } catch (error) {
       return agentFailure(c, error);

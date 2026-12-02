@@ -2786,6 +2786,9 @@ model Restaurant {
   opsReportDeliveries OpsReportDelivery[]
   outletDayAnswers OutletDayAnswer[]
   offerCampaignRows OfferCampaignRow[]
+  stagingImports    StagingImport[]
+  offerDailyRows    OfferDailyRow[]
+  stagingCoverage   StagingCoverageDay[]
   ownerLicence    OwnerLicence?
   dataHealthDays  DataHealthDay[]
 
@@ -2823,6 +2826,9 @@ model Outlet {
   opsAlerts           OpsAlert[]
   outletDayAnswers    OutletDayAnswer[]
   offerCampaignRows   OfferCampaignRow[]
+  stagingImports      StagingImport[]
+  offerDailyRows      OfferDailyRow[]
+  stagingCoverage     StagingCoverageDay[]
   dataHealthDays      DataHealthDay[]
 
   @@unique([id, spaceId])
@@ -3269,29 +3275,151 @@ model OutletDayAnswer {
 /// to a live database in Stage 1 until Aman says yes. Current rows have
 /// supersededAt null. Store last-known names and counts only, never a customer id.
 model OfferCampaignRow {
-  id            String     @id @default(cuid())
-  restaurantId  String
-  restaurant    Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
-  spaceId       String
-  outletId      String
-  outlet        Outlet     @relation(fields: [outletId], references: [id], onDelete: Cascade)
-  platform      String
-  periodStart   DateTime   @db.Date
-  periodEnd     DateTime   @db.Date
-  offerName     String
-  offerCode     String?
-  orders        Int?
-  discountPaise Decimal?   @db.Decimal(20, 0)
-  salesPaise    Decimal?   @db.Decimal(20, 0)
-  source        String
-  fetchId       String?
-  supersededAt  DateTime?
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  id                     String         @id @default(cuid())
+  restaurantId           String
+  restaurant             Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId                String
+  outletId               String
+  outlet                 Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform               String
+  periodStart            DateTime       @db.Date
+  periodEnd              DateTime       @db.Date
+  offerName              String
+  offerCode              String?
+  orders                 Int?
+  discountPaise          Decimal?       @db.Decimal(20, 0)
+  salesPaise             Decimal?       @db.Decimal(20, 0)
+  source                 String
+  fetchId                String?
+  /// Staged payout-file columns. Empty text, not null, keeps the current-row key simple.
+  /// Current rows are unique on (outlet, platform, period, channel, offerKey, validity,
+  /// targetCustomers, instance, offerName, offerCode) where supersededAt is null; that partial index is created in SQL.
+  channel                String         @default("")
+  offerKey               String         @default("")
+  validity               String         @default("")
+  /// Numbers an offer the file lists more than once in one block (Swiggy weekly). Part of the key.
+  instance               Int            @default(1)
+  campaignId             String?
+  isNoOffer              Boolean        @default(false)
+  isItemLevel            Boolean        @default(false)
+  targetCustomers        String?
+  /// 0-100. Not summable.
+  restaurantSharePct     Decimal?       @db.Decimal(9, 4)
+  ordersDelivered        Int?
+  /// Swiggy counts discount applications, so one order can sit in two rows: never add across offers.
+  ordersAll              Int?
+  subtotalDeliveredPaise Decimal?       @db.Decimal(20, 0)
+  promoDiscountPaise     Decimal?       @db.Decimal(20, 0)
+  otherDiscountPaise     Decimal?       @db.Decimal(20, 0)
+  gmvPaise               Decimal?       @db.Decimal(20, 0)
+  /// 0-100, as the file shows it. Not summable: rebuild from promo and subtotal.
+  effectiveDiscountPct   Decimal?       @db.Decimal(9, 4)
+  stagingImportId        String?
+  stagingImport          StagingImport? @relation(fields: [stagingImportId], references: [id], onDelete: SetNull)
+  supersededAt           DateTime?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
 
   @@index([spaceId])
   @@index([restaurantId, outletId, platform, periodStart], map: "offer_campaign_rows_owner_read_idx")
+  @@index([stagingImportId], map: "offer_campaign_rows_import_idx")
   @@map("offer_campaign_rows")
+}
+
+/// One staged file the fetch job sent (staging envelope, schemaVersion 1). Kept apart
+/// from metric_fetches so an offers file never counts as a business-report fetch.
+model StagingImport {
+  id                 String               @id @default(cuid())
+  restaurantId       String
+  restaurant         Restaurant           @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId            String
+  outletId           String
+  outlet             Outlet               @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform           String
+  report             String
+  schemaVersion      Int
+  /// stored, skipped (same rows already stored), stale (older than the stored file), rejected_mismatch.
+  status             String
+  reason             String?
+  periodStart        DateTime             @db.Date
+  /// Exclusive.
+  periodEnd          DateTime             @db.Date
+  rowsSha256         String
+  previousRowsSha256 String?
+  rawSha256          String?
+  rowCount           Int
+  written            Int                  @default(0)
+  superseded         Int                  @default(0)
+  runId              String
+  source             String
+  fetchedAt          DateTime
+  createdAt          DateTime             @default(now())
+  offerRows          OfferCampaignRow[]
+  offerDailyRows     OfferDailyRow[]
+  coverageDays       StagingCoverageDay[]
+
+  @@index([spaceId], map: "staging_imports_space_idx")
+  @@index([outletId, platform, report, periodStart, periodEnd, fetchedAt], map: "staging_imports_window_idx")
+  @@map("staging_imports")
+}
+
+/// Per-offer rows by order date from a payout file. A cycle can hold part of a day,
+/// so the current-row key (created in SQL) includes the cycle: sum by date across cycles.
+model OfferDailyRow {
+  id                      String         @id @default(cuid())
+  restaurantId            String
+  restaurant              Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId                 String
+  outletId                String
+  outlet                  Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform                String
+  date                    DateTime       @db.Date
+  cycleStart              DateTime       @db.Date
+  /// Exclusive.
+  cycleEnd                DateTime       @db.Date
+  channel                 String         @default("")
+  offerKey                String
+  campaignId              String?
+  ordersDelivered         Int?
+  ordersAll               Int?
+  subtotalDeliveredPaise  Decimal?       @db.Decimal(20, 0)
+  promoDiscountPaise      Decimal?       @db.Decimal(20, 0)
+  otherDiscountPaise      Decimal?       @db.Decimal(20, 0)
+  restaurantDiscountPaise Decimal?       @db.Decimal(20, 0)
+  source                  String
+  stagingImportId         String?
+  stagingImport           StagingImport? @relation(fields: [stagingImportId], references: [id], onDelete: SetNull)
+  supersededAt            DateTime?
+  createdAt               DateTime       @default(now())
+  updatedAt               DateTime       @updatedAt
+
+  @@index([spaceId], map: "offer_daily_rows_space_idx")
+  @@index([restaurantId, outletId, platform, date], map: "offer_daily_rows_owner_read_idx")
+  @@index([stagingImportId], map: "offer_daily_rows_import_idx")
+  @@map("offer_daily_rows")
+}
+
+/// A civil day a staged report covers. has_rows or empty_confirmed (a real zero).
+/// No row means no data, never zero.
+model StagingCoverageDay {
+  id              String         @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId         String
+  outletId        String
+  outlet          Outlet         @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  platform        String
+  report          String
+  date            DateTime       @db.Date
+  status          String
+  stagingImportId String?
+  stagingImport   StagingImport? @relation(fields: [stagingImportId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@unique([outletId, platform, report, date], map: "staging_coverage_days_day_key")
+  @@index([spaceId], map: "staging_coverage_days_space_idx")
+  @@map("staging_coverage_days")
 }
 
 
