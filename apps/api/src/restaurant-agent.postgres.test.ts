@@ -17,7 +17,7 @@ import {
   runAsSystem,
   runAsTenant,
 } from "@rakazo/db";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { restaurantAgentRoutes } from "./restaurant-agent-routes.js";
 
 const runtimeUrl = process.env.DATABASE_URL;
