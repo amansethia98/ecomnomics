@@ -389,7 +389,7 @@
 .ecomnomics .owner-kpi.owner-kpi-skel {
   grid-row: auto;
   grid-template-rows: none;
-  height: 11.625rem;
+  height: 12.875rem;
 }
 @media (min-width: 768px) {
   .ecomnomics .owner-kpi.owner-kpi-skel {
@@ -495,21 +495,14 @@
   font-size: 0.8125rem;
   line-height: 1.25rem;
   min-width: 0;
-  white-space: nowrap;
 }
 .ecomnomics .owner-kpi-delta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem;
+  column-gap: 0.25rem;
+  row-gap: 0;
   margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-}
-/* On a narrow card the comparison words give way; the page header names the comparison. */
-@container (max-width: 11.5rem) {
-  .ecomnomics .owner-kpi-vs {
-    display: none;
-  }
 }
 /* The two values of a ratio card (AOV, discount per order, charges, commission) stack,
    each platform's line holding its figure and its change, in the rows the other cards

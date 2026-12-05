@@ -23,8 +23,9 @@ const overlapArea = (a: Box, b: Box) =>
 
 /**
  * Where a reason opens: under its dash first, then above, then beside it, taking the first
- * side that fits the window and covers none of the owner card's own text (`obstacles`); if every
- * side covers something, the one that covers least. It never lands on the card's title or figures.
+ * side that fits the window and covers none of the words around it (`obstacles`: figures and
+ * labels alike). If no side is clear, it sits in the nearest open space in the window, often
+ * just outside the packed card. It never lands on a figure or a label when any clear space exists.
  */
 export function placeTip(
   anchor: Box,
@@ -71,28 +72,67 @@ export function placeTip(
       right: spot.left + size.width,
       bottom: spot.top + size.height,
     };
-    // Words hidden count first, a label ten times a figure (a tip over a label is worse than one
-    // over a figure), then how much of them.
+    // Every word is a hard obstacle — a figure as much as a label. A tip that covers either
+    // is worse than one that covers none, then by how much of them.
     return obstacles.reduce((sum, item) => {
       const area = overlapArea(box, item);
-      return area > 0 ? sum + (item.label ? 10_000_000 : 1_000_000) + area : sum;
+      return area > 0 ? sum + 1_000_000 + area : sum;
     }, 0);
   };
+  const inView = (left: number, top: number) =>
+    left >= EDGE &&
+    top >= EDGE &&
+    (!view.width || left + size.width <= view.width - EDGE) &&
+    (!view.height || top + size.height <= view.height - EDGE);
+  const clear = (left: number, top: number, side: TipSide) =>
+    inView(left, top) && covered({ left, top }) === 0 ? { left, top, side } : null;
+
+  for (const spot of spots) {
+    if (!spot.fits) continue;
+    const hit = clear(spot.left, spot.top, spot.side);
+    if (hit) return hit;
+  }
+  // No side is clear: walk off the dash, then scan the window for the nearest open space
+  // (often just outside the packed card).
+  for (let away = STAND_OFF; away <= STAND_OFF * 16; away += STAND_OFF) {
+    const tries: Array<{ side: TipSide; left: number; top: number }> = [
+      { side: "above", left: horizontal, top: anchor.top - GAP - size.height - away },
+      { side: "below", left: horizontal, top: anchor.bottom + GAP + away },
+      { side: "left", left: anchor.left - GAP - size.width - away, top: vertical },
+      { side: "right", left: anchor.right + GAP + away, top: vertical },
+    ];
+    for (const trySpot of tries) {
+      const hit = clear(trySpot.left, trySpot.top, trySpot.side);
+      if (hit) return hit;
+    }
+  }
+  const anchorX = centreX;
+  const anchorY = anchor.top - GAP - size.height;
+  let nearest: { left: number; top: number; side: TipSide } | null = null;
+  let nearestD = Number.POSITIVE_INFINITY;
+  const maxX = Math.max(EDGE, view.width - size.width - EDGE);
+  const maxY = Math.max(EDGE, view.height - size.height - EDGE);
+  for (let top = EDGE; top <= maxY; top += STAND_OFF) {
+    for (let left = EDGE; left <= maxX; left += STAND_OFF) {
+      if (covered({ left, top }) !== 0) continue;
+      const d = (left - anchorX) ** 2 + (top - anchorY) ** 2;
+      if (d >= nearestD) continue;
+      nearestD = d;
+      const side: TipSide =
+        top + size.height <= anchor.top
+          ? "above"
+          : top >= anchor.bottom
+            ? "below"
+            : left + size.width <= anchor.left
+              ? "left"
+              : "right";
+      nearest = { left, top, side };
+    }
+  }
+  if (nearest) return nearest;
   const fitting = spots.filter((spot) => spot.fits);
   const pool = fitting.length > 0 ? fitting : spots.slice(0, 1);
   const best = pool.reduce((pick, spot) => (covered(spot) < covered(pick) ? spot : pick));
-  if (covered(best) === 0) return { left: best.left, top: best.top, side: best.side };
-  // Every side lands on words (a packed table row): stand off from the dash, up or down, until
-  // the tip sits in clear space.
-  for (let away = STAND_OFF; away <= STAND_OFF * 12; away += STAND_OFF) {
-    for (const side of ["above", "below"] as const) {
-      const base = spots.find((spot) => spot.side === side);
-      if (!base) continue;
-      const top = side === "above" ? base.top - away : base.top + away;
-      const inside = top >= EDGE && top + size.height <= view.height - EDGE;
-      if (inside && covered({ left: base.left, top }) === 0) return { left: base.left, top, side };
-    }
-  }
   return { left: best.left, top: best.top, side: best.side };
 }
 

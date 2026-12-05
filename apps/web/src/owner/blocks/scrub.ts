@@ -10,6 +10,20 @@ export function snapIndex(at: number, left: number, slot: number, count: number)
   return Math.min(count - 1, Math.max(0, Math.floor((at - left) / slot)));
 }
 
+/**
+ * Whether the legend figure rolls: never under reduced motion, never while a period is held
+ * (the digits must stay with the label in the same frame), and yes once the scrub lets go or
+ * resets, so the figure rolls back to the latest.
+ */
+export function legendAnimated(
+  tip: number | null,
+  releasing: boolean,
+  motion: { reduced: boolean; canAnimate: boolean },
+): boolean {
+  if (!motion.canAnimate || motion.reduced) return false;
+  return tip == null || releasing;
+}
+
 /** The figure a legend shows: the scrubbed period's, or the latest one when nothing is scrubbed. */
 export function legendValue(
   values: ReadonlyArray<number | null>,

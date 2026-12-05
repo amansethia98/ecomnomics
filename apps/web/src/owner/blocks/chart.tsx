@@ -8,7 +8,15 @@ import { formatNumber } from "./format";
 import { canAnimate } from "./motion";
 import { toneClass, usePlatformName } from "./platforms";
 import type { ScrubPointer } from "./scrub";
-import { legendValue, pointerKind, scrubFeedback, scrubHaptic, scrubKey, snapIndex } from "./scrub";
+import {
+  legendAnimated,
+  legendValue,
+  pointerKind,
+  scrubFeedback,
+  scrubHaptic,
+  scrubKey,
+  snapIndex,
+} from "./scrub";
 
 /** One fixed format per unit for the live legend figure, so a scrub never changes its shape. */
 function flowFigure(value: number, unit: string): { value: number; format: Format } {
@@ -324,6 +332,7 @@ export function TrendChart({
   const frame = useRef(0);
   const lastIndex = useRef<number | null>(null);
   const [pulse, setPulse] = useState(0);
+  const [releasing, setReleasing] = useState(false);
   const dotRefs = useRef<Array<SVGGElement | null>>([]);
   const lastAt = useRef(0);
   // Where the crosshair crosses a line: between two whole periods it follows the line;
@@ -381,7 +390,14 @@ export function TrendChart({
   };
   const letGo = () => {
     cancelAnimationFrame(frame.current);
-    go(null);
+    // Turn the roll on first, then (next frame) return to the latest figure, so NumberFlow
+    // does not apply the new value while `animated` is still off and snap.
+    if (lastIndex.current == null) return;
+    setReleasing(true);
+    frame.current = requestAnimationFrame(() => {
+      setReleasing(false);
+      go(null);
+    });
   };
   useEffect(() => () => cancelAnimationFrame(frame.current), []);
   const onKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -433,9 +449,8 @@ export function TrendChart({
                   value={figure.value}
                   format={figure.format}
                   locales="en-IN"
-                  // While scrubbing the figure is set in the same frame as the period label (a
-                  // roll would lag and blur the digits); it rolls only when the scrub lets go.
-                  animated={tip == null}
+                  // Instant while a period is held; rolls back to the latest on release or reset.
+                  animated={legendAnimated(tip, releasing, { reduced, canAnimate: rolls })}
                   // Quick enough to follow a scrub; one fixed format, so the shape never jumps.
                   transformTiming={{ duration: 220, easing: "ease-out" }}
                   spinTiming={{ duration: 220, easing: "ease-out" }}

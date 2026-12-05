@@ -94,7 +94,9 @@ describe("r8 · 1+2. the boot is one markup, painted the same before and after R
 
 describe("r8 · 3. the scrub legend follows the finger in the same frame", () => {
   it("sets the figure at once while scrubbing and rolls only on release", () => {
-    expect(read("apps/web/src/owner/blocks/chart.tsx")).toMatch(/animated=\{tip == null\}/);
+    expect(read("apps/web/src/owner/blocks/chart.tsx")).toMatch(
+      /animated=\{legendAnimated\(tip, releasing/,
+    );
   });
 });
 
@@ -188,15 +190,7 @@ describe("r8 · 8. a reason never covers the card's own text", () => {
 
 describe("r8 · 8b. a label is covered last", () => {
   const view = { width: 390, height: 844 };
-  const size = { width: 192, height: 34 };
   const dash = { left: 53, right: 135, top: 782, bottom: 810 };
-  it("opens beside over a figure rather than above over a label", () => {
-    const label = { left: 53, right: 78, top: 760, bottom: 776, label: true };
-    const figure = { left: 203, right: 275, top: 790, bottom: 808 };
-    const above = { left: 0, right: 390, top: 400, bottom: 770, label: true };
-    const spot = placeTip(dash, size, view, [label, figure, above]);
-    expect(spot.side).toBe("right");
-  });
   it("stands off from the dash to clear space when every side lands on words", () => {
     const rows = [
       { left: 0, right: 390, top: 740, bottom: 780 },
