@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { AreaSegment } from "./overview-chart-path";
 import {
   areaPath,
   areaSegments,
@@ -7,40 +8,93 @@ import {
   isPartMonth,
   isPartWeek,
   mondayOf,
+  sampleCubicY,
 } from "./overview-chart-path";
+import { overviewFixture } from "./overview-fixture";
+import { sliceDaily, trendGrainRange } from "./overview-labels";
+import type { OverviewPoint } from "./overview-model";
 
-describe("areaPath matches the section 1 / reference tension", () => {
-  it("uses tension 0.18 without halving, clamps to the baseline, and keeps flat spans flat", () => {
-    // Three points, y down as in SVG, baseline 100 (y=0 in data).
-    const xs = [0, 10, 20];
-    const ys = [100, 40, 80];
+function assertSegmentsStayInNeighbors(segments: readonly AreaSegment[], samples = 40) {
+  for (const segment of segments) {
+    const lo = Math.min(segment.y1, segment.y2);
+    const hi = Math.max(segment.y1, segment.y2);
+    for (let i = 0; i <= samples; i++) {
+      const y = sampleCubicY(segment, i / samples);
+      expect(y).toBeGreaterThanOrEqual(lo - 1e-6);
+      expect(y).toBeLessThanOrEqual(hi + 1e-6);
+    }
+  }
+}
+
+function asSeries(
+  daily: readonly OverviewPoint[],
+  id: "total" | "zomato" | "swiggy",
+): OverviewPoint[] {
+  return daily.map((point) => {
+    if (id === "total") return point;
+    const part = point[id];
+    return { ...point, salesPaise: part.salesPaise, orders: part.orders };
+  });
+}
+
+describe("areaPath uses monotone-X smoothing", () => {
+  it("keeps a flat span flat, clamps to the baseline, and does not overshoot a peak", () => {
     const baseline = 100;
-    const [first, second] = areaSegments(xs, ys, baseline, 0.18);
-    expect(first).toMatchObject({
-      c1x: 0 + (10 - 0) * 0.18,
-      c1y: 100 + (40 - 100) * 0.18,
-      c2x: 10 - (20 - 0) * 0.18,
-      c2y: 40 - (80 - 100) * 0.18,
-    });
-    expect(first?.c1x).toBeCloseTo(1.8);
-    expect(first?.c1y).toBeCloseTo(89.2);
-    expect(first?.c2x).toBeCloseTo(6.4);
-    expect(first?.c2y).toBeCloseTo(43.6);
-    // The halved-tension formula would have been 0.9 / 94.6 — the reference is twice as far.
-    expect(Math.abs((first?.c1x ?? 0) - 0.9)).toBeGreaterThan(0.5);
+    const flat = areaSegments([0, 10, 20, 30], [50, 50, 50, 50], baseline);
+    expect(flat).toHaveLength(3);
+    for (const segment of flat) {
+      expect(segment.c1y).toBe(50);
+      expect(segment.c2y).toBe(50);
+    }
+    assertSegmentsStayInNeighbors(flat);
 
-    // Control points must not go below the zero line (y > baseline in SVG).
-    const dipped = areaSegments([0, 10], [100, 90], 100, 0.18);
-    expect(dipped[0]?.c1y).toBeLessThanOrEqual(100);
-    expect(dipped[0]?.c2y).toBeLessThanOrEqual(100);
+    const dipped = areaSegments([0, 10], [100, 90], baseline);
+    expect(dipped[0]?.c1y).toBeLessThanOrEqual(baseline);
+    expect(dipped[0]?.c2y).toBeLessThanOrEqual(baseline);
+    assertSegmentsStayInNeighbors(dipped);
 
-    const flat = areaSegments([0, 10, 20], [50, 50, 50], 100, 0.18);
-    expect(flat[0]?.c1y).toBe(50);
-    expect(flat[0]?.c2y).toBe(50);
+    // A peak at the middle-right point: the curve must not go above it (smaller y in SVG).
+    const peak = areaSegments([0, 10, 20, 30], [80, 80, 20, 80], baseline);
+    assertSegmentsStayInNeighbors(peak);
+    const sampled = peak.flatMap((segment) =>
+      Array.from({ length: 41 }, (_, i) => sampleCubicY(segment, i / 40)),
+    );
+    expect(Math.min(...sampled)).toBeGreaterThanOrEqual(20 - 1e-6);
 
-    const path = areaPath(xs, ys, baseline);
+    const path = areaPath([0, 10, 20], [100, 40, 80], baseline);
     expect(path.line.startsWith("M0.0,100.0")).toBe(true);
-    expect(path.line).toContain("C1.8,89.2 6.4,43.6 10.0,40.0");
+    expect(path.line).toMatch(/C[\d.]+,[\d.]+ [\d.]+,[\d.]+ 10\.0,40\.0/);
+  });
+
+  it("keeps every line, at every grain, within the min/max of neighbouring points", () => {
+    const data = overviewFixture();
+    const rangeEnd = "2026-12-01";
+    for (const grain of ["day", "week", "month"] as const) {
+      const span =
+        grain === "day"
+          ? { from: "2026-11-25", toInclusive: rangeEnd }
+          : trendGrainRange(grain, rangeEnd);
+      const daily = sliceDaily(
+        grain === "day" ? data.daily : (data.historyDaily ?? data.daily),
+        span.from,
+        span.toInclusive,
+      );
+      const lines: Array<{ name: string; points: OverviewPoint[] }> = [
+        { name: "total", points: daily },
+        { name: "zomato", points: asSeries(daily, "zomato") },
+        { name: "swiggy", points: asSeries(daily, "swiggy") },
+      ];
+      if (grain === "day") lines.push({ name: "compare", points: data.compareDaily });
+      for (const line of lines) {
+        const buckets = bucketize(line.points, grain, "sales");
+        const xs = buckets.map((_, i) => i * 10);
+        const ys = buckets.map((bucket) => bucket.value);
+        const baseline = Math.max(0, ...ys) + 10;
+        const segments = areaSegments(xs, ys, baseline);
+        expect(segments.length, `${grain} ${line.name}`).toBeGreaterThan(0);
+        assertSegmentsStayInNeighbors(segments);
+      }
+    }
   });
 });
 

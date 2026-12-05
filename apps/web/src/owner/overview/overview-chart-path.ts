@@ -2,7 +2,7 @@ function fmt(n: number): string {
   return (Math.round(n * 10) / 10).toFixed(1);
 }
 
-/** Catmull-Rom → cubic bezier, matching section 1 and components.py: tension 0.18, controls clamped to the baseline. */
+/** Trends path helpers. Curves use monotone-X (Steffen / d3 curveMonotoneX); control y is clamped to the baseline. */
 
 export type OverviewBucket = {
   label: string;
@@ -58,9 +58,8 @@ export function areaPath(
   xs: number[],
   ys: number[],
   baseline: number,
-  tension = 0.18,
 ): { line: string; fill: string } {
-  const segments = areaSegments(xs, ys, baseline, tension);
+  const segments = areaSegments(xs, ys, baseline);
   if (xs.length === 0 || segments.length === 0) {
     if (xs.length === 1) {
       const x = xs[0] ?? 0;
@@ -97,26 +96,109 @@ export type AreaSegment = {
   part: boolean;
 };
 
-/** One cubic per consecutive pair, with the reference tension (not halved) and baseline clamp. */
+function sign(value: number): number {
+  return value < 0 ? -1 : 1;
+}
+
+/**
+ * Tangent at (x1, y1) given the previous and next points.
+ * Steffen 1990, the same formula as d3-shape curveMonotoneX.
+ */
+function slope3(x0: number, y0: number, x1: number, y1: number, x2: number, y2: number): number {
+  const h0 = x1 - x0;
+  const h1 = x2 - x1;
+  const s0 = (y1 - y0) / (h0 || (h1 < 0 ? -0 : 0));
+  const s1 = (y2 - y1) / (h1 || (h0 < 0 ? -0 : 0));
+  const p = (s0 * h1 + s1 * h0) / (h0 + h1);
+  return (sign(s0) + sign(s1)) * Math.min(Math.abs(s0), Math.abs(s1), 0.5 * Math.abs(p)) || 0;
+}
+
+/** End tangent when there is no neighbouring point on that side. */
+function slope2(x0: number, y0: number, x1: number, y1: number, t: number): number {
+  const h = x1 - x0;
+  return h ? ((3 * (y1 - y0)) / h - t) / 2 : t;
+}
+
+function controlsFor(
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  t0: number,
+  t1: number,
+  baseline: number,
+): { c1x: number; c1y: number; c2x: number; c2y: number } {
+  const dx = (x1 - x0) / 3;
+  return {
+    c1x: x0 + dx,
+    c1y: Math.min(y0 + dx * t0, baseline),
+    c2x: x1 - dx,
+    c2y: Math.min(y1 - dx * t1, baseline),
+  };
+}
+
+/** Cubic y at t in [0, 1] for a path segment, used to prove the curve does not overshoot. */
+export function sampleCubicY(segment: AreaSegment, t: number): number {
+  const u = 1 - t;
+  return (
+    u * u * u * segment.y1 +
+    3 * u * u * t * segment.c1y +
+    3 * u * t * t * segment.c2y +
+    t * t * t * segment.y2
+  );
+}
+
+/**
+ * One cubic per consecutive pair, monotone-X (Fritsch–Carlson / d3 curveMonotoneX).
+ * The curve between two points stays within those points' min/max; control y is clamped to the baseline.
+ * Replaces the earlier Catmull-Rom tension 0.18 (Engineer's QC decision).
+ */
 export function areaSegments(
   xs: number[],
   ys: number[],
   baseline: number,
-  tension = 0.18,
   part: readonly boolean[] = [],
 ): AreaSegment[] {
   const points = xs.map((x, i) => ({ x, y: ys[i] ?? baseline }));
+  const n = points.length;
+  if (n < 2) return [];
+  const tangents = new Array<number>(n).fill(0);
+  if (n === 2) {
+    const h = (points[1]?.x ?? 0) - (points[0]?.x ?? 0);
+    const s = h ? ((points[1]?.y ?? 0) - (points[0]?.y ?? 0)) / h : 0;
+    tangents[0] = s;
+    tangents[1] = s;
+  } else {
+    for (let i = 1; i < n - 1; i++) {
+      const prev = points[i - 1];
+      const cur = points[i];
+      const next = points[i + 1];
+      if (!prev || !cur || !next) continue;
+      tangents[i] = slope3(prev.x, prev.y, cur.x, cur.y, next.x, next.y);
+    }
+    const first = points[0];
+    const second = points[1];
+    const last = points[n - 1];
+    const before = points[n - 2];
+    if (first && second)
+      tangents[0] = slope2(first.x, first.y, second.x, second.y, tangents[1] ?? 0);
+    if (before && last)
+      tangents[n - 1] = slope2(before.x, before.y, last.x, last.y, tangents[n - 2] ?? 0);
+  }
   const segments: AreaSegment[] = [];
-  for (let i = 0; i < points.length - 1; i++) {
-    const p0 = points[i - 1] ?? points[i];
+  for (let i = 0; i < n - 1; i++) {
     const p1 = points[i];
     const p2 = points[i + 1];
-    const p3 = points[i + 2] ?? p2;
-    if (!p0 || !p1 || !p2 || !p3) continue;
-    const c1x = p1.x + (p2.x - p0.x) * tension;
-    let c1y = Math.min(p1.y + (p2.y - p0.y) * tension, baseline);
-    const c2x = p2.x - (p3.x - p1.x) * tension;
-    let c2y = Math.min(p2.y - (p3.y - p1.y) * tension, baseline);
+    if (!p1 || !p2) continue;
+    let { c1x, c1y, c2x, c2y } = controlsFor(
+      p1.x,
+      p1.y,
+      p2.x,
+      p2.y,
+      tangents[i] ?? 0,
+      tangents[i + 1] ?? 0,
+      baseline,
+    );
     if (p1.y === p2.y) {
       c1y = p1.y;
       c2y = p2.y;

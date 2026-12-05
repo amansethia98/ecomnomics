@@ -207,4 +207,91 @@ export function grainShowsCompare(grain: TrendGrain, compareOff: boolean): boole
   return grain === "day" && !compareOff;
 }
 
+/**
+ * Conservative width of an 11px Figtree axis label, including the wider en-dash.
+ * Used so label boxes can be tested without a layout engine.
+ */
+export function estimateAxisLabelWidth(label: AxisLabel): number {
+  const text =
+    (label.secondary ?? "").length > label.primary.length ? (label.secondary ?? "") : label.primary;
+  let width = 0;
+  for (const char of text) {
+    if (char === "–" || char === "—") width += 8;
+    else if (char === " ") width += 3.2;
+    else if (/[WMmw@]/.test(char)) width += 9;
+    else if (/[il1.,'’]/.test(char)) width += 3.6;
+    else width += 7.1;
+  }
+  return Math.max(12, Math.ceil(width) + 4);
+}
+
+export type PlacedAxisLabel = {
+  index: number;
+  x: number;
+  anchor: "start" | "middle" | "end";
+  left: number;
+  right: number;
+  label: AxisLabel;
+};
+
+function boxFor(
+  x: number,
+  width: number,
+  anchor: "start" | "middle" | "end",
+): { left: number; right: number } {
+  if (anchor === "start") return { left: x, right: x + width };
+  if (anchor === "end") return { left: x - width, right: x };
+  return { left: x - width / 2, right: x + width / 2 };
+}
+
+function boxesOverlap(
+  a: { left: number; right: number },
+  b: { left: number; right: number },
+  gap: number,
+): boolean {
+  return a.right + gap > b.left && b.right + gap > a.left;
+}
+
+/**
+ * Places x-axis labels so their boxes never overlap. The first label is start-aligned,
+ * the last is end-aligned (giving a wide last weekly label room), and in-between labels
+ * are kept only when they fit.
+ */
+export function layoutAxisLabels(
+  labels: readonly AxisLabel[],
+  xs: readonly number[],
+  options: { gap?: number } = {},
+): PlacedAxisLabel[] {
+  const gap = options.gap ?? 4;
+  const count = Math.min(labels.length, xs.length);
+  if (count === 0) return [];
+  const place = (index: number, anchor: "start" | "middle" | "end"): PlacedAxisLabel => {
+    const x = xs[index] ?? 0;
+    const label = labels[index] ?? { primary: "", secondary: null };
+    const box = boxFor(x, estimateAxisLabelWidth(label), anchor);
+    return { index, x, anchor, left: box.left, right: box.right, label };
+  };
+  if (count === 1) return [place(0, "middle")];
+  const first = place(0, "start");
+  const last = place(count - 1, "end");
+  const placed: PlacedAxisLabel[] = [first];
+  for (let index = 1; index < count - 1; index++) {
+    const prev = placed[placed.length - 1] ?? first;
+    const mid = place(index, "middle");
+    if (!boxesOverlap(prev, mid, gap) && !boxesOverlap(mid, last, gap)) {
+      placed.push(mid);
+      continue;
+    }
+    const end = place(index, "end");
+    if (!boxesOverlap(prev, end, gap) && !boxesOverlap(end, last, gap)) {
+      placed.push(end);
+      continue;
+    }
+    const start = place(index, "start");
+    if (!boxesOverlap(prev, start, gap) && !boxesOverlap(start, last, gap)) placed.push(start);
+  }
+  placed.push(last);
+  return placed;
+}
+
 export { GRAIN_LABELS, METRIC_LABELS, WEEKDAY_SHORT };

@@ -3,9 +3,9 @@ import { areaSegments, bucketize, mondayOf, pathsForSegments } from "./overview-
 import {
   dailyAxisLabel,
   grainShowsCompare,
+  layoutAxisLabels,
   monthlyAxisLabel,
   rangeCrossesYear,
-  thinAxisIndexes,
   weeklyAxisLabel,
 } from "./overview-labels";
 import type { OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
@@ -116,9 +116,6 @@ export function OverviewChart({
   const from = series[0]?.start ?? asOf;
   const to = series[series.length - 1]?.end ?? asOf;
   const withYear = rangeCrossesYear(from, to);
-  const plotWidth = right - left;
-  const labelWidth = narrow ? (grain === "day" ? 30 : 64) : grain === "day" ? 42 : 92;
-  const shownLabels = new Set(thinAxisIndexes(series.length, plotWidth, labelWidth));
 
   const pointsFor = (buckets: typeof total) =>
     buckets.map((item, i) => ({ x: xs[i] ?? 0, y: yOf(item.value), part: item.part !== false }));
@@ -130,7 +127,6 @@ export function OverviewChart({
         pts.map((item) => item.x),
         pts.map((item) => item.y),
         baseline,
-        0.18,
         parts ? pts.map((item) => item.part) : pts.map(() => false),
       ),
       baseline,
@@ -189,6 +185,19 @@ export function OverviewChart({
   const compareLegend = compareRangeLabel
     ? `Last period (${compareRangeLabel.replace(/^vs\s/, "")})`
     : "Last period";
+
+  const axisLabels = series.map((item) =>
+    grain === "day"
+      ? dailyAxisLabel(item.label, { narrow, withYear })
+      : grain === "week"
+        ? weeklyAxisLabel(mondayOf(item.start), {
+            part: item.part === "week",
+            withYear,
+            toInclusive: item.end,
+          })
+        : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
+  );
+  const placedLabels = layoutAxisLabels(axisLabels, xs);
 
   return (
     <div className="trend-block">
@@ -360,34 +369,24 @@ export function OverviewChart({
                 />
               ))
             : null}
-          {series.map((item, i) => {
-            if (!shownLabels.has(i)) return null;
-            const x = xs[i] ?? 0;
-            const label =
-              grain === "day"
-                ? dailyAxisLabel(item.label, { narrow, withYear })
-                : grain === "week"
-                  ? weeklyAxisLabel(mondayOf(item.start), {
-                      part: item.part === "week",
-                      withYear,
-                      toInclusive: item.end,
-                    })
-                  : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end });
-            const anchor =
-              i === 0 && series.length > 1 ? "start" : i === series.length - 1 ? "end" : "middle";
+          {placedLabels.map((placed) => {
+            const item = series[placed.index];
+            if (!item) return null;
             return (
-              <g key={`${item.label}-${x}-${i}`}>
-                <text x={x} y="238" textAnchor={anchor} className="ax">
-                  {label.primary}
+              <g key={`${item.label}-${placed.x}-${placed.index}`}>
+                <text x={placed.x} y="238" textAnchor={placed.anchor} className="ax">
+                  {placed.label.primary}
                 </text>
-                {label.secondary ? (
+                {placed.label.secondary ? (
                   <text
-                    x={x}
+                    x={placed.x}
                     y="252"
-                    textAnchor={anchor}
-                    className={item.part || label.secondary.startsWith("part") ? "ax part" : "ax"}
+                    textAnchor={placed.anchor}
+                    className={
+                      item.part || placed.label.secondary.startsWith("part") ? "ax part" : "ax"
+                    }
                   >
-                    {label.secondary}
+                    {placed.label.secondary}
                   </text>
                 ) : null}
               </g>

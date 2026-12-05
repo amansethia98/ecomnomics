@@ -1,9 +1,14 @@
 import { expect, it } from "vitest";
+import { bucketize } from "./overview-chart-path";
+import { overviewFixture } from "./overview-fixture";
 import {
   dailyAxisLabel,
   grainShowsCompare,
+  layoutAxisLabels,
+  mondayOf,
   monthlyAxisLabel,
   rangeCrossesYear,
+  sliceDaily,
   thinAxisIndexes,
   trendGrainRange,
   trendSubtitle,
@@ -124,4 +129,66 @@ it("gives Weekly the last 8 weeks and Monthly the last 6 months ending at the ra
   expect(grainShowsCompare("week", false)).toBe(false);
   expect(grainShowsCompare("month", false)).toBe(false);
   expect(grainShowsCompare("day", true)).toBe(false);
+});
+
+it("places daily, weekly and monthly x labels so their boxes never overlap at 1280 or 390", () => {
+  const data = overviewFixture();
+  const rangeEnd = "2026-12-01";
+  const widths = [
+    { narrow: false, width: 910, left: 58, right: 886 },
+    { narrow: true, width: 330, left: 40, right: 314 },
+  ];
+  for (const grain of ["day", "week", "month"] as const) {
+    const span =
+      grain === "day"
+        ? { from: "2026-11-25", toInclusive: rangeEnd }
+        : trendGrainRange(grain, rangeEnd);
+    const daily = sliceDaily(
+      grain === "day" ? data.daily : (data.historyDaily ?? data.daily),
+      span.from,
+      span.toInclusive,
+    );
+    const series = bucketize(daily, grain, "sales");
+    const from = series[0]?.start ?? rangeEnd;
+    const to = series[series.length - 1]?.end ?? rangeEnd;
+    const withYear = rangeCrossesYear(from, to);
+    for (const view of widths) {
+      const labels = series.map((item) =>
+        grain === "day"
+          ? dailyAxisLabel(item.label, { narrow: view.narrow, withYear })
+          : grain === "week"
+            ? weeklyAxisLabel(mondayOf(item.start), {
+                part: item.part === "week",
+                withYear,
+                toInclusive: item.end,
+              })
+            : monthlyAxisLabel(item.start.slice(0, 7), { asOf: rangeEnd, toInclusive: item.end }),
+      );
+      const xs = series.map((_, i) =>
+        series.length === 1
+          ? (view.left + view.right) / 2
+          : view.left + ((view.right - view.left) * i) / (series.length - 1),
+      );
+      const placed = layoutAxisLabels(labels, xs);
+      expect(placed[0]?.index, `${grain} ${view.width} first`).toBe(0);
+      expect(placed[placed.length - 1]?.index, `${grain} ${view.width} last`).toBe(
+        series.length - 1,
+      );
+      if (series.length > 1) {
+        expect(placed[0]?.anchor).toBe("start");
+        expect(placed[placed.length - 1]?.anchor).toBe("end");
+      }
+      if (grain === "week") {
+        expect(placed[placed.length - 1]?.label.primary).toBe("30 Nov – 1 Dec");
+      }
+      for (let i = 1; i < placed.length; i++) {
+        const prev = placed[i - 1];
+        const next = placed[i];
+        expect(
+          prev && next && prev.right + 4 <= next.left,
+          `${grain} ${view.width}: "${prev?.label.primary}" (${prev?.right}) overlaps "${next?.label.primary}" (${next?.left})`,
+        ).toBe(true);
+      }
+    }
+  }
 });
