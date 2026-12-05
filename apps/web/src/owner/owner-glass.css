@@ -1,0 +1,282 @@
+/*
+ * The owner app's Liquid Glass look. Nothing here holds a colour or a font of
+ * its own: every value is an --owner-* token from packages/ui-tokens (see
+ * `ownerLooks` / `OWNER_LOOK`), so one change there restyles every owner screen.
+ */
+@font-face {
+  font-family: "Geist Variable";
+  src: url("/fonts/geist-latin-wght.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Inter Variable";
+  src: url("/fonts/inter-latin-opsz-wght.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans Variable";
+  src: url("/fonts/plus-jakarta-sans-latin-wght.woff2") format("woff2-variations");
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+/* The backdrop: a soft mesh. One element paints it; the cards sit on it. */
+div.ecomnomics {
+  background-color: var(--owner-bg);
+  background-image: var(--owner-backdrop);
+  background-repeat: no-repeat;
+  color: var(--owner-ink);
+  font-family: var(--owner-font-body);
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+}
+.ecomnomics .owner-title,
+.ecomnomics .owner-kpi-value,
+.ecomnomics .owner-kpi-line,
+.ecomnomics h1,
+.ecomnomics h2,
+.ecomnomics h3 {
+  font-family: var(--owner-font-display);
+}
+.ecomnomics .tabular-nums,
+.ecomnomics .owner-kpi-value,
+.ecomnomics .owner-kpi-line,
+.ecomnomics .owner-table,
+.ecomnomics .owner-chart-tick {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings:
+    "tnum" 1,
+    "cv11" 1;
+}
+
+/* Frosted surfaces. Few of them: the sidebar, one panel per block. */
+.ecomnomics .owner-glass,
+.ecomnomics .owner-card,
+.ecomnomics .owner-kpi-panel,
+div.ecomnomics > aside {
+  background: var(--owner-glass);
+  border: 1px solid var(--owner-glass-border);
+  box-shadow: var(--owner-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--owner-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--owner-blur)) saturate(1.5);
+}
+div.ecomnomics > aside {
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+}
+.ecomnomics .owner-card,
+.ecomnomics .owner-kpi-panel {
+  border-radius: 1.25rem;
+}
+/* The cards inside a glass panel are flat: no second blur layer. */
+.ecomnomics .owner-kpi {
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0.875rem;
+}
+.ecomnomics .owner-kpi-panel {
+  padding: 0.5rem;
+  gap: 0.25rem;
+}
+.ecomnomics .owner-kpi-panel .owner-kpi {
+  padding: 1rem 1rem 0.875rem;
+}
+.ecomnomics .owner-inset {
+  background: rgb(255 255 255 / 0.42);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6);
+}
+/* The table scrolls inside its card, so the sticky columns need an opaque-enough ground. */
+.ecomnomics .owner-sticky,
+.ecomnomics .owner-split-row,
+.ecomnomics .owner-split-row .owner-sticky {
+  background: var(--owner-glass-solid);
+}
+
+/* Text on glass. */
+.ecomnomics .owner-quiet,
+.ecomnomics .owner-table thead th,
+.ecomnomics .owner-kpi h3 {
+  color: var(--owner-ink2);
+}
+.ecomnomics .owner-chart-tick,
+.ecomnomics .owner-trail-note,
+.ecomnomics .owner-dash-text {
+  color: var(--owner-ink3);
+  fill: var(--owner-ink3);
+}
+.ecomnomics .owner-dash {
+  color: var(--owner-ink3);
+}
+.ecomnomics .owner-change-up {
+  color: var(--owner-up);
+}
+.ecomnomics .owner-change-down {
+  color: var(--owner-down);
+}
+.ecomnomics .owner-platform-zomato {
+  color: var(--owner-zomato-ink);
+}
+.ecomnomics .owner-platform-swiggy {
+  color: var(--owner-swiggy-ink);
+}
+.ecomnomics .owner-dot-zomato,
+.ecomnomics .owner-share-zomato {
+  background: var(--owner-zomato);
+}
+.ecomnomics .owner-dot-swiggy,
+.ecomnomics .owner-share-swiggy {
+  background: var(--owner-swiggy);
+}
+
+/* Controls: a glass segmented pill; the chosen item is a raised white chip. */
+.ecomnomics .owner-segmented,
+.ecomnomics .owner-input {
+  background: rgb(255 255 255 / 0.45);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.65);
+  color: var(--owner-ink);
+}
+.ecomnomics .owner-segmented button {
+  color: var(--owner-ink2);
+}
+.ecomnomics .owner-segmented button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.95);
+  color: var(--owner-accent);
+  box-shadow:
+    0 1px 2px rgb(20 30 60 / 0.12),
+    0 4px 12px rgb(20 30 60 / 0.06);
+}
+
+/* Platform share bar: a clean pill, a hairline gap between the platforms. */
+.ecomnomics .owner-share-bar {
+  height: 0.5rem;
+  gap: 2px;
+  background: rgb(255 255 255 / 0.5);
+  box-shadow: inset 0 0 0 1px rgb(14 23 38 / 0.06);
+}
+.ecomnomics .owner-share-bar > span {
+  border-radius: 999px;
+}
+.ecomnomics .owner-platform-pill {
+  border: 0;
+  background: rgb(255 255 255 / 0.7);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* Charts. */
+.ecomnomics .owner-chart-grid {
+  stroke: var(--owner-chart-grid);
+  stroke-dasharray: none;
+  opacity: 1;
+}
+.ecomnomics .owner-chart-axis {
+  stroke: var(--owner-chart-grid);
+}
+.ecomnomics .owner-chart-line {
+  stroke: var(--owner-accent);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.ecomnomics .owner-chart-line.owner-chart-zomato {
+  stroke: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-line.owner-chart-swiggy {
+  stroke: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-bar {
+  fill: var(--owner-accent);
+}
+.ecomnomics .owner-chart-bar.owner-chart-zomato {
+  fill: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-bar.owner-chart-swiggy {
+  fill: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-area-stop {
+  stop-color: var(--owner-accent);
+}
+.ecomnomics .owner-chart-zomato .owner-chart-area-stop {
+  stop-color: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-swiggy .owner-chart-area-stop {
+  stop-color: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-cursor {
+  stroke: var(--owner-ink3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.ecomnomics .owner-chart-dot {
+  fill: #fff;
+  stroke: var(--owner-accent);
+  stroke-width: 2;
+}
+.ecomnomics .owner-chart-dot.owner-chart-zomato {
+  stroke: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-dot.owner-chart-swiggy {
+  stroke: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-tip {
+  position: absolute;
+  z-index: 2;
+  min-width: 8rem;
+  transform: translate(-50%, -100%);
+  border-radius: 0.875rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--owner-tooltip);
+  color: var(--owner-tooltip-ink);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  box-shadow: 0 8px 24px rgb(14 23 38 / 0.25);
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.ecomnomics .owner-chart-tip dt {
+  opacity: 0.8;
+}
+.ecomnomics .owner-chart-tip dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ecomnomics .owner-tooltip {
+  background: var(--owner-tooltip);
+  color: var(--owner-tooltip-ink);
+  border-radius: 0.75rem;
+}
+
+/* No blur available, or the person asked for less transparency: solid surfaces. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ecomnomics .owner-glass,
+  .ecomnomics .owner-card,
+  .ecomnomics .owner-kpi-panel,
+  div.ecomnomics > aside {
+    background: var(--owner-glass-solid);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ecomnomics .owner-glass,
+  .ecomnomics .owner-card,
+  .ecomnomics .owner-kpi-panel,
+  div.ecomnomics > aside {
+    background: var(--owner-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .ecomnomics .owner-chart-tip {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ecomnomics *,
+  .ecomnomics *::before,
+  .ecomnomics *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}

@@ -527,14 +527,169 @@ export const ownerPalette = {
   accentForeground: "#FFFFFF",
 } as const;
 
+/**
+ * The owner app's look, in one place. Every font, colour, glass surface and chart
+ * colour the owner screens draw comes from these tokens, as `--owner-*` CSS
+ * variables, so picking another look is changing `OWNER_LOOK` (or a value below)
+ * and running `pnpm --filter @rakazo/ui-tokens generate`. Light only.
+ *
+ * Text colours are chosen to pass WCAG AA (4.5:1) on the frosted surface over the
+ * lightest and the most tinted part of the backdrop. `ink` is body and figures,
+ * `ink2` is secondary, `ink3` is the quietest allowed text. `accent`, `up`, `down`,
+ * `zomatoInk` and `swiggyInk` are safe as text on glass; `zomato` and `swiggy` are
+ * the brand fills for dots, bars and lines only.
+ */
+export interface OwnerLook {
+  name: string;
+  /** Headings and figures (tabular numbers on). */
+  fontDisplay: string;
+  /** Running text. */
+  fontBody: string;
+  bg: string;
+  backdrop: string;
+  /** Frosted surface: translucent white. */
+  glass: string;
+  /** What a surface falls back to without blur, or when transparency is reduced. */
+  glassSolid: string;
+  glassBorder: string;
+  glassShadow: string;
+  blur: string;
+  ink: string;
+  ink2: string;
+  ink3: string;
+  accent: string;
+  accentSoft: string;
+  up: string;
+  down: string;
+  zomato: string;
+  zomatoInk: string;
+  swiggy: string;
+  swiggyInk: string;
+  chartGrid: string;
+  tooltip: string;
+  tooltipInk: string;
+}
+
+const glassShadow =
+  "inset 0 1px 0 rgb(255 255 255 / 0.85), 0 1px 2px rgb(20 30 60 / 0.05), 0 10px 30px rgb(30 50 90 / 0.08)";
+
+export const ownerLooks = {
+  frost: {
+    name: "Frost",
+    fontDisplay: '"Geist Variable", "Geist", system-ui, sans-serif',
+    fontBody: '"Geist Variable", "Geist", system-ui, sans-serif',
+    bg: "#eaf0fa",
+    backdrop:
+      "radial-gradient(60% 50% at 10% 0%, #c6dafe 0%, transparent 70%), radial-gradient(50% 45% at 92% 6%, #e2d7ff 0%, transparent 70%), radial-gradient(60% 50% at 70% 100%, #c8eeff 0%, transparent 70%), linear-gradient(#f3f7fd, #e8eef9)",
+    glass: "rgb(255 255 255 / 0.58)",
+    glassSolid: "rgb(252 253 255 / 0.94)",
+    glassBorder: "rgb(255 255 255 / 0.8)",
+    glassShadow,
+    blur: "18px",
+    ink: "#0e1726",
+    ink2: "#34425a",
+    ink3: "#506079",
+    accent: "#0a5fd6",
+    accentSoft: "rgb(10 95 214 / 0.12)",
+    up: "#0b7443",
+    down: "#bf2626",
+    zomato: "#e23744",
+    zomatoInk: "#b3202f",
+    swiggy: "#fc8019",
+    swiggyInk: "#964300",
+    chartGrid: "rgb(14 23 38 / 0.09)",
+    tooltip: "rgb(14 23 38 / 0.92)",
+    tooltipInk: "#ffffff",
+  },
+  aurora: {
+    name: "Aurora",
+    fontDisplay: '"Inter Variable", "Inter", system-ui, sans-serif',
+    fontBody: '"Inter Variable", "Inter", system-ui, sans-serif',
+    bg: "#e7f3f0",
+    backdrop:
+      "radial-gradient(55% 50% at 8% 4%, #bfeade 0%, transparent 70%), radial-gradient(50% 45% at 95% 10%, #ffdcc7 0%, transparent 70%), radial-gradient(60% 55% at 60% 100%, #cde5f7 0%, transparent 70%), linear-gradient(#f1f8f6, #e5f1ee)",
+    glass: "rgb(255 255 255 / 0.56)",
+    glassSolid: "rgb(251 254 253 / 0.94)",
+    glassBorder: "rgb(255 255 255 / 0.8)",
+    glassShadow,
+    blur: "20px",
+    ink: "#0b1b1a",
+    ink2: "#2d4543",
+    ink3: "#47605d",
+    accent: "#0a7a72",
+    accentSoft: "rgb(10 122 114 / 0.12)",
+    up: "#2f740f",
+    down: "#bd3025",
+    zomato: "#e23744",
+    zomatoInk: "#b3202f",
+    swiggy: "#fc8019",
+    swiggyInk: "#964300",
+    chartGrid: "rgb(11 27 26 / 0.09)",
+    tooltip: "rgb(11 27 26 / 0.92)",
+    tooltipInk: "#ffffff",
+  },
+  peony: {
+    name: "Peony",
+    fontDisplay: '"Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif',
+    fontBody: '"Inter Variable", "Inter", system-ui, sans-serif',
+    bg: "#f5eef3",
+    backdrop:
+      "radial-gradient(55% 50% at 6% 2%, #f6d2e1 0%, transparent 70%), radial-gradient(50% 45% at 94% 8%, #dcd2fa 0%, transparent 70%), radial-gradient(60% 55% at 65% 100%, #ffe6c0 0%, transparent 70%), linear-gradient(#faf4f8, #f3eaf1)",
+    glass: "rgb(255 255 255 / 0.6)",
+    glassSolid: "rgb(254 252 254 / 0.95)",
+    glassBorder: "rgb(255 255 255 / 0.82)",
+    glassShadow,
+    blur: "16px",
+    ink: "#1c1323",
+    ink2: "#473853",
+    ink3: "#62526c",
+    accent: "#6a34d1",
+    accentSoft: "rgb(106 52 209 / 0.12)",
+    up: "#17773f",
+    down: "#b42318",
+    zomato: "#e23744",
+    zomatoInk: "#b3202f",
+    swiggy: "#fc8019",
+    swiggyInk: "#964300",
+    chartGrid: "rgb(28 19 35 / 0.09)",
+    tooltip: "rgb(28 19 35 / 0.92)",
+    tooltipInk: "#ffffff",
+  },
+} as const satisfies Record<string, OwnerLook>;
+
+export type OwnerLookId = keyof typeof ownerLooks;
+
+/** The look the owner app ships with. The one place to change it. */
+export const OWNER_LOOK: OwnerLookId = "frost";
+
+function lookLines(look: OwnerLook): string[] {
+  const kebab = (key: string) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);
+  const { name: _name, ...tokens } = look;
+  return [
+    ...Object.entries(tokens).map(([key, value]) => `  --owner-${kebab(key)}: ${value};`),
+    // The shared shell tokens follow the look, so every screen on them changes together.
+    `  --background: ${look.glassSolid.replace(/ \/ [\d.]+\)/, ")")};`,
+    `  --foreground: ${look.ink};`,
+    `  --muted-foreground: ${look.ink3};`,
+    `  --border: ${look.chartGrid};`,
+    `  --primary: ${look.accent};`,
+    `  --primary-hover: ${look.accent};`,
+    "  --primary-foreground: #ffffff;",
+    `  --link: ${look.accent};`,
+    `  --ring: ${look.accent};`,
+  ];
+}
+
+function renderLooks(): string {
+  const blocks = (Object.keys(ownerLooks) as OwnerLookId[]).map(
+    (id) => `.ecomnomics[data-look="${id}"] {\n${lookLines(ownerLooks[id]).join("\n")}\n}`,
+  );
+  return `.ecomnomics {\n${lookLines(ownerLooks[OWNER_LOOK]).join("\n")}\n}\n\n${blocks.join("\n\n")}`;
+}
+
 function renderOwnerBlock(): string {
   const palette = ownerPalette;
   const lines = [
-    `  --primary: ${palette.accent.toLowerCase()};`,
-    `  --primary-hover: ${palette.accentHover.toLowerCase()};`,
-    `  --primary-foreground: ${palette.accentForeground.toLowerCase()};`,
-    `  --link: ${palette.accent.toLowerCase()};`,
-    `  --ring: ${palette.accent.toLowerCase()};`,
     `  --owner-act-now: ${palette.actNow.toLowerCase()};`,
     `  --owner-act-now-foreground: ${palette.actNowForeground.toLowerCase()};`,
     `  --owner-watch: ${palette.watch.toLowerCase()};`,
@@ -556,5 +711,6 @@ export function renderTokensCss(): string {
     renderBlock(':root,\n[data-theme="dark"]', "dark", webDarkTokens),
     renderBlock('[data-theme="light"]', "light", webLightTokens),
     renderOwnerBlock(),
+    renderLooks(),
   ].join("\n\n")}\n`;
 }

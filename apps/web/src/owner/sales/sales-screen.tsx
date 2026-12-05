@@ -249,6 +249,7 @@ function SalesBody({ source }: { source: MetricsSource }) {
           <div className="grid gap-3 lg:grid-cols-2">
             <TrendChart
               title={t`Sales`}
+              kind="area"
               labels={labels}
               lines={seriesLines(series, SALES_KEY, platform, data.platforms, splitSeries)}
               unit="paise"

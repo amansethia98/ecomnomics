@@ -78,7 +78,7 @@ export function PlatformCompare({
         {platforms.map((name, index) => (
           <article
             key={name}
-            className="flex flex-col gap-4 rounded-xl bg-muted/60 p-4"
+            className="owner-inset flex flex-col gap-4 rounded-2xl p-4"
             data-platform-card={name}
           >
             <header className="flex items-center justify-between gap-2">

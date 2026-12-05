@@ -53,7 +53,7 @@ export function KpiGrid({
     );
   return (
     <section
-      className="grid grid-flow-dense grid-cols-2 gap-3 lg:flex lg:flex-col"
+      className="owner-kpi-panel grid grid-flow-dense grid-cols-2 gap-1 lg:flex lg:flex-col"
       aria-label={label}
       data-testid="kpi-grid"
     >
