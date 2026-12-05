@@ -1,5 +1,9 @@
-import type { OwnerMetricsSeriesPoint, OwnerMetricValue } from "@rakazo/contracts";
-import { addIsoDays } from "@rakazo/contracts";
+import type {
+  OwnerMetricDelta,
+  OwnerMetricsSeriesPoint,
+  OwnerMetricValue,
+} from "@rakazo/contracts";
+import { addIsoDays, isSettledPayoutKey } from "@rakazo/contracts";
 import { isAwaitingArrival } from "./arrival";
 
 export type BlockPlatform = "all" | "zomato" | "swiggy";
@@ -41,7 +45,8 @@ export type NamedPlatform = "zomato" | "swiggy";
 
 /** One quiet tag's worth of gap: who, and which days. */
 export interface GapGroup {
-  kind: "missing" | "late";
+  /** `settling`: a figure from settled payouts, which land days after the orders. */
+  kind: "missing" | "late" | "settling";
   platforms: NamedPlatform[];
   dates: string[];
 }
@@ -74,7 +79,11 @@ export function gapGroups(
     hourIst?: number;
   } = {},
 ): GapGroup[] {
-  if (!value || !hasGap(value)) return [];
+  if (!value) return [];
+  const settled = isSettledPayoutKey(value.key);
+  // A settled-payout figure that is not there is behind even when the service lists no days.
+  const behind = (item: OwnerMetricValue) => hasGap(item) || (settled && item.status !== "ok");
+  if (!behind(value)) return [];
   const own = (item: OwnerMetricValue): string[] =>
     item.missingDates.length > 0 ? item.missingDates : options.day ? [options.day] : [];
   const sources: Array<{ platform: NamedPlatform; dates: string[]; late: boolean }> = [];
@@ -83,7 +92,7 @@ export function gapGroups(
   } else {
     for (const name of ["zomato", "swiggy"] as const) {
       const item = options.split?.[name];
-      if (item && hasGap(item)) {
+      if (item && behind(item)) {
         sources.push({ platform: name, dates: own(item), late: item.health === "late" });
       }
     }
@@ -95,6 +104,11 @@ export function gapGroups(
     else groups.push({ kind, platforms: [platform], dates });
   };
   for (const source of sources) {
+    // Settled-payout figures follow the payout cycle, not the orders' morning run.
+    if (settled) {
+      add("settling", source.platform, source.dates);
+      continue;
+    }
     // The service itself calls a day late: believe it, whatever the clock says.
     const awaiting = (day: string) =>
       source.late ||
@@ -107,6 +121,86 @@ export function gapGroups(
     if (source.dates.length === 0) add(source.late ? "late" : "missing", source.platform, []);
   }
   return groups;
+}
+
+/**
+ * The last day in `from`..`to` (exclusive) whose figure is in, or null when
+ * none is. Reads the value's own list of missing days.
+ */
+export function lastDayWithFigure(
+  value: OwnerMetricValue | null | undefined,
+  from: string,
+  to: string,
+): string | null {
+  if (!value || okNumber(value) == null) return null;
+  const missing = new Set(value.missingDates);
+  for (let day = addIsoDays(to, -1); day >= from; day = addIsoDays(day, -1)) {
+    if (!missing.has(day)) return day;
+  }
+  return null;
+}
+
+/**
+ * How far a figure reaches across a whole series: the newest day that has it,
+ * per platform. Used to say "settled payouts so far cover up to 21 Nov".
+ */
+export function figureReach(
+  series: readonly OwnerMetricsSeriesPoint[],
+  key: string,
+  platform: NamedPlatform,
+  split?: SplitSeries,
+): string | null {
+  let reach: string | null = null;
+  for (const point of series) {
+    const day = lastDayWithFigure(
+      platformFigure(point, key, platform, split),
+      point.from,
+      point.to,
+    );
+    if (day && (reach == null || day > reach)) reach = day;
+  }
+  return reach;
+}
+
+/** A change is only real when both periods have a figure: no earlier figure is not zero. */
+export function hasChange(delta: OwnerMetricDelta | null | undefined): delta is OwnerMetricDelta {
+  return delta != null && delta.delta != null && delta.comparison != null;
+}
+
+function weekStartOf(day: string, grain: "week_mon_sun" | "week_sun_sat"): string {
+  const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
+  if (grain === "week_sun_sat") return addIsoDays(day, -weekday);
+  return addIsoDays(day, weekday === 0 ? -6 : 1 - weekday);
+}
+
+function monthEndAfter(day: string): string {
+  const [year = 0, month = 1] = day.split("-").map(Number);
+  return month === 12 ? `${year + 1}-01-01` : `${year}-${String(month + 1).padStart(2, "0")}-01`;
+}
+
+/**
+ * Whether a bucket covers less than its whole week or month. The newest one,
+ * when its period is still running today, is "so far"; any other is a part.
+ */
+export function partialKind(
+  point: Pick<OwnerMetricsSeriesPoint, "from" | "to">,
+  grain: string | null | undefined,
+  options: { newest: boolean; today?: string },
+): "so_far" | "part" | null {
+  let first: string;
+  let end: string;
+  if (grain === "week_mon_sun" || grain === "week_sun_sat") {
+    first = weekStartOf(point.from, grain);
+    end = addIsoDays(first, 7);
+  } else if (grain === "month") {
+    first = `${point.from.slice(0, 8)}01`;
+    end = monthEndAfter(point.from);
+  } else {
+    return null;
+  }
+  if (point.from === first && point.to >= end) return null;
+  const running = options.today != null && end > options.today;
+  return options.newest && running && point.to < end ? "so_far" : "part";
 }
 
 export interface PickedValue {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { metricDefinition } from "./metric-dictionary.js";
+import { isSettledPayoutKey, metricDefinition } from "./metric-dictionary.js";
 import {
   canSumAcrossDays,
   comparisonRange,
@@ -41,14 +41,52 @@ describe("owner shown metrics", () => {
       from: "2026-09-01",
       to: "2026-10-01",
     });
-    expect(comparisonRange("2026-10-05", "2026-10-20", "mom")).toEqual({
-      from: "2026-09-20",
-      to: "2026-10-05",
-    });
     expect(comparisonRange("2026-11-03", "2026-11-04", "same_weekday")).toEqual({
       from: "2026-10-27",
       to: "2026-10-28",
     });
+  });
+
+  it("week before is the same dates a week earlier, not the previous period", () => {
+    // 7–21 Nov is the equally long period before; 14–28 Nov is the same dates a week back.
+    expect(comparisonRange("2026-11-21", "2026-12-05", "previous_period")).toEqual({
+      from: "2026-11-07",
+      to: "2026-11-21",
+    });
+    expect(comparisonRange("2026-11-21", "2026-12-05", "wow")).toEqual({
+      from: "2026-11-14",
+      to: "2026-11-28",
+    });
+  });
+
+  it("month before is the same dates a calendar month earlier, not the previous period", () => {
+    expect(comparisonRange("2026-11-21", "2026-12-05", "mom")).toEqual({
+      from: "2026-10-21",
+      to: "2026-11-05",
+    });
+    expect(comparisonRange("2026-10-05", "2026-10-20", "mom")).toEqual({
+      from: "2026-09-05",
+      to: "2026-09-20",
+    });
+    // A day the earlier month does not have clamps to its last day.
+    expect(comparisonRange("2026-03-31", "2026-04-30", "mom")).toEqual({
+      from: "2026-02-28",
+      to: "2026-03-30",
+    });
+  });
+
+  it("tells settled-payout figures from order-based ones", () => {
+    for (const key of [
+      "payout_pct",
+      "effective_discount_pct",
+      "commission_pct",
+      "net_payout_paise",
+    ]) {
+      expect(isSettledPayoutKey(key), key).toBe(true);
+    }
+    for (const key of ["delivered_orders", "ops_sales_paise", "swiggy_net_sales_paise"]) {
+      expect(isSettledPayoutKey(key), key).toBe(false);
+    }
   });
 
   it("names the last complete day and treats a late day with a stored figure as complete", () => {

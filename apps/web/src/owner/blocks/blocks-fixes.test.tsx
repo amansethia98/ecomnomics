@@ -87,7 +87,7 @@ describe("1. grain is honoured (the page reads what the filter asks for)", () =>
     expect(months).toHaveLength(4);
     expect(months.at(-1)).toContain("Jan");
     expect(months[0]).not.toBe("5 Jan");
-    expect(host.querySelector("[data-chip='period']")?.textContent).toContain("Monthly");
+    expect(pressed(host, "Monthly")).toBe("true");
   });
 });
 
@@ -216,7 +216,6 @@ describe("4. payout block names its dates plainly", () => {
 describe("5. Reset puts everything back", () => {
   it("resets platform, period, compare, outlets, view and the open row", async () => {
     const host = await renderPage();
-    const defaultChips = host.querySelector("[aria-label='Applied filters']")?.textContent;
     await press(host, "Swiggy");
     await press(host, "Daily");
     await choose(host.querySelector("select"), "none");
@@ -225,7 +224,6 @@ describe("5. Reset puts everything back", () => {
       boxes[0]?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     await press(host, "Charts");
-    expect(host.querySelector("[data-chip='outlets']")).not.toBeNull();
     await press(host, "Reset");
     expect(pressed(host, "All")).toBe("true");
     expect(pressed(host, "Weekly")).toBe("true");
@@ -236,7 +234,6 @@ describe("5. Reset puts everything back", () => {
         (box) => box.checked,
       ),
     ).toBe(true);
-    expect(host.querySelector("[aria-label='Applied filters']")?.textContent).toBe(defaultChips);
     expect(host.querySelector("table")).not.toBeNull();
   });
 });

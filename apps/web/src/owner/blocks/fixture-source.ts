@@ -3,7 +3,7 @@ import type {
   OwnerMetricsSeriesPoint,
   OwnerMetricValue,
 } from "@rakazo/contracts";
-import { addIsoDays } from "@rakazo/contracts";
+import { addIsoDays, comparisonRange, isSettledPayoutKey } from "@rakazo/contracts";
 import type { BlocksContext, MetricsPart, MetricsSource } from "./source";
 
 /**
@@ -26,7 +26,16 @@ function hasDay(platform: Named, day: string): boolean {
   return day <= (platform === "zomato" ? lastZomato : lastSwiggy);
 }
 
+/** Settled payouts land later than orders: Zomato's reach 5 days back, Swiggy's 10. */
+function hasPayout(platform: Named, day: string): boolean {
+  return (
+    hasDay(platform, day) && day <= addIsoDays(FIXTURE_TODAY, platform === "zomato" ? -5 : -10)
+  );
+}
+
 interface Day {
+  /** Whether this day's payout has settled yet. */
+  settled: boolean;
   sales: number;
   orders: number;
   ads: number;
@@ -44,6 +53,7 @@ function figures(platform: Named, day: string): Day | null {
   const orders = base + (weekend ? 12 : 0) + (index % 5);
   const sales = orders * (platform === "zomato" ? 31_000 : 28_500) + (index % 7) * 1_000;
   return {
+    settled: hasPayout(platform, day),
     sales,
     orders,
     ads: index % 4 === 0 ? 0 : platform === "zomato" ? 60_000 : 35_000,
@@ -59,7 +69,15 @@ function daysIn(from: string, to: string): string[] {
   return days;
 }
 
-type Total = Day & { present: number; expected: number; missing: string[] };
+type Total = Omit<Day, "settled"> & {
+  present: number;
+  expected: number;
+  missing: string[];
+  /** Days whose payout has settled, and the sales on those days (the ratios' base). */
+  settledPresent: number;
+  settledMissing: string[];
+  settledSales: number;
+};
 
 function total(platform: Named, days: readonly string[], share: number): Total {
   const sum: Total = {
@@ -72,17 +90,27 @@ function total(platform: Named, days: readonly string[], share: number): Total {
     present: 0,
     expected: days.length,
     missing: [],
+    settledPresent: 0,
+    settledMissing: [],
+    settledSales: 0,
   };
   for (const day of days) {
     const f = figures(platform, day);
     if (!f) {
       sum.missing.push(day);
+      sum.settledMissing.push(day);
       continue;
     }
     sum.present += 1;
     sum.sales += Math.round(f.sales * share);
     sum.orders += Math.round(f.orders * share);
     sum.ads += Math.round(f.ads * share);
+    if (!f.settled) {
+      sum.settledMissing.push(day);
+      continue;
+    }
+    sum.settledPresent += 1;
+    sum.settledSales += Math.round(f.sales * share);
     sum.discount += Math.round(f.discount * share);
     sum.payout += Math.round(f.payout * share);
     sum.commission += Math.round(f.commission * share);
@@ -134,15 +162,18 @@ function platformValues(
     unit: OwnerMetricValue["unit"],
     kind: OwnerMetricValue["kind"],
     value: number | null,
-  ) => make(key, platform, unit, kind, value, t.present, t.expected, t.missing);
+  ) =>
+    isSettledPayoutKey(key)
+      ? make(key, platform, unit, kind, value, t.settledPresent, t.expected, t.settledMissing)
+      : make(key, platform, unit, kind, value, t.present, t.expected, t.missing);
   return [
     m("gross_sales_paise", "paise", "sum", t.sales),
     m("delivered_orders", "count", "sum", t.orders),
     m("gross_aov_paise", "paise", "ratio", t.orders ? Math.round(t.sales / t.orders) : null),
     m("ad_spend_paise", "paise", "sum", t.ads),
-    m("payout_pct", "pct", "ratio", ratio(t.payout, t.sales)),
-    m("effective_discount_pct", "pct", "ratio", ratio(t.discount, t.sales)),
-    m("commission_pct", "pct", "ratio", ratio(t.commission, t.sales)),
+    m("payout_pct", "pct", "ratio", ratio(t.payout, t.settledSales)),
+    m("effective_discount_pct", "pct", "ratio", ratio(t.discount, t.settledSales)),
+    m("commission_pct", "pct", "ratio", ratio(t.commission, t.settledSales)),
   ];
 }
 
@@ -228,13 +259,6 @@ function buckets(from: string, to: string, grain: string): Array<{ from: string;
   return out;
 }
 
-function shiftWindow(from: string, to: string, kind: string): { from: string; to: string } {
-  const length = daysIn(from, to).length;
-  if (kind === "previous_period") return { from: addIsoDays(from, -length), to: from };
-  const back = kind === "mom" ? 28 : 7;
-  return { from: addIsoDays(from, -back), to: addIsoDays(to, -back) };
-}
-
 function read(params: URLSearchParams): MetricsPart {
   const platform = (params.get("platform") ?? "all") as "all" | Named;
   const from = params.get("from") ?? addIsoDays(FIXTURE_TODAY, -14);
@@ -245,24 +269,23 @@ function read(params: URLSearchParams): MetricsPart {
   const share =
     picked.length === 0 ? 1 : picked.reduce((sum, id) => sum + (OUTLET_SHARE[id] ?? 0), 0);
   const weekGrain = grain === "week_mon_sun";
-  const series: OwnerMetricsSeriesPoint[] = buckets(from, to, grain)
-    .filter((bucket) => !weekGrain || addIsoDays(mondayOf(bucket.from), 7) <= FIXTURE_TODAY)
-    .map((bucket) => ({
-      from: bucket.from,
-      to: bucket.to,
-      restated: false,
-      provisional: false,
-      values: valuesFor(platform, daysIn(bucket.from, bucket.to), share),
-      adjustments: { amountPaise: 0, byDate: [] },
-      ...(weekGrain
-        ? {
-            daysInWeek: daysIn(bucket.from, bucket.to).length,
-            isPartialWeek: daysIn(bucket.from, bucket.to).length < 7,
-          }
-        : {}),
-    }));
+  // The running week stays, cut at the window end: the columns always add up to the cards.
+  const series: OwnerMetricsSeriesPoint[] = buckets(from, to, grain).map((bucket) => ({
+    from: bucket.from,
+    to: bucket.to,
+    restated: false,
+    provisional: false,
+    values: valuesFor(platform, daysIn(bucket.from, bucket.to), share),
+    adjustments: { amountPaise: 0, byDate: [] },
+    ...(weekGrain
+      ? {
+          daysInWeek: daysIn(bucket.from, bucket.to).length,
+          isPartialWeek: daysIn(bucket.from, bucket.to).length < 7,
+        }
+      : {}),
+  }));
   const values = valuesFor(platform, daysIn(from, to), share);
-  const before = kind ? shiftWindow(from, to, kind) : null;
+  const before = kind ? comparisonRange(from, to, kind as never) : null;
   const beforeValues = before ? valuesFor(platform, daysIn(before.from, before.to), share) : [];
   return {
     platform,

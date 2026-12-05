@@ -92,6 +92,7 @@ export {
   GRANULARITIES,
   isCrossPlatformKey,
   isHiddenOnOwnerScreen,
+  isSettledPayoutKey,
   METRIC_DEFINITIONS,
   METRIC_KEYS,
   METRIC_PARSER_VERSION,

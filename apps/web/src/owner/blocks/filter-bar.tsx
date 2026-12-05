@@ -1,12 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import { addIsoDays } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { RotateCcw, X } from "lucide-react";
+import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FilterCompare, FilterPeriod, MetricsFilter } from "./filter";
-import { defaultFilter, periodFilter } from "./filter";
+import { periodFilter } from "./filter";
 import type { BlockPlatform } from "./format";
-import { shortDay } from "./format";
 
 interface Outlet {
   id: string;
@@ -16,8 +15,8 @@ interface Outlet {
 /**
  * Outlets, platform, period and compare-with. Every pick applies at once; only
  * a Custom date pair waits for its own confirm button, so a half-chosen range
- * never reads the numbers. Applied choices show as chips that can be removed;
- * Reset puts every filter back to its default.
+ * never reads the numbers. The page header already says
+ * what is applied, so there are no chips; Reset puts every filter back to its default.
  */
 export function FilterBar({
   value,
@@ -41,7 +40,6 @@ export function FilterBar({
     setDates({ from: value.from, to: value.to });
     if (value.period !== "custom") setCustomOpen(false);
   }, [value.from, value.to, value.period]);
-  const defaults = defaultFilter(today);
   const platformLabel: Record<BlockPlatform, string> = {
     all: t`All`,
     zomato: t`Zomato`,
@@ -75,42 +73,6 @@ export function FilterBar({
     if (picked.length === 0) return;
     onChange({ ...value, outletIds: picked.length === outlets.length ? [] : picked });
   };
-  const chips: Array<{ id: string; label: string; clear: () => MetricsFilter }> = [];
-  if (value.outletIds.length > 0) {
-    const names = outlets
-      .filter((item) => value.outletIds.includes(item.id))
-      .map((item) => item.name);
-    chips.push({
-      id: "outlets",
-      label: names.join(", "),
-      clear: () => ({ ...value, outletIds: [] }),
-    });
-  }
-  if (value.platform !== "all") {
-    chips.push({
-      id: "platform",
-      label: platformLabel[value.platform],
-      clear: () => ({ ...value, platform: "all" }),
-    });
-  }
-  chips.push({
-    id: "period",
-    label: `${periodLabel[value.period]} · ${shortDay(value.from)}–${shortDay(addIsoDays(value.to, -1))}`,
-    clear: () => ({
-      ...defaults,
-      outletIds: value.outletIds,
-      platform: value.platform,
-      compare: value.compare,
-    }),
-  });
-  if (value.compare !== "none") {
-    chips.push({
-      id: "compare",
-      label: t`vs ${compareLabel[value.compare]}`,
-      clear: () => ({ ...value, compare: "none" }),
-    });
-  }
-
   const customActive = customOpen || value.period === "custom";
   return (
     <section className="owner-filter flex flex-col" aria-label={t`Filters`}>
@@ -215,20 +177,6 @@ export function FilterBar({
           </Button>
         </div>
       </div>
-      <ul className="flex flex-wrap gap-2" aria-label={t`Applied filters`}>
-        {chips.map((chip) => (
-          <li key={chip.id} className="owner-chip" data-chip={chip.id}>
-            {chip.label}
-            <button
-              type="button"
-              aria-label={t`Remove ${chip.label}`}
-              onClick={() => onChange(chip.clear())}
-            >
-              <X aria-hidden="true" className="size-3" />
-            </button>
-          </li>
-        ))}
-      </ul>
     </section>
   );
 }

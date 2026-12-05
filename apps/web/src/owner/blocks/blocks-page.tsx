@@ -180,8 +180,12 @@ export function BlocksScreen({ source }: { source: MetricsSource }) {
           late: t`Late`,
           zomato: t`Zomato`,
           swiggy: t`Swiggy`,
+          soFar: t`so far`,
+          partWeek: t`part week`,
+          partMonth: t`part month`,
+          settled: (date) => t`Settled payouts so far cover up to ${date}`,
         },
-        { today: data.today, hourIst: data.hourIst },
+        { today: data.today, hourIst: data.hourIst, grain: data.metrics.grain },
       ),
     ]);
   const cycle = data.moneyWent;
@@ -292,6 +296,7 @@ export function BlocksScreen({ source }: { source: MetricsSource }) {
               split={splitSeries}
               today={data.today}
               hourIst={data.hourIst}
+              grain={data.metrics.grain}
             />
           ) : (
             <div className="grid gap-3 lg:grid-cols-2">

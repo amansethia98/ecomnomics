@@ -108,7 +108,7 @@ describe("shared blocks", () => {
             key: "delivered_orders",
             platform: "all",
             current: 1000,
-            previous: 1000,
+            comparison: 1000,
             delta: 0.0001,
             deltaPct: 0.00001,
           } as never,

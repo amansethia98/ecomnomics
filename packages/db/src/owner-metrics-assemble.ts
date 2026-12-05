@@ -341,11 +341,12 @@ export function assembleOwnerMetrics(input: OwnerMetricsInput): OwnerMetricsResp
   const grain = query.grain;
   const weekGrain = grain === "week_mon_sun" || grain === "week_sun_sat";
   const series = grain
-    ? bucketRanges(query.from, query.to, grain).flatMap((bucket) => {
-        if (weekGrain) {
-          const weekEnd = addIsoDays(bucketStart(bucket.from, grain), 7);
-          if (weekEnd > input.today) return [];
-        }
+    ? bucketRanges(query.from, query.to, grain).flatMap((whole) => {
+        // The running week stays, cut at today, so the columns add up to the window the
+        // cards total; it is marked as part of a week ("so far") below.
+        const end = weekGrain && whole.to > input.today ? input.today : whole.to;
+        if (end <= whole.from) return [];
+        const bucket = { from: whole.from, to: end };
         const bucketDays = daysBetween(bucket.from, bucket.to);
         const scoped =
           query.grain === "day"
@@ -2812,10 +2813,11 @@ function metricDeltas(
     const prior =
       comparison.find((value) => value.key === row.key && value.platform === row.platform) ?? null;
     const now = row.value;
-    const then = prior?.value ?? null;
+    // A period with no data at all is not zero: it has no figure, so there is no change to show.
+    const then = prior && prior.status === "ok" && prior.coverageDays > 0 ? prior.value : null;
     const hasNow = now != null;
     const hasThen = then != null;
-    const delta = hasNow && hasThen ? now - then : hasNow && !hasThen ? now : null;
+    const delta = hasNow && hasThen ? now - then : null;
     const deltaPct = hasNow && hasThen && then !== 0 ? (now - then) / then : null;
     const summable = canSumAcrossDays(row.key) && row.kind === "sum";
     return {
@@ -2920,12 +2922,8 @@ function pairDelta(
   current: number | null,
   comparison: number | null,
 ): { current: number | null; comparison: number | null; delta: number | null } {
-  const delta =
-    current != null && comparison != null
-      ? current - comparison
-      : current != null && comparison == null
-        ? current
-        : null;
+  // No comparison figure is no change, never the whole current figure.
+  const delta = current != null && comparison != null ? current - comparison : null;
   return { current, comparison, delta };
 }
 

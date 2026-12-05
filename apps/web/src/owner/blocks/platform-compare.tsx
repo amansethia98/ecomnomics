@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricValue } from "@rakazo/contracts";
+import { isSettledPayoutKey } from "@rakazo/contracts";
 import type { NamedPlatform } from "./format";
 import { formatValue, okNumber, pickValue } from "./format";
 import { Dash } from "./reason";
@@ -37,6 +38,11 @@ export function PlatformCompare({
     pickValue(byPlatform[name] ?? [], metric.platformKeys?.[name] ?? metric.key, name).value;
   const amounts = platforms.map((name) => Math.max(0, okNumber(figure(name, share)) ?? 0));
   const total = amounts.reduce((sum, amount) => sum + amount, 0);
+  /** Why a platform has no figure for this metric: said from what it is, never a date. */
+  const missing = (name: NamedPlatform, metric: CompareMetric) =>
+    isSettledPayoutKey(metric.platformKeys?.[name] ?? metric.key)
+      ? t`No settled payouts for ${names[name]} yet`
+      : t`No ${names[name]} ${metric.label.toLowerCase()} data yet`;
   const percent = (index: number) =>
     total > 0 ? Math.round(((amounts[index] ?? 0) / total) * 100) : null;
   const shown = metrics.filter((metric) =>
@@ -52,7 +58,7 @@ export function PlatformCompare({
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <h3 className="text-body-lg font-semibold">{title}</h3>
         {total > 0 ? (
-          <div className="flex items-center gap-2 text-body-sm tabular-nums text-muted-foreground">
+          <div className="flex items-center gap-2 text-body tabular-nums owner-quiet">
             <div className="owner-share-bar" aria-hidden="true">
               {platforms.map((name, index) => (
                 <span
@@ -78,23 +84,27 @@ export function PlatformCompare({
             <header className="flex items-center justify-between gap-2">
               <span className={`owner-platform-pill owner-platform-${name}`}>{names[name]}</span>
               {percent(index) != null ? (
-                <span className="text-body-sm text-muted-foreground" data-testid="share">
+                <span className="text-body owner-quiet" data-testid="share">
                   {t`${percent(index)}% share`}
                 </span>
               ) : null}
             </header>
-            <dl className="grid grid-cols-2 gap-x-3 gap-y-3 sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]">
               {shown.map((metric) => {
                 const value = figure(name, metric);
                 return (
                   <div
                     key={metric.key}
-                    className="flex min-w-0 flex-col gap-0.5"
+                    className="flex min-w-0 flex-col gap-1"
                     data-metric={metric.key}
                   >
-                    <dt className="text-label text-muted-foreground">{metric.label}</dt>
+                    <dt className="text-body owner-quiet">{metric.label}</dt>
                     <dd className="text-body-lg font-medium tabular-nums">
-                      {okNumber(value) == null ? <Dash /> : formatValue(value)}
+                      {okNumber(value) == null ? (
+                        <Dash reason={missing(name, metric)} />
+                      ) : (
+                        formatValue(value)
+                      )}
                     </dd>
                   </div>
                 );

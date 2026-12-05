@@ -119,15 +119,18 @@ Weeks on this service are Monday–Sunday (`grain=week_mon_sun`). `week_sun_sat`
 
 Optional query parameter `compare`:
 
-- `wow` — the equally long period that ends where the requested period starts.
-- `mom` — the previous calendar month when the range is exactly one month; otherwise the equally long period ending at `from`.
+- `previous_period` — the equally long period that ends where the requested period starts.
+- `wow` — the same civil dates shifted back seven days (7–20 Nov compares with 30 Oct–13 Nov).
+- `mom` — the previous calendar month when the range is exactly one month; otherwise the same dates one calendar month earlier (a day the earlier month lacks clamps to its last day).
 - `same_weekday` — the same civil dates shifted back seven days.
+
+A comparison period with no data is not zero: its figure is `null`, and `delta`, `deltaPct` and `contribution` are `null` too, so a client shows no change instead of a change from nothing.
 
 The response includes a `compare` block with `kind`, `from`, `to`, and `values` built by the same rollup. There is no comparison block when `compare` is omitted.
 
 `lastCompleteDay` is the last civil day in the requested window that has a stored figure. A late day _with_ a stored figure counts as complete; only an unstored late or missing day is incomplete. The service does not silently replace the requested window with that day. Headline tiles use a separate `headline` block: the last seven complete days that have sales, ending at `lastCompleteDay`. Trailing pending or unstored days stay out of that headline window.
 
-A weekly series (`grain=week_mon_sun` or `week_sun_sat`) marks each bucket with `daysInWeek` and `isPartialWeek` (true when the bucket has fewer than 7 civil days, so a 3–4 day edge week is not mistaken for a full week). A week that has not finished yet as of `today` (the week's natural exclusive end is after today) is left out of the trend, including when the query `to` equals today and that last bucket is clipped.
+A weekly series (`grain=week_mon_sun` or `week_sun_sat`) marks each bucket with `daysInWeek` and `isPartialWeek` (true when the bucket has fewer than 7 civil days, so a 3–4 day edge week is not mistaken for a full week). A week that has not finished yet as of `today` stays in the trend as a part week, cut at `today` (or at the query `to`, whichever comes first), so the columns add up to the window the cards total; its `isPartialWeek` is true and clients label it "so far".
 
 ### Data health on every value
 

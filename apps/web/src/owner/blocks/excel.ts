@@ -1,7 +1,16 @@
 import type { OwnerMetricsSeriesPoint } from "@rakazo/contracts";
+import { addIsoDays, isSettledPayoutKey } from "@rakazo/contracts";
 import { isAwaitingArrival } from "./arrival";
 import type { BlockPlatform, NamedPlatform, SplitSeries } from "./format";
-import { periodLabel, pickValue, plainNumber, platformFigure } from "./format";
+import {
+  figureReach,
+  partialKind,
+  periodLabel,
+  pickValue,
+  plainNumber,
+  platformFigure,
+  shortDay,
+} from "./format";
 
 export type Cell = string | number | null;
 export interface Sheet {
@@ -29,10 +38,32 @@ export function metricsSheet(
     late: string;
     zomato: string;
     swiggy: string;
+    /** Header words for a cut period: "so far", "part week", "part month". */
+    soFar?: string;
+    partWeek?: string;
+    partMonth?: string;
+    /** The note for a settled-payout row: "Settled payouts so far cover up to 21 Nov". */
+    settled?: (date: string) => string;
   },
-  clock: { today?: string; hourIst?: number } = {},
+  clock: { today?: string; hourIst?: number; grain?: string | null } = {},
 ): Sheet {
-  const header: Cell[] = [words.metric, ...series.map((point) => periodLabel(point)), words.notes];
+  const periodHeader = (point: OwnerMetricsSeriesPoint): string => {
+    const kind = partialKind(point, clock.grain, {
+      newest: point === series.at(-1),
+      today: clock.today,
+    });
+    const word =
+      kind === "so_far"
+        ? words.soFar
+        : kind === "part" || point.isPartialWeek
+          ? clock.grain === "month"
+            ? words.partMonth
+            : words.partWeek
+          : undefined;
+    return word ? `${periodLabel(point)} (${word})` : periodLabel(point);
+  };
+  const header: Cell[] = [words.metric, ...series.map(periodHeader), words.notes];
+  const lastDay = series.length > 0 ? addIsoDays(series[series.length - 1]?.to ?? "", -1) : "";
   const platformName = (named: NamedPlatform) => (named === "zomato" ? words.zomato : words.swiggy);
   const lines: Array<{ key: string; label: string; platform: BlockPlatform }> = rows.flatMap(
     (row) => {
@@ -51,12 +82,26 @@ export function metricsSheet(
   );
   const body = lines.flatMap((line) => {
     const notes = new Set<string>();
+    // Settled payouts land after the orders: say how far they reach, not that days are missing.
+    const settledRow = isSettledPayoutKey(line.key) && words.settled != null;
+    if (settledRow) {
+      const named = line.platform === "all" ? platforms : [line.platform as NamedPlatform];
+      for (const each of named) {
+        const reach = figureReach(series, line.key, each, split);
+        if (reach && reach < lastDay) {
+          const who = named.length > 1 ? `${platformName(each)}: ` : "";
+          notes.add(`${who}${words.settled?.(shortDay(reach))}`);
+        }
+      }
+    }
     const cells = series.map((point) => {
       const value =
         line.platform === "zomato" || line.platform === "swiggy"
           ? platformFigure(point, line.key, line.platform, split)
           : pickValue(point.values, line.key, line.platform).value;
-      if (value?.missingDates.length) {
+      if (settledRow) {
+        // Explained once, above.
+      } else if (value?.missingDates.length) {
         const awaiting = (day: string) =>
           clock.today != null && isAwaitingArrival(value.platform, day, clock.today, clock.hourIst);
         const gone = value.missingDates.filter((day) => !awaiting(day));

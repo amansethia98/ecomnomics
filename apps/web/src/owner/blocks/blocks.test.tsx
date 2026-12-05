@@ -169,7 +169,7 @@ describe("filter bar", () => {
     );
   });
 
-  it("applies each pick at once, with no Apply button, and removes a chip", () => {
+  it("applies each pick at once, with no Apply button, and shows no filter chips", () => {
     const onChange = vi.fn();
     const onReset = vi.fn();
     const value = defaultFilter("2026-01-19");
@@ -192,8 +192,10 @@ describe("filter bar", () => {
     );
     click(button(host, "Reset"));
     expect(onReset).toHaveBeenCalledTimes(1);
-    click(host.querySelector("[data-chip='compare'] button"));
-    expect(onChange).toHaveBeenLastCalledWith({ ...value, compare: "none" });
+    // The page header already says what is applied, so the bar adds no chips.
+    expect(host.querySelector("[data-chip]")).toBeNull();
+    expect(host.querySelector("[aria-label='Applied filters']")).toBeNull();
+    expect(host.querySelector(".owner-chip")).toBeNull();
   });
 
   it("ticks outlets at once and hides pickers that have one choice", () => {
@@ -320,6 +322,23 @@ describe("week table, sparkline and chart", () => {
     zomato: split.zomato?.series ?? undefined,
     swiggy: split.swiggy?.series ?? undefined,
   };
+  /**
+   * The payout ratio re-keyed as an order-based one: its gaps follow the orders' arrival
+   * rule (Late, Missing), where a payout figure follows the payout cycle instead.
+   */
+  const orderBased = (list: typeof metrics.series | undefined) =>
+    (list ?? []).map((point) => ({
+      ...point,
+      values: point.values
+        .filter((value) => value.key === "payout_pct")
+        .map((value) => ({ ...value, key: "orders_ratio_demo" })),
+    }));
+  const orderRows = [{ key: "orders_ratio_demo", label: "Orders ratio" }];
+  const orderBasedSeries = orderBased(metrics.series);
+  const orderBasedSplit = {
+    zomato: orderBased(split.zomato?.series ?? undefined),
+    swiggy: orderBased(split.swiggy?.series ?? undefined),
+  };
 
   function phone(matches: boolean) {
     vi.stubGlobal("matchMedia", () => ({
@@ -376,23 +395,28 @@ describe("week table, sparkline and chart", () => {
 
   it("shows a light dash with the reason on hover, and no tags", () => {
     const host = render(
-      <WeekTable rows={rows} series={metrics.series ?? []} platform="all" split={splitSeries} />,
+      <WeekTable
+        rows={orderRows}
+        series={orderBasedSeries}
+        platform="all"
+        split={orderBasedSplit}
+      />,
     );
     expect(host.querySelector("[data-label]")).toBeNull();
     expect(host.textContent).not.toMatch(/not available/i);
     const reasonIn = (cell: string, line: string) =>
       host.querySelector(`[data-line='${line}'] [data-cell='${cell}'] button.owner-dash-reason`);
-    const gap = reasonIn("payout_pct:2026-01-16", "payout_pct:swiggy");
+    const gap = reasonIn("orders_ratio_demo:2026-01-16", "orders_ratio_demo:swiggy");
     expect(gap?.textContent).toBe("—");
     expect(gap?.getAttribute("aria-label")).toContain("Swiggy 16 Jan is not in yet");
-    const late = reasonIn("payout_pct:2026-01-18", "payout_pct:swiggy");
+    const late = reasonIn("orders_ratio_demo:2026-01-18", "orders_ratio_demo:swiggy");
     expect(late?.getAttribute("aria-label")).toContain("arrives");
     // A platform with every figure has no dash at all.
-    expect(host.querySelector("[data-line='payout_pct:zomato'] .owner-dash")).toBeNull();
+    expect(host.querySelector("[data-line='orders_ratio_demo:zomato'] .owner-dash")).toBeNull();
     // Hover shows the reason as a tooltip; Escape closes it.
     expect(host.querySelector("[role='tooltip']")).toBeNull();
     act(() => {
-      gap?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      gap?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
     });
     expect(host.querySelector("[role='tooltip']")?.textContent).toContain("Swiggy 16 Jan");
     act(() => {
@@ -481,31 +505,37 @@ describe("week table, sparkline and chart", () => {
   it("stacks a card per metric on a phone, with platform lines and the same labels", () => {
     phone(true);
     const host = render(
-      <WeekTable rows={rows} series={metrics.series ?? []} platform="all" split={splitSeries} />,
+      <WeekTable
+        rows={orderRows}
+        series={orderBasedSeries}
+        platform="all"
+        split={orderBasedSplit}
+      />,
     );
     expect(host.querySelector("table")).toBeNull();
     const cards = host.querySelectorAll("[data-testid='metric-cards'] > article");
-    expect(cards).toHaveLength(2);
-    const payout = host.querySelector("article[data-row='payout_pct']");
-    expect(payout?.querySelector("[data-line='payout_pct:zomato']")).not.toBeNull();
-    expect(payout?.querySelector("[data-line='payout_pct:swiggy']")).not.toBeNull();
+    expect(cards).toHaveLength(1);
+    const payout = host.querySelector("article[data-row='orders_ratio_demo']");
+    expect(payout?.querySelector("[data-line='orders_ratio_demo:zomato']")).not.toBeNull();
+    expect(payout?.querySelector("[data-line='orders_ratio_demo:swiggy']")).not.toBeNull();
     const swiggyLate = payout?.querySelector(
-      "[data-line='payout_pct:swiggy'] [data-cell='payout_pct:2026-01-18']",
+      "[data-line='orders_ratio_demo:swiggy'] [data-cell='orders_ratio_demo:2026-01-18']",
     );
     expect(swiggyLate?.querySelector("button")?.getAttribute("aria-label")).toContain("arrives");
     const swiggyGap = payout?.querySelector(
-      "[data-line='payout_pct:swiggy'] [data-cell='payout_pct:2026-01-16']",
+      "[data-line='orders_ratio_demo:swiggy'] [data-cell='orders_ratio_demo:2026-01-16']",
     );
     expect(swiggyGap?.querySelector("button")?.getAttribute("aria-label")).toContain(
       "Swiggy 16 Jan is not in yet",
     );
-    expect(payout?.querySelector("[data-cell='payout_pct:2026-01-05']")).toBeNull();
-    click(
-      [...(payout?.querySelectorAll("button") ?? [])].find((item) =>
-        item.textContent?.startsWith("Show earlier"),
-      ),
+    expect(payout?.querySelector("[data-cell='orders_ratio_demo:2026-01-05']")).toBeNull();
+    // One control for the whole table, not one per metric.
+    const earlier = [...host.querySelectorAll("button")].filter((item) =>
+      item.textContent?.startsWith("Show earlier"),
     );
-    expect(payout?.querySelector("[data-cell='payout_pct:2026-01-05']")).not.toBeNull();
+    expect(earlier).toHaveLength(1);
+    click(earlier[0]);
+    expect(payout?.querySelector("[data-cell='orders_ratio_demo:2026-01-05']")).not.toBeNull();
   });
 
   it("draws gaps cleanly: no stray dot after a gap", () => {

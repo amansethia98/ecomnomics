@@ -4,7 +4,16 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PlatformDot } from "../marks";
 import type { BlockPlatform, GapGroup, NamedPlatform, SplitSeries } from "./format";
-import { formatValue, gapGroups, okNumber, periodLabel, pickValue, platformFigure } from "./format";
+import {
+  figureReach,
+  formatValue,
+  gapGroups,
+  okNumber,
+  partialKind,
+  periodLabel,
+  pickValue,
+  platformFigure,
+} from "./format";
 import { useGapText } from "./gap-text";
 import { Dash } from "./reason";
 import { Sparkline } from "./sparkline";
@@ -109,16 +118,22 @@ interface CellInfo {
   /** Why part of the figure is not in, when some days are behind. */
   groups: GapGroup[];
   clock: { today?: string; hourIst?: number };
+  /** How far each platform's settled-payout figure reaches in the whole table. */
+  reach: Partial<Record<NamedPlatform, string | null>>;
   perPlatform: boolean;
 }
 
-function cellInfo(
-  line: Line,
-  point: OwnerMetricsSeriesPoint,
-  split?: SplitSeries,
-  today?: string,
-  hourIst?: number,
-): CellInfo {
+/** What a cell needs to know about the table around it. */
+interface TableContext {
+  series: readonly OwnerMetricsSeriesPoint[];
+  split?: SplitSeries;
+  today?: string;
+  hourIst?: number;
+  grain?: string | null;
+}
+
+function cellInfo(line: Line, point: OwnerMetricsSeriesPoint, context: TableContext): CellInfo {
+  const { split, today, hourIst } = context;
   const name = line.platform === "zomato" || line.platform === "swiggy" ? line.platform : null;
   const picked = name
     ? { value: platformFigure(point, line.rowKey, name, split), onlyPlatform: undefined }
@@ -132,17 +147,26 @@ function cellInfo(
     zomato: platformFigure(point, line.rowKey, "zomato", split),
     swiggy: platformFigure(point, line.rowKey, "swiggy", split),
   };
+  const groups = gapGroups(value, { split: splitValues, day, today, hourIst });
+  const reach: CellInfo["reach"] = {};
+  for (const group of groups) {
+    if (group.kind !== "settling") continue;
+    for (const platform of group.platforms) {
+      reach[platform] = figureReach(context.series, line.rowKey, platform, split);
+    }
+  }
   return {
     value,
     text: formatValue(value),
-    groups: gapGroups(value, { split: splitValues, day, today, hourIst }),
+    groups,
     clock: { today, hourIst },
+    reach,
     perPlatform,
   };
 }
 
-function lineValues(line: Line, series: readonly OwnerMetricsSeriesPoint[], split?: SplitSeries) {
-  return series.map((point) => okNumber(cellInfo(line, point, split).value));
+function lineValues(line: Line, context: TableContext) {
+  return context.series.map((point) => okNumber(cellInfo(line, point, context).value));
 }
 
 /**
@@ -150,12 +174,8 @@ function lineValues(line: Line, series: readonly OwnerMetricsSeriesPoint[], spli
  * "not available" text. A platform line with nothing goes too, and a heading
  * with no platform lines left.
  */
-function visibleLines(
-  lines: readonly Line[],
-  series: readonly OwnerMetricsSeriesPoint[],
-  split?: SplitSeries,
-): Line[] {
-  const has = (line: Line) => lineValues(line, series, split).some((value) => value != null);
+function visibleLines(lines: readonly Line[], context: TableContext): Line[] {
+  const has = (line: Line) => lineValues(line, context).some((value) => value != null);
   const kept = lines.filter((line) => line.kind === "head" || has(line));
   return kept.filter(
     (line) =>
@@ -177,6 +197,7 @@ export function WeekTable({
   platforms = ["zomato", "swiggy"],
   today,
   hourIst,
+  grain,
 }: {
   rows: readonly TableRow[];
   series: readonly OwnerMetricsSeriesPoint[];
@@ -189,23 +210,35 @@ export function WeekTable({
   today?: string;
   /** Clock hour (IST) when read; before a platform's morning run its latest day is Late. */
   hourIst?: number;
+  /** The series' period (`day`, `week_mon_sun`, `month`), to label a part period. */
+  grain?: string | null;
 }) {
   const phone = usePhone();
   const [open, setOpen] = useState<string | null>(null);
-  const lines = visibleLines(buildLines(rows, series, platform, platforms, open), series, split);
+  const context: TableContext = { series, split, today, hourIst, grain };
+  const lines = visibleLines(buildLines(rows, series, platform, platforms, open), context);
   const toggle = (key: string) => setOpen((current) => (current === key ? null : key));
   return phone ? (
-    <MetricCards lines={lines} series={series} split={split} today={today} hourIst={hourIst} />
+    <MetricCards lines={lines} context={context} />
   ) : (
-    <DesktopTable
-      lines={lines}
-      series={series}
-      split={split}
-      today={today}
-      hourIst={hourIst}
-      onToggle={toggle}
-    />
+    <DesktopTable lines={lines} context={context} onToggle={toggle} />
   );
+}
+
+/** "so far" for the running period, "part week" or "part month" for any other cut one. */
+function usePartLabel(context: TableContext) {
+  const { t } = useLingui();
+  return (point: OwnerMetricsSeriesPoint): string | null => {
+    const kind = partialKind(point, context.grain, {
+      newest: point === context.series.at(-1),
+      today: context.today,
+    });
+    if (kind === "so_far") return t`so far`;
+    if (kind === "part" || point.isPartialWeek) {
+      return context.grain === "month" ? t`part month` : t`part week`;
+    }
+    return null;
+  };
 }
 
 function PlatformName({ name }: { name: NamedPlatform }) {
@@ -219,11 +252,13 @@ function Cell({ info }: { info: CellInfo }) {
   if (okNumber(info.value) == null) {
     // Nothing to show: a light dash; hover or tap says why, when we know.
     const why =
-      info.groups.length > 0 ? reason(info.groups, info.clock) : t`Not reported for this day`;
+      info.groups.length > 0
+        ? reason(info.groups, info.clock, info.reach)
+        : t`Not reported for this day`;
     return <Dash reason={why} />;
   }
   // Part of the figure is still to come: the figure stands, its tooltip says what is behind.
-  const behind = info.groups.length > 0 ? reason(info.groups, info.clock) : undefined;
+  const behind = info.groups.length > 0 ? reason(info.groups, info.clock, info.reach) : undefined;
   return behind ? <span title={behind}>{info.text}</span> : info.text;
 }
 
@@ -267,23 +302,19 @@ function ScrollArea({ children, deps }: { children: React.ReactNode; deps: numbe
 
 function DesktopTable({
   lines,
-  series,
-  split,
-  today,
-  hourIst,
+  context,
   onToggle,
 }: {
   lines: readonly Line[];
-  series: readonly OwnerMetricsSeriesPoint[];
-  split?: SplitSeries;
-  today?: string;
-  hourIst?: number;
+  context: TableContext;
   onToggle: (key: string) => void;
 }) {
   const { t } = useLingui();
+  const { series } = context;
+  const partLabel = usePartLabel(context);
   return (
     <ScrollArea deps={series.length}>
-      <table className="owner-table w-full min-w-max text-body-sm">
+      <table className="owner-table w-full min-w-max text-body">
         <thead>
           <tr>
             <th scope="col" className="owner-sticky owner-col-metric text-left">
@@ -295,8 +326,10 @@ function DesktopTable({
             {series.map((point) => (
               <th key={point.from} scope="col" className="owner-col-period text-right">
                 {periodLabel(point)}
-                {point.isPartialWeek ? (
-                  <span className="owner-part-week block text-label font-normal">{t`part week`}</span>
+                {partLabel(point) ? (
+                  <span className="owner-part-week block text-label font-normal">
+                    {partLabel(point)}
+                  </span>
                 ) : null}
               </th>
             ))}
@@ -341,10 +374,7 @@ function DesktopTable({
               </th>
               <td className="owner-sticky owner-col-trend">
                 {line.kind === "head" ? null : (
-                  <Sparkline
-                    label={t`${line.label} trend`}
-                    points={lineValues(line, series, split)}
-                  />
+                  <Sparkline label={t`${line.label} trend`} points={lineValues(line, context)} />
                 )}
               </td>
               {series.map((point) =>
@@ -356,7 +386,7 @@ function DesktopTable({
                     className="owner-col-period text-right tabular-nums"
                     data-cell={`${line.rowKey}:${point.from}`}
                   >
-                    <Cell info={cellInfo(line, point, split, today, hourIst)} />
+                    <Cell info={cellInfo(line, point, context)} />
                   </td>
                 ),
               )}
@@ -370,33 +400,34 @@ function DesktopTable({
 
 const RECENT = 7;
 
-function MetricCards({
-  lines,
-  series,
-  split,
-  today,
-  hourIst,
-}: {
-  lines: readonly Line[];
-  series: readonly OwnerMetricsSeriesPoint[];
-  split?: SplitSeries;
-  hourIst?: number;
-  today?: string;
-}) {
+function MetricCards({ lines, context }: { lines: readonly Line[]; context: TableContext }) {
   const { t } = useLingui();
-  const [all, setAll] = useState<ReadonlySet<string>>(new Set());
+  const { series } = context;
+  const partLabel = usePartLabel(context);
+  // One control for the whole table: every card shows the same periods.
+  const [all, setAll] = useState(false);
   // Group a head line with its platform lines so they share one card.
   const cards: Line[][] = [];
   for (const line of lines) {
     if (line.kind === "sub" && cards.at(-1)) cards.at(-1)?.push(line);
     else cards.push([line]);
   }
+  const shown = all ? series : series.slice(-RECENT);
   return (
     <div className="flex flex-col gap-3" data-testid="metric-cards">
+      {series.length > RECENT ? (
+        <button
+          type="button"
+          className="self-start text-body font-medium text-primary"
+          aria-expanded={all}
+          onClick={() => setAll((current) => !current)}
+        >
+          {all ? t`Show fewer periods` : t`Show earlier periods (${series.length - RECENT})`}
+        </button>
+      ) : null}
       {cards.map((card) => {
         const first = card[0];
         if (!first) return null;
-        const shown = all.has(first.rowKey) ? series : series.slice(-RECENT);
         const lineList = first.kind === "head" ? card.slice(1) : card;
         return (
           <article
@@ -404,60 +435,38 @@ function MetricCards({
             className="owner-card flex flex-col gap-3"
             data-row={first.rowKey}
           >
-            <h3 className="text-body-sm font-medium">{first.label}</h3>
+            <h3 className="text-body font-medium">{first.label}</h3>
             {lineList.map((line) => (
               <div key={line.id} className="flex flex-col gap-1" data-line={line.id}>
                 <div className="flex items-center justify-between gap-2">
                   {line.kind === "sub" ? (
                     <PlatformName name={line.platform as NamedPlatform} />
                   ) : (
-                    <span className="text-label text-muted-foreground">{t`Trend`}</span>
+                    <span className="text-label owner-quiet">{t`Trend`}</span>
                   )}
-                  <Sparkline
-                    label={t`${first.label} trend`}
-                    points={lineValues(line, series, split)}
-                  />
+                  <Sparkline label={t`${first.label} trend`} points={lineValues(line, context)} />
                 </div>
-                <ul className="flex flex-col text-body-sm">
+                <ul className="flex flex-col text-body">
                   {shown.map((point) => (
                     <li
                       key={point.from}
-                      className="flex items-start justify-between gap-3 border-t border-border py-1.5"
+                      className="flex items-start justify-between gap-3 border-t border-border py-2"
                       data-cell={`${line.rowKey}:${point.from}`}
                     >
-                      <span className="text-muted-foreground">
+                      <span className="owner-quiet">
                         {periodLabel(point)}
-                        {point.isPartialWeek ? (
-                          <span className="owner-part-week text-label"> · {t`part week`}</span>
+                        {partLabel(point) ? (
+                          <span className="owner-part-week text-label"> · {partLabel(point)}</span>
                         ) : null}
                       </span>
                       <span className="flex flex-col items-end text-right tabular-nums">
-                        <CardCell info={cellInfo(line, point, split, today, hourIst)} />
+                        <CardCell info={cellInfo(line, point, context)} />
                       </span>
                     </li>
                   ))}
                 </ul>
               </div>
             ))}
-            {series.length > RECENT ? (
-              <button
-                type="button"
-                className="self-start text-body-sm text-primary"
-                aria-expanded={all.has(first.rowKey)}
-                onClick={() =>
-                  setAll((current) => {
-                    const next = new Set(current);
-                    if (next.has(first.rowKey)) next.delete(first.rowKey);
-                    else next.add(first.rowKey);
-                    return next;
-                  })
-                }
-              >
-                {all.has(first.rowKey)
-                  ? t`Show fewer periods`
-                  : t`Show earlier periods (${series.length - RECENT})`}
-              </button>
-            ) : null}
           </article>
         );
       })}

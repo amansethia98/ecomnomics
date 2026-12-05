@@ -1136,7 +1136,7 @@ describe("stage 2 audit fixes", () => {
     );
   });
 
-  it("marks a clipped edge week as partial and leaves an unfinished week out of the trend", () => {
+  it("marks a clipped edge week as partial and keeps the running week, cut at today", () => {
     const result = read({
       today: "2026-01-06",
       query: query({
@@ -1152,7 +1152,7 @@ describe("stage 2 audit fixes", () => {
       ],
     });
     // 2026-01-01 is Thursday; first bucket is Thu–Sun (4 days). The week starting
-    // Monday 5 Jan ends 12 Jan, which is after today, so it stays out of the trend.
+    // Monday 5 Jan is still running, so it is kept and cut at today (6 Jan).
     expect(result.series).toEqual([
       expect.objectContaining({
         from: "2026-01-01",
@@ -1160,10 +1160,16 @@ describe("stage 2 audit fixes", () => {
         daysInWeek: 4,
         isPartialWeek: true,
       }),
+      expect.objectContaining({
+        from: "2026-01-05",
+        to: "2026-01-06",
+        daysInWeek: 1,
+        isPartialWeek: true,
+      }),
     ]);
   });
 
-  it("leaves the current unfinished week out of the trend when the query to equals today", () => {
+  it("keeps the current running week, cut at the query end, so the columns cover the window", () => {
     const result = read({
       today: "2026-01-07",
       query: query({
@@ -1178,16 +1184,43 @@ describe("stage 2 audit fixes", () => {
         dayFact("delivered_orders", "2026-01-06", 4),
       ],
     });
-    // Query to equals today (Wednesday). The week starting Monday 5 Jan is
-    // clipped to today, but it has not finished yet, so it stays out.
     expect(result.series).toEqual([
+      expect.objectContaining({ from: "2026-01-01", to: "2026-01-05", isPartialWeek: true }),
       expect.objectContaining({
-        from: "2026-01-01",
-        to: "2026-01-05",
-        daysInWeek: 4,
+        from: "2026-01-05",
+        to: "2026-01-07",
+        daysInWeek: 2,
         isPartialWeek: true,
       }),
     ]);
+    // The columns add up to the figure the cards show for the whole window.
+    const columns = (result.series ?? []).reduce((sum, point) => {
+      const orders = point.values.find((value) => value.key === "delivered_orders");
+      return sum + (orders?.value ?? 0);
+    }, 0);
+    const card = result.values.find((value) => value.key === "delivered_orders");
+    expect(columns).toBe(9);
+    expect(card?.value).toBe(columns);
+  });
+
+  it("gives no change figure, not the whole figure, when the comparison period has no data", () => {
+    const result = read({
+      today: "2026-03-01",
+      query: query({
+        keys: ["delivered_orders"],
+        from: "2026-02-01",
+        to: "2026-03-01",
+        compare: "mom",
+      }),
+      facts: [dayFact("delivered_orders", "2026-02-10", 40)],
+    });
+    const delta = result.compare?.deltas.find((item) => item.key === "delivered_orders");
+    expect(delta).toBeDefined();
+    expect(delta?.current).toBe(40);
+    expect(delta?.comparison).toBeNull();
+    expect(delta?.delta).toBeNull();
+    expect(delta?.deltaPct).toBeNull();
+    expect(delta?.contribution).toBeNull();
   });
 
   it("rejects impossible offer-row order counts as not_available", () => {

@@ -26,9 +26,30 @@ export function useGapText() {
   };
 
   /** A sentence for one cell: who is behind and when it should land. */
-  const reason = (groups: readonly GapGroup[], clock: Clock): string =>
+  const reason = (
+    groups: readonly GapGroup[],
+    clock: Clock,
+    /** How far each platform's figure reaches in this series (the newest day that has it). */
+    reach?: Partial<Record<NamedPlatform, string | null>>,
+  ): string =>
     groups
       .map((group) => {
+        if (group.kind === "settling") {
+          const many = group.platforms.length > 1;
+          return group.platforms
+            .map((name) => {
+              const through = reach?.[name];
+              if (many) {
+                return through
+                  ? t`${names[name]}: settled payouts so far cover up to ${shortDay(through)}`
+                  : t`${names[name]}: no settled payouts for these dates yet`;
+              }
+              return through
+                ? t`Settled payouts so far cover up to ${shortDay(through)}`
+                : t`No settled payouts for these dates yet`;
+            })
+            .join(" · ");
+        }
         const who = group.platforms.map((name) => names[name]).join(" & ");
         const days = dayRange(group.dates);
         const subject = [who, days].filter(Boolean).join(" ");

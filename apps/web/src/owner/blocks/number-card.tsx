@@ -3,7 +3,7 @@ import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { PlatformDot } from "../marks";
 import type { BlockPlatform, NamedPlatform } from "./format";
-import { formatNumber, formatValue, okNumber, pickValue } from "./format";
+import { formatNumber, formatValue, hasChange, okNumber, pickValue } from "./format";
 import { Dash } from "./reason";
 
 /** Keys where a fall is good news (costs and cuts). */
@@ -77,7 +77,7 @@ export function NumberCard({
       className={`owner-kpi flex min-w-0 flex-col gap-2 ${lines && lines.length > 1 ? "col-span-2 lg:col-span-1" : ""}`}
       data-metric={metricKey}
     >
-      <h3 className="text-body-sm text-muted-foreground">{label}</h3>
+      <h3 className="text-body owner-quiet">{label}</h3>
       {lines && lines.length > 1 ? (
         <ul className="grid grid-cols-2 gap-3 lg:grid-cols-1">
           {lines.map((value) => (
@@ -103,7 +103,7 @@ export function NumberCard({
             {okNumber(single) == null ? <Dash /> : formatValue(single)}
           </p>
           {delta && single ? (
-            delta.delta != null ? (
+            hasChange(delta) ? (
               <DeltaLine
                 delta={delta}
                 unit={single.unit}
@@ -111,7 +111,7 @@ export function NumberCard({
                 compareName={compareName}
               />
             ) : (
-              <p className="text-body-sm text-muted-foreground">{t`No comparison figure`}</p>
+              <NoEarlierData />
             )
           ) : null}
         </>
@@ -136,7 +136,8 @@ function PlatformDelta({
   metricKey: string;
   compareName?: string;
 }) {
-  if (!delta || delta.delta == null) return null;
+  if (!delta) return null;
+  if (!hasChange(delta)) return <NoEarlierData />;
   return (
     <DeltaLine
       delta={delta}
@@ -144,6 +145,16 @@ function PlatformDelta({
       lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
       compareName={compareName}
     />
+  );
+}
+
+/** The earlier period has no figure, so there is no change to show; never "+100%" or "from zero". */
+function NoEarlierData() {
+  const { t } = useLingui();
+  return (
+    <p className="text-body owner-quiet" data-testid="no-earlier-data">
+      {t`No earlier data`}
+    </p>
   );
 }
 
@@ -159,7 +170,9 @@ function DeltaLine({
   compareName?: string;
 }) {
   const { t } = useLingui();
-  const raw = delta.delta ?? 0;
+  // No figure on either side is no change at all, never a change from zero.
+  if (delta.delta == null || delta.comparison == null) return null;
+  const raw = delta.delta;
   // A change that rounds to nothing is shown as no change, not as a tiny up or down.
   const tiny =
     unit === "pct"
@@ -180,11 +193,11 @@ function DeltaLine({
   const text = change === 0 ? t`No change` : `${sign}${amount}`;
   return (
     <p
-      className="flex flex-wrap items-center gap-x-1 text-body-sm tabular-nums whitespace-nowrap"
+      className="flex flex-wrap items-center gap-x-1 text-body tabular-nums whitespace-nowrap"
       data-testid="card-delta"
     >
       <span
-        className={`flex items-center font-medium ${good == null ? "text-muted-foreground" : good ? "owner-change-up" : "owner-change-down"}`}
+        className={`flex items-center font-medium ${good == null ? "owner-quiet" : good ? "owner-change-up" : "owner-change-down"}`}
       >
         {change === 0 ? null : change > 0 ? (
           <ArrowUpRight aria-hidden="true" className="size-3.5" />
@@ -193,7 +206,7 @@ function DeltaLine({
         )}
         {text}
       </span>
-      <span className="text-muted-foreground">{compareName ?? t`vs last period`}</span>
+      <span className="owner-quiet">{compareName ?? t`vs last period`}</span>
     </p>
   );
 }

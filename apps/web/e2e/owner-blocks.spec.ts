@@ -32,11 +32,15 @@ for (const width of [1280, 390]) {
     await expect(page.locator("[data-line='payout_pct:zomato']:visible").first()).toBeVisible();
     await expect(swiggyLine).toBeVisible();
 
-    // A missing figure is a light grey dash; hover or focus gives the reason.
+    // A missing figure is a light grey dash; a hover, a keyboard focus or a tap gives the reason.
     await page.getByRole("button", { name: "Daily" }).click();
     const gap = page.locator("button.owner-dash-reason:visible").first();
-    await gap.focus();
-    await expect(page.getByRole("tooltip")).toContainText(/not in yet|arrives/);
+    await gap.scrollIntoViewIfNeeded();
+    if (width > 600) await gap.hover();
+    else await gap.click();
+    await expect(page.getByRole("tooltip")).toContainText(
+      /not in yet|arrives|Settled payouts|No .* data yet/,
+    );
     await page.keyboard.press("Escape");
     await expect(page.getByRole("tooltip")).toHaveCount(0);
 
@@ -69,7 +73,12 @@ for (const width of [1280, 390]) {
     }
 
     await page.getByRole("button", { name: "Swiggy", exact: true }).click();
-    await expect(page.locator("[data-chip='platform']")).toContainText("Swiggy");
+    // The header says what is applied; there are no filter chips repeating it.
+    await expect(page.locator("[data-chip]")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Swiggy", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await page.getByRole("button", { name: "Charts" }).click();
     await expect(page.locator("figure")).toHaveCount(2);
     await expect(page.getByTestId("chart-missing").first()).toContainText("Swiggy");
