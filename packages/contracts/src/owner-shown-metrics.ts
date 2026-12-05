@@ -85,10 +85,10 @@ export function canSumAcrossDays(key: string): boolean {
 
 /**
  * Previous period for a comparison. `to` is exclusive, same as /metrics.
- * wow / previous_period: the equally long period that ends where this one starts.
- * mom: the previous calendar month when the range is exactly one month;
- * otherwise the equally long period ending at `from`.
- * same_weekday / same_weekday_last_week: the same civil dates shifted back seven days.
+ * previous_period: the equally long period that ends where this one starts.
+ * wow / same_weekday / same_weekday_last_week: the same civil dates shifted back seven days.
+ * mom: the previous calendar month when the range is exactly one month; otherwise the same
+ * dates one calendar month earlier (a day past the end of that month clamps to its last day).
  * custom: `custom.from` / `custom.to` (both required by the query schema).
  */
 export function comparisonRange(
@@ -101,12 +101,15 @@ export function comparisonRange(
     if (!custom) return { from, to };
     return { from: custom.from, to: custom.to };
   }
-  if (compare === "same_weekday" || compare === "same_weekday_last_week") {
+  if (compare === "wow" || compare === "same_weekday" || compare === "same_weekday_last_week") {
     return { from: addIsoDays(from, -7), to: addIsoDays(to, -7) };
   }
-  if (compare === "mom" && from.endsWith("-01") && to === nextMonth(from)) {
-    const prev = previousMonthStart(from);
-    return { from: prev, to: from };
+  if (compare === "mom") {
+    if (from.endsWith("-01") && to === nextMonth(from)) {
+      const prev = previousMonthStart(from);
+      return { from: prev, to: from };
+    }
+    return { from: sameDayLastMonth(from), to: sameDayLastMonth(to) };
   }
   const length = daysBetween(from, to).length;
   return { from: addIsoDays(from, -length), to: from };
@@ -124,6 +127,15 @@ export function ownerCompareRange(query: {
     from: query.compareFrom ?? query.from,
     to: query.compareTo ?? query.to,
   });
+}
+
+/** The same day one calendar month earlier; 31 Mar gives 28 Feb (29 in a leap year). */
+export function sameDayLastMonth(day: string): string {
+  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
+  const prevYear = month === 1 ? year - 1 : year;
+  const prevMonth = month === 1 ? 12 : month - 1;
+  const last = new Date(Date.UTC(prevYear, prevMonth, 0)).getUTCDate();
+  return `${prevYear}-${String(prevMonth).padStart(2, "0")}-${String(Math.min(date, last)).padStart(2, "0")}`;
 }
 
 function previousMonthStart(monthStart: string): string {

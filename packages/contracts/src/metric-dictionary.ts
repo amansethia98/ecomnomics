@@ -105,6 +105,11 @@ export interface MetricDefinition {
    * key. The file can still be stored. Omitted means the key may be shown.
    */
   readonly ownerScreen?: boolean;
+  /**
+   * The figure comes from settled payouts, which land days after the orders, so
+   * its days fill in later and on a different cycle than order-based figures.
+   */
+  readonly settlesFromPayout?: boolean;
 }
 
 const both = ["zomato", "swiggy"] as const;
@@ -157,6 +162,7 @@ function payout(
       swiggy: { label: swiggy },
     },
     check: unit === "paise" ? paiseSumCheck : sumCheck,
+    settlesFromPayout: true,
   };
 }
 
@@ -1594,6 +1600,30 @@ const CROSS_PLATFORM = new Set<string>(CROSS_PLATFORM_KEYS);
 
 export function isCrossPlatformKey(key: MetricKey): boolean {
   return CROSS_PLATFORM.has(key);
+}
+
+/** Derived figures the owner screens build from settled payout days. */
+const PAYOUT_DERIVED_KEYS: ReadonlySet<string> = new Set([
+  "effective_discount_pct",
+  "ads_pct",
+  "payout_pct",
+  "burn_pct",
+  "fees_incl_gst_paise",
+  "charges_pct",
+  "commission_pct",
+  "avg_discount_per_order_paise",
+]);
+
+/**
+ * True when a figure is built from settled payouts, so a day without it is
+ * "not settled yet", not "late" or "missing" by the orders' morning run.
+ * `gross_sales_paise` is the sales key the shared blocks draw for both
+ * platforms and is read from orders there, so it is not one.
+ */
+export function isSettledPayoutKey(key: string): boolean {
+  if (PAYOUT_DERIVED_KEYS.has(key)) return true;
+  if (key === "gross_sales_paise") return false;
+  return metricDefinition(key)?.settlesFromPayout === true;
 }
 
 export function metricDefinition(key: string): MetricDefinition | undefined {

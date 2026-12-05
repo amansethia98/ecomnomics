@@ -71,17 +71,17 @@ afterEach(() => {
   document.body.replaceChildren();
 });
 
-it("lists the nine owner screens", () => {
+it("lists the owner screens with a Metrics group", () => {
   expect(OWNER_SCREENS.map((screen) => screen.id)).toEqual([
     "home",
-    "dashboard",
+    "sales",
+    "customers",
+    "ads-offers",
+    "kitchen",
+    "outlets",
     "payments",
-    "menu",
-    "chief-of-staff",
-    "marketing",
-    "documents",
+    "bots",
     "settings",
-    "ratings",
   ]);
   const host = render(
     <OwnerFrame
@@ -97,8 +97,11 @@ it("lists the nine owner screens", () => {
     </OwnerFrame>,
   );
   expect(host.textContent).toContain("Ecomnomics");
-  expect(host.textContent).toContain("Chief of staff");
-  expect(host.textContent).toContain("Ratings & reviews");
+  expect(host.textContent).toContain("Metrics");
+  expect(host.textContent).toContain("Customers & funnel");
+  expect(host.textContent).toContain("Ads & offers");
+  expect(host.textContent).toContain("Outlets");
+  expect(host.textContent).not.toContain("Soon");
   expect(host.textContent).toContain("All outlets");
   expect(host.querySelector("select")?.textContent).toContain("Indiranagar");
   expect(host.querySelector("[data-testid='owner-more']")?.textContent).toContain("•••");
@@ -120,6 +123,7 @@ it("hides the outlet picker when the restaurant has one outlet", () => {
     </OwnerFrame>,
   );
   expect(host.querySelector("select")).toBeNull();
+  expect(host.querySelector("aside")?.textContent).not.toContain("Outlets");
 });
 
 it("shows the outlet picker when the restaurant has three outlets", () => {
@@ -237,7 +241,7 @@ it("prefills Custom with the open range's last day", () => {
     <OwnerFrame
       restaurantId="r1"
       profile={profile}
-      screen="dashboard"
+      screen="sales"
       view={{ ...view, range: "4w", from: "2026-10-26", to: "2026-11-23" }}
       today="2026-11-22"
       onView={() => undefined}
@@ -272,13 +276,15 @@ it("closes More after a screen is chosen", async () => {
   act(() => {
     more?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  const menu = [...host.querySelectorAll("button")].find((item) => item.textContent === "Menu");
-  expect(menu).toBeTruthy();
+  const kitchen = [...host.querySelectorAll("button")].find(
+    (item) => item.textContent === "Kitchen",
+  );
+  expect(kitchen).toBeTruthy();
   await act(async () => {
-    menu?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    kitchen?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await Promise.resolve();
   });
-  expect([...host.querySelectorAll("button")].some((item) => item.textContent === "Menu")).toBe(
+  expect([...host.querySelectorAll("button")].some((item) => item.textContent === "Kitchen")).toBe(
     false,
   );
 });
@@ -288,7 +294,7 @@ it("keeps every phone tab inside the bar", () => {
     <OwnerFrame
       restaurantId="r1"
       profile={profile}
-      screen="dashboard"
+      screen="sales"
       view={view}
       today="2026-11-15"
       onView={() => undefined}

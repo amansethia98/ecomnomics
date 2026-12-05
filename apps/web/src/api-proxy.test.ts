@@ -212,3 +212,27 @@ describe("hostAllowed", () => {
     expect(hostAllowed(undefined, allowed)).toBe(true);
   });
 });
+
+describe("dev monitoring config", () => {
+  it("answers {} when the API is down, and passes through when it is up", async () => {
+    const down = apiProxy("http://127.0.0.1:9", () => true, true)["/api/monitoring/config"];
+    expect(down?.bypass).toBeTypeOf("function");
+    const sent: Array<{ status: number; body: string }> = [];
+    const res = {
+      writeHead: (status: number) => ({
+        end: (body: string) => sent.push({ status, body }),
+      }),
+    };
+    const result = await down?.bypass?.({} as never, res as never, down);
+    expect(result).toBe(false);
+    expect(sent).toEqual([{ status: 200, body: "{}" }]);
+
+    const { target } = await startApi();
+    const up = apiProxy(target, () => true, true)["/api/monitoring/config"];
+    const passed = await up?.bypass?.({} as never, res as never, up);
+    expect(passed).toBeUndefined();
+    expect(sent).toHaveLength(1);
+    // Production and preview never get this shortcut.
+    expect(apiProxy(target, () => true)["/api/monitoring/config"]).toBeUndefined();
+  });
+});

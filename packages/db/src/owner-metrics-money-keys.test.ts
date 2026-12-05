@@ -253,8 +253,33 @@ describe("owner metrics money-check keys", () => {
   });
 
   it("gives money-key contributions only for summable expected and delta", () => {
-    const result = read({
+    // A window with no earlier cycle is not a change from zero.
+    const none = read({
       cycles: [cycle({ paidAmountPaise: 79_000 })],
+      query: query({
+        keys: [...moneyKeys],
+        compare: "previous_period",
+        breakdown: ["outlet"],
+      }),
+    });
+    const empty = none.compare?.deltas ?? [];
+    expect(empty.find((delta) => delta.key === "expected_payout_paise")?.comparison).toBeNull();
+    expect(empty.find((delta) => delta.key === "expected_payout_paise")?.delta).toBeNull();
+    expect(empty.find((delta) => delta.key === "expected_payout_paise")?.contribution).toBeNull();
+    expect(empty.find((delta) => delta.key === "payout_delta_paise")?.contribution).toBeNull();
+
+    const result = read({
+      cycles: [
+        cycle({
+          cycleId: "prev",
+          from: "2025-12-29",
+          to: "2026-01-05",
+          netPayoutPaise: 70_000,
+          platformNetPayoutPaise: 70_000,
+          paidAmountPaise: 70_000,
+        }),
+        cycle({ paidAmountPaise: 79_000 }),
+      ],
       query: query({
         keys: [...moneyKeys],
         compare: "previous_period",
@@ -263,7 +288,7 @@ describe("owner metrics money-check keys", () => {
     });
     const deltas = result.compare?.deltas ?? [];
     expect(deltas.find((delta) => delta.key === "expected_payout_paise")?.contribution).toBe(
-      80_000,
+      10_000,
     );
     expect(deltas.find((delta) => delta.key === "payout_delta_paise")?.contribution).toBe(-1_000);
     expect(deltas.find((delta) => delta.key === "payout_status")?.contribution).toBeNull();

@@ -1,4 +1,4 @@
-import { isIP } from "node:net";
+import { connect, isIP } from "node:net";
 import { USER_DEVICE_CONNECT_PATH } from "@rakazo/contracts/user-devices";
 import type { ProxyOptions } from "vite";
 import { appendForwardedFor } from "./forwarded-for.js";
@@ -14,6 +14,8 @@ export const DEVICE_SOCKET = `^${USER_DEVICE_CONNECT_PATH}(?:\\?|$)`;
 export function apiProxy(
   target: string,
   allowedHosts: () => readonly string[] | true,
+  /** Development only: answer the monitoring config with `{}` while the API is down, instead of a 502. */
+  quietWhenApiDown = false,
 ): Record<string, ProxyOptions> {
   const options = (upgrades: boolean): ProxyOptions => ({
     target,
@@ -41,6 +43,19 @@ export function apiProxy(
     },
   });
   return {
+    // Must come before "/api": Vite uses the first key that matches.
+    ...(quietWhenApiDown
+      ? {
+          "/api/monitoring/config": {
+            ...options(false),
+            bypass: async (_req, res) => {
+              if (await apiReachable(target)) return undefined;
+              res?.writeHead(200, { "content-type": "application/json" }).end("{}");
+              return false;
+            },
+          } satisfies ProxyOptions,
+        }
+      : {}),
     "/api": options(false),
     // The platform admin API is /admin/v1. The prefix stops there: /admin/access and
     // /admin/plugins are pages this web app serves itself.
@@ -53,6 +68,27 @@ export function apiProxy(
     "/.well-known/apple-app-site-association": options(false),
     "/.well-known/assetlinks.json": options(false),
   };
+}
+
+let probe: { target: string; at: number; up: Promise<boolean> } | null = null;
+
+/** True when something accepts connections at the API address. Remembered for two seconds. */
+export function apiReachable(target: string): Promise<boolean> {
+  if (probe && probe.target === target && Date.now() - probe.at < 2_000) return probe.up;
+  const url = new URL(target);
+  const port = Number(url.port || (url.protocol === "https:" ? 443 : 80));
+  const up = new Promise<boolean>((resolve) => {
+    const socket = connect({ host: url.hostname, port });
+    const done = (ok: boolean) => {
+      socket.destroy();
+      resolve(ok);
+    };
+    socket.setTimeout(500, () => done(false));
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+  });
+  probe = { target, at: Date.now(), up };
+  return up;
 }
 
 /** Vite's own Host check for plain requests (isHostAllowedInternal), which it doesn't export. */
