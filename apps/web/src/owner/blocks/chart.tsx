@@ -312,7 +312,7 @@ export function TrendChart({
           style={{
             // Kept inside the chart's edges so it is never cut off on a narrow screen.
             left: `clamp(5rem, ${(x(tip) / width) * 100}%, calc(100% - 5rem))`,
-            top: "2.5rem",
+            top: "3rem",
           }}
           data-testid="chart-tip"
         >

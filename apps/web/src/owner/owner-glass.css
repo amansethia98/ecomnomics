@@ -221,7 +221,7 @@ div.ecomnomics > aside {
   position: absolute;
   z-index: 2;
   min-width: 8rem;
-  transform: translate(-50%, -100%);
+  transform: translateX(-50%);
   border-radius: 0.875rem;
   padding: 0.5rem 0.75rem;
   background: var(--owner-tooltip);
