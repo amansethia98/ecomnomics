@@ -4,9 +4,33 @@ import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
+
+vi.mock("@lingui/react/macro", () => ({
+  useLingui: () => ({
+    t: (msg: string | TemplateStringsArray, ...values: unknown[]) =>
+      typeof msg === "string"
+        ? msg
+        : msg.reduce(
+            (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
+            "",
+          ),
+  }),
+}));
+vi.mock("@lingui/react", () => ({
+  useLingui: () => ({
+    t: (msg: string | TemplateStringsArray, ...values: unknown[]) =>
+      typeof msg === "string"
+        ? msg
+        : msg.reduce(
+            (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
+            "",
+          ),
+  }),
+}));
+
 import { overviewFixture } from "./overview-fixture";
-import { OverviewScreen, trendSubtitle } from "./overview-screen";
+import { OverviewScreen } from "./overview-screen";
 
 let root: Root | null = null;
 
@@ -29,13 +53,23 @@ afterEach(() => {
 it("renders the Overview copy, figures, and mixed-basis note", () => {
   const host = render(<OverviewScreen data={overviewFixture()} showSidebar />);
   expect(host.querySelector("h1")?.textContent).toBe("Overview");
-  expect(host.textContent).toContain("Business performance overview · Salt Lake (1 outlet)");
+  expect(host.querySelector("[data-testid=page-subtitle]")?.textContent).toBe(
+    "Business performance overview",
+  );
+  expect(host.querySelector("[data-testid=page-subtitle]")?.textContent).not.toMatch(
+    /Salt Lake|outlet/i,
+  );
+  expect(host.querySelector("[data-testid=outlet-picker-btn]")?.textContent).toContain(
+    "All outlets (1)",
+  );
   expect(host.textContent).toContain("₹1,77,713");
   expect(host.textContent).toContain("₹1,06,373");
   expect(host.textContent).toContain("₹390");
+  expect(host.textContent).toContain("All metrics: data till Zomato 1 Dec · Swiggy 1 Dec");
   expect(host.textContent).toContain(
-    "Payout figures are for 16–22 Nov, the latest week both apps have paid (Swiggy 15–21 Nov). Swiggy's daily data runs to 1 Dec.",
+    "Payout metrics: latest paid week Zomato 16 – 22 Nov · Swiggy 15 – 21 Nov",
   );
+  expect(host.textContent).not.toContain("Payout figures are for 16–22 Nov");
   expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
   expect(host.textContent).toContain("18 – 24 Nov");
   expect(host.querySelector("[data-card=sales]")?.className).toContain("sel");
@@ -157,12 +191,6 @@ it("labels Last 90 days and marks part weeks on the Weekly grain", () => {
 });
 
 it("labels Trends as AOV and follows the grain for Platform and Outlet", () => {
-  expect(trendSubtitle("aov", "day")).toBe("AOV · Daily view");
-  expect(trendSubtitle("aov", "week")).toBe("AOV · Weekly view");
-  expect(trendSubtitle("platform", "week")).toBe("Platform · Weekly view");
-  expect(trendSubtitle("platform", "month")).toBe("Platform · Monthly view");
-  expect(trendSubtitle("outlet", "week")).toBe("Outlet · Weekly view");
-  expect(trendSubtitle("sales", "day")).toBe("Sales · Daily view");
   const host = render(<OverviewScreen data={overviewFixture()} />);
   const aov = [...host.querySelectorAll(".seg.big button")].find(
     (item) => item.textContent === "AOV",
@@ -170,7 +198,9 @@ it("labels Trends as AOV and follows the grain for Platform and Outlet", () => {
   act(() => {
     aov?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  expect(host.querySelector(".ps")?.textContent).toBe("AOV · Daily view");
+  expect(host.querySelector(".ps")?.textContent).toBe(
+    "AOV · Daily · 25 Nov – 1 Dec 2026 · vs 18 – 24 Nov",
+  );
   expect(host.querySelector(".ps")?.textContent).not.toMatch(/AOVov/);
   const platform = [...host.querySelectorAll(".seg.big button")].find(
     (item) => item.textContent === "Platform",
@@ -182,7 +212,9 @@ it("labels Trends as AOV and follows the grain for Platform and Outlet", () => {
     platform?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     weekly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  expect(host.querySelector(".ps")?.textContent).toBe("Platform · Weekly view");
+  expect(host.querySelector(".ps")?.textContent).toBe(
+    "Platform · Weekly · 25 Nov – 1 Dec 2026 · vs 18 – 24 Nov",
+  );
 });
 
 it("lets Sales, Orders and AOV be focused, selected, and underlined", () => {
@@ -234,4 +266,108 @@ it("does not give the seven non-trend cards a button role or selection", () => {
   }
   expect(host.querySelector("[data-card=sales]")?.className).toContain("sel");
   expect(host.querySelector(".ps")?.textContent).toMatch(/Sales/i);
+});
+
+it("scopes figures, chips and Trends to Zomato and hides the other app and the share bar", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  act(() => {
+    host.querySelector(".filters .btn")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const zomato = [...host.querySelectorAll(".filter-panel button")].find(
+    (item) => item.textContent === "Zomato",
+  );
+  act(() => {
+    zomato?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("Zomato only");
+  expect(host.querySelector(".ps")?.textContent).toMatch(/Zomato only/);
+  expect(host.querySelector(".pz")?.textContent).toContain("Zomato");
+  expect(host.querySelector(".ps2")).toBeNull();
+  expect(host.querySelector(".share")).toBeNull();
+  expect(host.textContent).toContain("All metrics: data till Zomato 1 Dec");
+  expect(host.textContent).not.toContain("Swiggy 1 Dec");
+  const sales = host.querySelector("[data-card=sales] .v")?.textContent;
+  expect(sales).toBe("₹1,02,373");
+  expect(host.querySelector(".leg")?.textContent).toContain("Zomato");
+  expect(host.querySelector(".leg")?.textContent).not.toContain("Total");
+  expect(host.querySelector(".leg")?.textContent).not.toContain("Swiggy");
+});
+
+it("keeps the subtitle free of outlet scope and puts the picker in the header", () => {
+  const one = render(<OverviewScreen data={overviewFixture()} />);
+  expect(one.querySelector("[data-testid=page-subtitle]")?.textContent).toBe(
+    "Business performance overview",
+  );
+  expect(one.querySelector("[data-testid=outlet-picker-btn]")?.textContent).toContain(
+    "All outlets (1)",
+  );
+  act(() => {
+    one
+      .querySelector("[data-testid=outlet-picker-btn]")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(one.querySelector("[data-outlet-row=outlet-salt-lake] input")).toHaveProperty(
+    "checked",
+    true,
+  );
+  act(() => {
+    one.querySelector(".filters .btn")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(one.querySelector(".filter-panel")?.textContent).toContain("Platform");
+  expect(one.querySelector(".filter-panel")?.textContent).not.toContain("Outlets");
+  expect(one.querySelector("[data-testid=outlet-picker-menu]")).toBeNull();
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+
+  const three = render(<OverviewScreen data={overviewFixture({ outlets: 3 })} />);
+  expect(three.querySelector("[data-testid=page-subtitle]")?.textContent).toBe(
+    "Business performance overview",
+  );
+  expect(three.querySelector("[data-testid=page-subtitle]")?.textContent).not.toMatch(/outlet/i);
+  expect(three.querySelector("[data-testid=outlet-picker-btn]")?.textContent).toContain(
+    "All outlets (3)",
+  );
+  act(() => {
+    three.querySelector(".filters .btn")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(three.querySelector(".filter-panel")?.textContent).not.toContain("Outlets");
+  expect(three.querySelector(".filter-panel")?.textContent).not.toContain("Park Street");
+  act(() => {
+    three
+      .querySelector("[data-testid=outlet-picker-btn]")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(three.querySelector(".filter-panel")).toBeNull();
+  expect(three.querySelector("[data-testid=outlet-picker-menu]")?.textContent).toContain(
+    "Park Street",
+  );
+  const box = three.querySelector(
+    "[data-outlet-row=outlet-park-street] input",
+  ) as HTMLInputElement | null;
+  act(() => {
+    box?.click();
+  });
+  expect(three.querySelector("[data-testid=outlet-picker-btn]")?.textContent).toContain(
+    "Salt Lake + 1 more",
+  );
+  expect(three.querySelector("[data-testid=page-subtitle]")?.textContent).toBe(
+    "Business performance overview",
+  );
+});
+
+it("toggles a Trends legend line off and back on", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const swiggy = [...host.querySelectorAll(".leg button")].find((el) =>
+    (el.textContent ?? "").includes("Swiggy"),
+  );
+  expect(swiggy?.getAttribute("aria-pressed")).toBe("true");
+  act(() => {
+    swiggy?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(swiggy?.getAttribute("aria-pressed")).toBe("false");
+  act(() => {
+    swiggy?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(swiggy?.getAttribute("aria-pressed")).toBe("true");
+  expect(host.querySelector(".leg")?.textContent).toMatch(/Last period/);
 });

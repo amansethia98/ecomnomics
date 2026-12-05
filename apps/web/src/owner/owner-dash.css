@@ -857,6 +857,132 @@
   cursor: pointer;
 }
 
+.owner-dash .hd-tools {
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.owner-dash .outlet-picker {
+  position: relative;
+}
+.owner-dash .outlet-picker-btn {
+  max-width: 220px;
+}
+.owner-dash .outlet-picker-btn > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owner-dash .outlet-picker-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(360px, calc(100vw - 28px));
+  padding: 12px;
+  border-radius: 16px;
+  background: rgb(255 255 255 / 0.96);
+  border: 1px solid rgb(255 255 255 / 0.8);
+  box-shadow: 0 10px 30px rgb(30 50 90 / 0.12);
+  backdrop-filter: blur(20px);
+}
+.owner-dash .outlet-picker-search {
+  width: 100%;
+}
+.owner-dash .outlet-picker-actions {
+  display: flex;
+  gap: 12px;
+}
+.owner-dash .outlet-picker-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  font:
+    600 12px / 1.3 Figtree,
+    system-ui,
+    sans-serif;
+  color: #0a7a72;
+  cursor: pointer;
+}
+.owner-dash .outlet-picker-link:disabled {
+  color: #7a8f8c;
+  cursor: default;
+}
+.owner-dash .outlet-picker-list {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+  max-height: calc(2.5rem * 6);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.owner-dash .outlet-picker-area {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #47605d;
+  padding: 8px 2px 4px;
+}
+.owner-dash .outlet-picker-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 2.5rem;
+  padding: 0 4px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0b1b1a;
+  cursor: pointer;
+}
+.owner-dash .outlet-picker-row:hover {
+  background: rgb(10 122 114 / 0.08);
+}
+.owner-dash .outlet-picker-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.owner-dash .outlet-picker-apps {
+  display: inline-flex;
+  gap: 4px;
+  flex: none;
+}
+.owner-dash .outlet-picker-apps i {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font:
+    700 9px / 1 Figtree,
+    system-ui,
+    sans-serif;
+  font-style: normal;
+}
+.owner-dash .outlet-picker-apps i[data-app="zomato"] {
+  color: var(--owner-zomato);
+  background: color-mix(in srgb, var(--owner-zomato) 16%, transparent);
+}
+.owner-dash .outlet-picker-apps i[data-app="swiggy"] {
+  color: var(--owner-swiggy);
+  background: color-mix(in srgb, var(--owner-swiggy) 16%, transparent);
+}
+.owner-dash .outlet-picker-empty {
+  padding: 12px 4px;
+  font-size: 13px;
+  color: #47605d;
+}
+
 @media (max-width: 700px) {
   .owner-dash .side {
     display: none;
@@ -963,6 +1089,30 @@
   .owner-dash .card.sel::after {
     border-radius: 0 0 16px 16px;
   }
+
+  .owner-dash .outlet-picker-btn {
+    max-width: 160px;
+  }
+  .owner-dash .outlet-picker-back {
+    position: fixed;
+    inset: 0;
+    z-index: 29;
+    border: 0;
+    padding: 0;
+    background: rgb(11 27 26 / 0.32);
+  }
+  .owner-dash .outlet-picker-menu {
+    position: fixed;
+    left: 0;
+    right: 0;
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    max-width: none;
+    border-radius: 16px 16px 0 0;
+    z-index: 30;
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+  }
 }
 .owner-dash .note-i {
   flex: none;
@@ -1048,4 +1198,106 @@
   border: 1px solid rgb(11 27 26 / 0.18);
   color: #0b1b1a;
   background: #fff;
+}
+
+.owner-dash .owner-data-callout {
+  margin-top: 10px;
+}
+.owner-dash .filter-panel .owner-segmented,
+.owner-dash .filter-panel fieldset {
+  margin-bottom: 12px;
+}
+.owner-dash .pt .week-i {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 8px;
+  vertical-align: 2px;
+  font:
+    700 9px / 16px Figtree,
+    system-ui,
+    sans-serif;
+}
+.owner-dash fieldset.leg {
+  border: 0;
+  padding: 0;
+  margin: 14px 0 0;
+  min-width: 0;
+}
+.owner-dash .leg button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.owner-dash .leg button.off {
+  opacity: 0.4;
+}
+.owner-dash .leg i.dash {
+  width: 14px;
+  height: 0;
+  background: transparent;
+  border-top: 2px dashed var(--owner-accent);
+  border-radius: 0;
+}
+.owner-dash .plot {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+}
+.owner-dash .plot svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  touch-action: pan-y;
+}
+.owner-dash .chart-tip {
+  position: absolute;
+  z-index: 3;
+  min-width: 148px;
+  max-width: min(220px, calc(100% - 16px));
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.94);
+  border: 1px solid rgb(11 27 26 / 0.1);
+  box-shadow: 0 8px 20px rgb(30 50 90 / 0.12);
+  font:
+    500 11px / 1.35 Figtree,
+    system-ui,
+    sans-serif;
+  color: #2d4543;
+  pointer-events: none;
+}
+.owner-dash .chart-tip-title {
+  font-weight: 700;
+  color: #0b1b1a;
+  margin-bottom: 4px;
+}
+.owner-dash .chart-tip-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.owner-dash .chart-tip-row.compare {
+  margin-top: 2px;
+  color: #47605d;
+}
+.owner-dash .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

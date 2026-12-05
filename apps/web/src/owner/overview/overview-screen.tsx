@@ -1,8 +1,13 @@
 import type { OwnerDatePreset } from "@rakazo/contracts";
 import { comparisonRange } from "@rakazo/contracts";
 import { useEffect, useMemo, useState } from "react";
+import { DataCallout } from "../blocks/data-callout";
+import { Segmented } from "../blocks/filter-bar";
+import { OutletPicker } from "../blocks/outlet-picker";
+import { OwnerPageHeader } from "../blocks/page-header";
 import { OverviewChart } from "./overview-chart";
 import { overviewFixture } from "./overview-fixture";
+import { trendSubtitle } from "./overview-labels";
 import type {
   OverviewCard,
   OverviewCardKey,
@@ -25,6 +30,8 @@ import {
   salesShare,
   TOP_ROW,
 } from "./overview-model";
+import type { OverviewPlatformFilter } from "./overview-scope";
+import { scopeOverview } from "./overview-scope";
 
 const PRESETS: OwnerDatePreset[] = [
   "latest_day",
@@ -61,20 +68,6 @@ function presetDates(
   return range.currentLabel;
 }
 
-const METRIC_LABELS: Record<TrendMetric, string> = {
-  sales: "Sales",
-  orders: "Orders",
-  aov: "AOV",
-  platform: "Platform",
-  outlet: "Outlet",
-};
-
-const GRAIN_LABELS: Record<TrendGrain, string> = {
-  day: "Daily",
-  week: "Weekly",
-  month: "Monthly",
-};
-
 const TREND_CARD_KEYS = ["sales", "orders", "aov"] as const;
 type TrendCardKey = (typeof TREND_CARD_KEYS)[number];
 
@@ -82,9 +75,7 @@ function isTrendCard(key: OverviewCardKey): key is TrendCardKey {
   return (TREND_CARD_KEYS as readonly string[]).includes(key);
 }
 
-export function trendSubtitle(metric: TrendMetric, grain: TrendGrain): string {
-  return `${METRIC_LABELS[metric]} · ${GRAIN_LABELS[grain]} view`;
-}
+export { trendSubtitle } from "./overview-labels";
 
 export function OverviewScreen({
   data,
@@ -100,7 +91,10 @@ export function OverviewScreen({
   const [customDraft, setCustomDraft] = useState({ from: "", toInclusive: "" });
   const [pickingCustom, setPickingCustom] = useState(false);
   const [compare, setCompare] = useState<"on" | "off">(compareDefault);
+  const [platform, setPlatform] = useState<OverviewPlatformFilter>("all");
+  const [outletIds, setOutletIds] = useState<string[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [outletPickerOpen, setOutletPickerOpen] = useState(false);
   const [selected, setSelected] = useState<OverviewCardKey>("sales");
   const [grain, setGrain] = useState<TrendGrain>("day");
   const [metric, setMetric] = useState<TrendMetric>("sales");
@@ -123,6 +117,11 @@ export function OverviewScreen({
     [preset, data.asOf, compare, custom],
   );
 
+  const scoped = useMemo(
+    () => scopeOverview(data, { platform, outletIds }),
+    [data, platform, outletIds],
+  );
+
   const applyCustom = (from: string, toInclusive: string) => {
     if (!from || !toInclusive || from > toInclusive) return;
     setCustom({ from, toInclusive });
@@ -141,10 +140,17 @@ export function OverviewScreen({
     setFiltersOpen(false);
   };
 
-  const share = salesShare(data.platforms);
+  const share = salesShare(scoped.platforms);
   const shareLabel = `${Math.round(share.zomato)}/${Math.round(share.swiggy)}`;
   const outletCount = data.outlets.length;
-  const subtitle = trendSubtitle(metric, grain);
+  const subtitle = trendSubtitle({
+    metric,
+    grain,
+    currentLabel: range.currentLabel,
+    compareLabel: range.compareLabel,
+    compareOff: compare === "off" || range.compareOff,
+    platform,
+  });
 
   const onCard = (card: OverviewCard) => {
     if (!isTrendCard(card.key)) return;
@@ -158,22 +164,46 @@ export function OverviewScreen({
         {showSidebar ? <OverviewSidebar current="Overview" /> : null}
         <main>
           <div className="wrap">
-            <div className="hd">
-              <div>
-                <h1>Overview</h1>
-                <div className="subt">Business performance overview · {data.outletLabel}</div>
-              </div>
+            <OwnerPageHeader title="Overview" subtitle="Business performance overview">
+              <OutletPicker
+                outlets={data.outlets}
+                selectedIds={outletIds}
+                onChange={setOutletIds}
+                open={outletPickerOpen}
+                onOpenChange={(open) => {
+                  setOutletPickerOpen(open);
+                  if (open) setFiltersOpen(false);
+                }}
+              />
               <div className="filters">
                 <button
                   type="button"
                   className="btn"
                   aria-expanded={filtersOpen}
-                  onClick={() => setFiltersOpen((open) => !open)}
+                  onClick={() => {
+                    setFiltersOpen((open) => {
+                      const next = !open;
+                      if (next) setOutletPickerOpen(false);
+                      return next;
+                    });
+                  }}
                 >
                   ⚲ Filters
                 </button>
                 {filtersOpen ? (
                   <div className="filter-panel" role="dialog" aria-label="Filters">
+                    {data.platforms.length > 1 ? (
+                      <Segmented
+                        label="Platform"
+                        options={[
+                          { id: "all" as const, label: "All" },
+                          { id: "zomato" as const, label: "Zomato" },
+                          { id: "swiggy" as const, label: "Swiggy" },
+                        ]}
+                        value={platform}
+                        onChange={setPlatform}
+                      />
+                    ) : null}
                     <h2>Date range</h2>
                     {PRESETS.map((item) => (
                       <button
@@ -232,7 +262,7 @@ export function OverviewScreen({
                   </div>
                 ) : null}
               </div>
-            </div>
+            </OwnerPageHeader>
             <div className="chipsrow">
               <span className="c">
                 <i className="live" />
@@ -250,15 +280,15 @@ export function OverviewScreen({
                   <span className="dates">{range.compareLabel.replace(/^vs\s/, "")}</span>
                 </span>
               ) : null}
+              {scoped.platformLabel ? (
+                <span className="c" data-platform-chip>
+                  {scoped.platformLabel}
+                </span>
+              ) : null}
             </div>
-            {data.note ? (
-              <div className="gap">
-                <span className="note-i">i</span>
-                <span>{data.note}</span>
-              </div>
-            ) : null}
+            <DataCallout apps={scoped.apps} showPayoutWeek />
             <div className="grid g4">
-              {data.cards
+              {scoped.cards
                 .filter((card) => TOP_ROW.includes(card.key))
                 .map((card) => (
                   <OverviewCardView
@@ -274,7 +304,7 @@ export function OverviewScreen({
                 ))}
             </div>
             <div className="grid g6">
-              {data.cards
+              {scoped.cards
                 .filter((card) => !TOP_ROW.includes(card.key))
                 .map((card) => (
                   <OverviewCardView
@@ -289,13 +319,13 @@ export function OverviewScreen({
                   />
                 ))}
             </div>
-            {data.platforms.length > 0 ? (
+            {scoped.platforms.length > 0 ? (
               <div className="panel">
                 <div className="ph">
                   <div>
                     <div className="pt">Platform Comparison</div>
                   </div>
-                  {data.platforms.length === 2 ? (
+                  {scoped.platforms.length === 2 ? (
                     <div className="share">
                       <span className="bar">
                         <i
@@ -310,7 +340,7 @@ export function OverviewScreen({
                   ) : null}
                 </div>
                 <div className="plats">
-                  {data.platforms.map((block) => (
+                  {scoped.platforms.map((block) => (
                     <div key={block.platform} className="plat">
                       <div className="top">
                         <span className={block.platform === "zomato" ? "pill pz" : "pill ps2"}>
@@ -350,7 +380,17 @@ export function OverviewScreen({
             <div className="panel">
               <div className="ph">
                 <div>
-                  <div className="pt">Trends</div>
+                  <div className="pt">
+                    Trends
+                    <button
+                      type="button"
+                      className="i week-i"
+                      aria-label="About Trends weeks"
+                      title="Weeks run Monday to Sunday (Zomato week), the same week used for Last week in the date comparison."
+                    >
+                      i
+                    </button>
+                  </div>
                   <div className="ps">{subtitle}</div>
                 </div>
                 <div className="tools">
@@ -388,7 +428,17 @@ export function OverviewScreen({
                   </div>
                 </div>
               </div>
-              <OverviewChart daily={data.daily} metric={metric} grain={grain} narrow={narrow} />
+              <OverviewChart
+                daily={scoped.daily}
+                compareDaily={scoped.compareDaily}
+                metric={metric}
+                grain={grain}
+                narrow={narrow}
+                asOf={data.asOf}
+                compareOff={compare === "off" || range.compareOff}
+                platform={platform}
+                compareRangeLabel={range.compareLabel}
+              />
             </div>
           </div>
         </main>

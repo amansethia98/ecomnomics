@@ -7,7 +7,8 @@ test.describe("owner overview", () => {
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
     await expect(page.locator("body")).toContainText("₹1,77,713");
     await expect(page.locator("body")).toContainText("₹1,06,373");
-    await expect(page.locator("body")).toContainText("Payout figures are for 16–22 Nov");
+    await expect(page.locator("body")).toContainText("All metrics: data till Zomato 1 Dec");
+    await expect(page.locator("body")).toContainText("Payout metrics: latest paid week");
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > 1280);
     expect(overflow).toBe(false);
 
@@ -22,9 +23,16 @@ test.describe("owner overview", () => {
   test("filters, tooltips, card tap, single platform, and empty payout", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-overview");
+    await expect(page.getByTestId("page-subtitle")).toHaveText("Business performance overview");
+    await expect(page.getByTestId("outlet-picker-btn")).toContainText("All outlets (1)");
     await page.getByRole("button", { name: "Filters" }).click();
     await expect(page.getByRole("dialog", { name: "Filters" })).toBeVisible();
     await expect(page.getByRole("dialog")).toContainText("Last 7 Days");
+    await expect(page.getByRole("dialog")).toContainText("Platform");
+    await expect(page.getByRole("dialog")).not.toContainText("Outlets");
+    await page.getByRole("dialog").getByRole("button", { name: "Zomato", exact: true }).click();
+    await expect(page.locator("body")).toContainText("Zomato only");
+    await expect(page.locator("[data-card=sales] .v")).toContainText("₹1,02,373");
     await page.getByRole("button", { name: "About Sales" }).click();
     await expect(page.locator(".tip")).toContainText("Zomato and Swiggy added together");
     await page.locator("[data-card=orders]").click();
@@ -39,7 +47,23 @@ test.describe("owner overview", () => {
     await expect(page.locator("body")).toContainText("First payout not in yet");
 
     await page.goto("/owner-overview?outlets=3");
-    await expect(page.locator("body")).toContainText("3 outlets");
-    await expect(page.getByRole("button", { name: "Outlet" })).toBeEnabled();
+    await expect(page.getByTestId("page-subtitle")).toHaveText("Business performance overview");
+    await expect(page.getByTestId("outlet-picker-btn")).toContainText("All outlets (3)");
+    await expect(page.getByRole("button", { name: "Outlet", exact: true })).toBeEnabled();
+    await page.getByRole("button", { name: "Filters" }).click();
+    await expect(page.getByRole("dialog", { name: "Filters" })).not.toContainText("Outlets");
+    await expect(page.getByRole("dialog", { name: "Filters" })).not.toContainText("Park Street");
+    await page.getByTestId("outlet-picker-btn").click();
+    await expect(page.getByTestId("outlet-picker-menu")).toContainText("Park Street");
+    await expect(page.getByTestId("outlet-picker-menu")).toContainText("Select all");
+
+    await page.goto("/owner-overview?outlets=25");
+    await expect(page.getByTestId("outlet-picker-btn")).toContainText("All outlets (25)");
+    await page.getByTestId("outlet-picker-btn").click();
+    await expect(page.getByTestId("outlet-picker-menu")).toContainText("Salt Lake City");
+    await expect(page.getByLabel("Search outlets")).toBeVisible();
+    await page.getByLabel("Search outlets").fill("Cedar");
+    await expect(page.getByTestId("outlet-picker-menu")).toContainText("Cedar Lane");
+    await expect(page.locator("[data-outlet-row]")).toHaveCount(1);
   });
 });

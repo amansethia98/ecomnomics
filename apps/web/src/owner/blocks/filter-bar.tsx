@@ -7,10 +7,12 @@ import type { FilterCompare, FilterPeriod, MetricsFilter } from "./filter";
 import { periodFilter } from "./filter";
 import type { BlockPlatform } from "./format";
 
-interface Outlet {
+export type FilterOutlet = {
   id: string;
   name: string;
-}
+  area?: string;
+  platforms?: ReadonlyArray<"zomato" | "swiggy">;
+};
 
 /**
  * Outlets, platform, period and compare-with. Every pick applies at once; only
@@ -18,6 +20,41 @@ interface Outlet {
  * never reads the numbers. The page header already says
  * what is applied, so there are no chips; Reset puts every filter back to its default.
  */
+/** Outlet checkboxes. Hidden when there is only one outlet. */
+export function OutletFilter({
+  outlets,
+  selectedIds,
+  onChange,
+}: {
+  outlets: readonly FilterOutlet[];
+  selectedIds: readonly string[];
+  onChange: (ids: string[]) => void;
+}) {
+  const { t } = useLingui();
+  if (outlets.length <= 1) return null;
+  const toggleOutlet = (id: string) => {
+    const shown = selectedIds.length === 0 ? outlets.map((item) => item.id) : [...selectedIds];
+    const picked = shown.includes(id) ? shown.filter((item) => item !== id) : [...shown, id];
+    if (picked.length === 0) return;
+    onChange(picked.length === outlets.length ? [] : picked);
+  };
+  return (
+    <fieldset className="flex flex-wrap items-center gap-2">
+      <legend className="mb-1 text-label text-muted-foreground">{t`Outlets`}</legend>
+      {outlets.map((outlet) => (
+        <label key={outlet.id} className="flex items-center gap-1 text-body-sm">
+          <input
+            type="checkbox"
+            checked={selectedIds.length === 0 || selectedIds.includes(outlet.id)}
+            onChange={() => toggleOutlet(outlet.id)}
+          />
+          {outlet.name}
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 export function FilterBar({
   value,
   today,
@@ -28,7 +65,7 @@ export function FilterBar({
 }: {
   value: MetricsFilter;
   today: string;
-  outlets: readonly Outlet[];
+  outlets: readonly FilterOutlet[];
   platforms: ReadonlyArray<"zomato" | "swiggy">;
   onChange: (next: MetricsFilter) => void;
   onReset: () => void;
@@ -66,32 +103,15 @@ export function FilterBar({
     setCustomOpen(false);
     onChange(periodFilter(period, today, value));
   };
-  const toggleOutlet = (id: string) => {
-    const shown = value.outletIds.length === 0 ? outlets.map((item) => item.id) : value.outletIds;
-    const picked = shown.includes(id) ? shown.filter((item) => item !== id) : [...shown, id];
-    // Nothing ticked is not a filter; keep at least one outlet.
-    if (picked.length === 0) return;
-    onChange({ ...value, outletIds: picked.length === outlets.length ? [] : picked });
-  };
   const customActive = customOpen || value.period === "custom";
   return (
     <section className="owner-filter flex flex-col" aria-label={t`Filters`}>
       <div className="flex flex-wrap items-end gap-3">
-        {outlets.length > 1 ? (
-          <fieldset className="flex flex-wrap items-center gap-2">
-            <legend className="mb-1 text-label text-muted-foreground">{t`Outlets`}</legend>
-            {outlets.map((outlet) => (
-              <label key={outlet.id} className="flex items-center gap-1 text-body-sm">
-                <input
-                  type="checkbox"
-                  checked={value.outletIds.length === 0 || value.outletIds.includes(outlet.id)}
-                  onChange={() => toggleOutlet(outlet.id)}
-                />
-                {outlet.name}
-              </label>
-            ))}
-          </fieldset>
-        ) : null}
+        <OutletFilter
+          outlets={outlets}
+          selectedIds={value.outletIds}
+          onChange={(outletIds) => onChange({ ...value, outletIds })}
+        />
         {platforms.length > 1 ? (
           <Segmented
             label={t`Platform`}

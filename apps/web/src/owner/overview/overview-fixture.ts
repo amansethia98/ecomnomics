@@ -1,4 +1,10 @@
-import type { OverviewCard, OverviewData, PlatformBlock } from "./overview-model";
+import type {
+  OverviewCard,
+  OverviewData,
+  OverviewOutlet,
+  OverviewPoint,
+  PlatformBlock,
+} from "./overview-model";
 import { aovPaise } from "./overview-model";
 
 const TOOLTIPS: Record<string, string> = {
@@ -132,9 +138,34 @@ function cards(
   return base.map((card) => ({ ...card, ...overrides[card.key] }));
 }
 
+const ZOMATO_PREV = {
+  salesPaise: 10_026_751,
+  orders: 206,
+  adsPaise: 1_564_500,
+  chargesPaise: 4_472_789,
+  discountsPaise: 2_299_408,
+  refundsPaise: 0,
+  netPayoutPaise: 9_158_201,
+  cancelledPayoutPaise: 44_208,
+  grossSalesPaise: 20_916_216,
+};
+
+const SWIGGY_PREV = {
+  salesPaise: 7_379_049,
+  orders: 156,
+  adsPaise: 1_680_000,
+  chargesPaise: 4_243_611,
+  discountsPaise: 2_874_092,
+  refundsPaise: 137_500,
+  netPayoutPaise: 7_007_899,
+  cancelledPayoutPaise: 37_892,
+  grossSalesPaise: 16_017_721,
+};
+
 const PLATFORMS: PlatformBlock[] = [
   {
     platform: "zomato",
+    name: "Zomato",
     salesPaise: 10_237_300,
     orders: 207,
     adsPaise: 1_539_500,
@@ -142,10 +173,16 @@ const PLATFORMS: PlatformBlock[] = [
     discountsPaise: 2_398_300,
     refundsPaise: 0,
     netPayoutPaise: 6_026_100,
+    cancelledPayoutPaise: 21_000,
+    grossSalesPaise: 13_541_798,
     payoutPct: 44.5,
+    previous: ZOMATO_PREV,
+    latestDaily: "2026-12-01",
+    latestPaidWeek: { from: "2026-11-16", toInclusive: "2026-11-22" },
   },
   {
     platform: "swiggy",
+    name: "Swiggy",
     salesPaise: 7_534_000,
     orders: 156,
     adsPaise: 1_743_800,
@@ -154,9 +191,196 @@ const PLATFORMS: PlatformBlock[] = [
     discountsPaise: 2_997_700,
     refundsPaise: 38_100,
     netPayoutPaise: 4_611_100,
+    cancelledPayoutPaise: 18_000,
+    grossSalesPaise: 12_808_611,
     payoutPct: 36.0,
+    previous: SWIGGY_PREV,
+    latestDaily: "2026-12-01",
+    latestPaidWeek: { from: "2026-11-15", toInclusive: "2026-11-21" },
   },
 ];
+
+const DAILY: OverviewPoint[] = [
+  {
+    date: "2026-11-25",
+    salesPaise: 1_991_200,
+    orders: 42,
+    zomato: { salesPaise: 1_147_047, orders: 24 },
+    swiggy: { salesPaise: 844_153, orders: 18 },
+  },
+  {
+    date: "2026-11-26",
+    salesPaise: 2_380_900,
+    orders: 49,
+    zomato: { salesPaise: 1_371_537, orders: 28 },
+    swiggy: { salesPaise: 1_009_363, orders: 21 },
+  },
+  {
+    date: "2026-11-27",
+    salesPaise: 2_376_200,
+    orders: 50,
+    zomato: { salesPaise: 1_368_829, orders: 29 },
+    swiggy: { salesPaise: 1_007_371, orders: 21 },
+  },
+  {
+    date: "2026-11-28",
+    salesPaise: 2_649_400,
+    orders: 54,
+    zomato: { salesPaise: 1_526_208, orders: 31 },
+    swiggy: { salesPaise: 1_123_192, orders: 23 },
+  },
+  {
+    date: "2026-11-29",
+    salesPaise: 4_115_500,
+    orders: 78,
+    zomato: { salesPaise: 2_370_767, orders: 44 },
+    swiggy: { salesPaise: 1_744_733, orders: 34 },
+  },
+  {
+    date: "2026-11-30",
+    salesPaise: 2_098_100,
+    orders: 45,
+    zomato: { salesPaise: 1_208_627, orders: 26 },
+    swiggy: { salesPaise: 889_473, orders: 19 },
+  },
+  {
+    date: "2026-12-01",
+    salesPaise: 2_160_000,
+    orders: 45,
+    zomato: { salesPaise: 1_244_285, orders: 25 },
+    swiggy: { salesPaise: 915_715, orders: 20 },
+  },
+];
+
+const COMPARE_DAILY: OverviewPoint[] = [
+  {
+    date: "2026-11-18",
+    salesPaise: 1_950_247,
+    orders: 42,
+    zomato: { salesPaise: 1_123_455, orders: 24 },
+    swiggy: { salesPaise: 826_792, orders: 18 },
+  },
+  {
+    date: "2026-11-19",
+    salesPaise: 2_331_932,
+    orders: 49,
+    zomato: { salesPaise: 1_343_328, orders: 28 },
+    swiggy: { salesPaise: 988_604, orders: 21 },
+  },
+  {
+    date: "2026-11-20",
+    salesPaise: 2_327_329,
+    orders: 50,
+    zomato: { salesPaise: 1_340_677, orders: 28 },
+    swiggy: { salesPaise: 986_652, orders: 22 },
+  },
+  {
+    date: "2026-11-21",
+    salesPaise: 2_594_910,
+    orders: 54,
+    zomato: { salesPaise: 1_494_819, orders: 31 },
+    swiggy: { salesPaise: 1_100_091, orders: 23 },
+  },
+  {
+    date: "2026-11-22",
+    salesPaise: 4_030_857,
+    orders: 78,
+    zomato: { salesPaise: 2_322_008, orders: 44 },
+    swiggy: { salesPaise: 1_708_849, orders: 34 },
+  },
+  {
+    date: "2026-11-23",
+    salesPaise: 2_054_949,
+    orders: 45,
+    zomato: { salesPaise: 1_183_770, orders: 26 },
+    swiggy: { salesPaise: 871_179, orders: 19 },
+  },
+  {
+    date: "2026-11-24",
+    salesPaise: 2_115_576,
+    orders: 44,
+    zomato: { salesPaise: 1_218_694, orders: 25 },
+    swiggy: { salesPaise: 896_882, orders: 19 },
+  },
+];
+
+/** Weights used to scope multi-outlet fixtures. The first three still sum to 10. */
+export const OUTLET_WEIGHTS: Record<string, number> = {
+  "outlet-salt-lake": 5,
+  "outlet-park-street": 3,
+  "outlet-howrah": 2,
+};
+
+/** Made-up outlets only. The first three stay area-less so 1- and 3-outlet lists are flat. */
+const MORE_OUTLETS: OverviewOutlet[] = [
+  { id: "outlet-cedar-lane", name: "Cedar Lane", area: "Salt Lake City", platforms: ["zomato"] },
+  {
+    id: "outlet-maple-yard",
+    name: "Maple Yard",
+    area: "Salt Lake City",
+    platforms: ["zomato", "swiggy"],
+  },
+  { id: "outlet-lake-end", name: "Lake End", area: "Salt Lake City", platforms: ["swiggy"] },
+  { id: "outlet-east-court", name: "East Court", area: "Central", platforms: ["zomato", "swiggy"] },
+  { id: "outlet-clock-tower", name: "Clock Tower", area: "Central", platforms: ["zomato"] },
+  { id: "outlet-orchard-row", name: "Orchard Row", area: "Central", platforms: ["swiggy"] },
+  {
+    id: "outlet-amber-court",
+    name: "Amber Court",
+    area: "Central",
+    platforms: ["zomato", "swiggy"],
+  },
+  {
+    id: "outlet-west-bridge",
+    name: "West Bridge",
+    area: "Howrah",
+    platforms: ["zomato", "swiggy"],
+  },
+  { id: "outlet-stone-bridge", name: "Stone Bridge", area: "Howrah", platforms: ["zomato"] },
+  { id: "outlet-ferry-ghat", name: "Ferry Ghat", area: "Howrah", platforms: ["swiggy"] },
+  {
+    id: "outlet-harbour-view",
+    name: "Harbour View",
+    area: "Howrah",
+    platforms: ["zomato", "swiggy"],
+  },
+  { id: "outlet-river-walk", name: "River Walk", area: "South", platforms: ["zomato"] },
+  { id: "outlet-hill-view", name: "Hill View", area: "South", platforms: ["zomato", "swiggy"] },
+  { id: "outlet-south-gate", name: "South Gate", area: "South", platforms: ["swiggy"] },
+  { id: "outlet-meadow-lane", name: "Meadow Lane", area: "South", platforms: ["zomato", "swiggy"] },
+  { id: "outlet-palm-grove", name: "Palm Grove", area: "South", platforms: ["zomato"] },
+  { id: "outlet-north-park", name: "North Park", area: "North", platforms: ["zomato", "swiggy"] },
+  { id: "outlet-pine-crescent", name: "Pine Crescent", area: "North", platforms: ["swiggy"] },
+  { id: "outlet-willow-bend", name: "Willow Bend", area: "North", platforms: ["zomato"] },
+  { id: "outlet-canal-side", name: "Canal Side", area: "North", platforms: ["zomato", "swiggy"] },
+  { id: "outlet-garden-reach", name: "Garden Reach", area: "North", platforms: ["swiggy"] },
+  { id: "outlet-ridge-road", name: "Ridge Road", area: "North", platforms: ["zomato", "swiggy"] },
+];
+
+const BASE_OUTLETS: OverviewOutlet[] = [
+  { id: "outlet-salt-lake", name: "Salt Lake", platforms: ["zomato", "swiggy"] },
+  { id: "outlet-park-street", name: "Park Street", platforms: ["zomato", "swiggy"] },
+  { id: "outlet-howrah", name: "Howrah", platforms: ["zomato", "swiggy"] },
+];
+
+const BASE_AREAS: Record<string, string> = {
+  "outlet-salt-lake": "Salt Lake City",
+  "outlet-park-street": "Central",
+  "outlet-howrah": "Howrah",
+};
+
+/** Made-up fixture list. Counts of 1 and 3 are a flat list; 25 is grouped by area. */
+export function fixtureOutlets(count: number): OverviewOutlet[] {
+  const n = Number.isFinite(count) && count > 0 ? Math.floor(count) : 1;
+  if (n <= 3) return BASE_OUTLETS.slice(0, n).map((item) => ({ ...item }));
+  const bases = BASE_OUTLETS.map((item) => ({ ...item, area: BASE_AREAS[item.id] }));
+  const list = [...bases, ...MORE_OUTLETS.map((item) => ({ ...item }))];
+  return list.slice(0, Math.min(n, list.length));
+}
+
+for (const item of MORE_OUTLETS) {
+  OUTLET_WEIGHTS[item.id] ??= 1;
+}
 
 /** Made-up Salt Lake fixture used by the Overview DEV page and tests. Not live restaurant data. */
 export function overviewFixture(options?: {
@@ -165,14 +389,7 @@ export function overviewFixture(options?: {
   emptyPayout?: boolean;
 }): OverviewData {
   const outletCount = options?.outlets ?? 1;
-  const outlets =
-    outletCount <= 1
-      ? [{ id: "outlet-salt-lake", name: "Salt Lake" }]
-      : [
-          { id: "outlet-salt-lake", name: "Salt Lake" },
-          { id: "outlet-park-street", name: "Park Street" },
-          { id: "outlet-howrah", name: "Howrah" },
-        ].slice(0, outletCount);
+  const outlets = fixtureOutlets(outletCount);
   const wanted = options?.platforms ?? (["zomato", "swiggy"] as const);
   const platforms = PLATFORMS.filter((item) => wanted.includes(item.platform));
   const empty = Boolean(options?.emptyPayout);
@@ -211,16 +428,19 @@ export function overviewFixture(options?: {
     lagNote:
       "Swiggy figures after 1 Dec haven't come in yet, so changes compare 25 Nov–1 Dec with 18–24 Nov.",
     cards: cards(payoutEmpty),
-    platforms,
-    daily: [
-      { date: "2026-11-25", salesPaise: 1_991_200, orders: 42 },
-      { date: "2026-11-26", salesPaise: 2_380_900, orders: 49 },
-      { date: "2026-11-27", salesPaise: 2_376_200, orders: 50 },
-      { date: "2026-11-28", salesPaise: 2_649_400, orders: 54 },
-      { date: "2026-11-29", salesPaise: 4_115_500, orders: 78 },
-      { date: "2026-11-30", salesPaise: 2_098_100, orders: 45 },
-      { date: "2026-12-01", salesPaise: 2_160_000, orders: 45 },
-    ],
+    platforms: platforms.map((item) =>
+      empty
+        ? {
+            ...item,
+            latestPaidWeek: null,
+            netPayoutPaise: 0,
+            cancelledPayoutPaise: 0,
+            payoutPct: 0,
+          }
+        : item,
+    ),
+    daily: DAILY,
+    compareDaily: COMPARE_DAILY,
     payoutWeekLabel: "16–22 Nov",
   };
 }

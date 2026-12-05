@@ -59,8 +59,23 @@ export type OverviewCard = {
   empty?: "no-payout" | "add-in-settings";
 };
 
+export type PlatformSeries = { salesPaise: number; orders: number };
+
+export type PlatformHistory = {
+  salesPaise: number;
+  orders: number;
+  adsPaise: number;
+  chargesPaise: number;
+  discountsPaise: number;
+  refundsPaise: number;
+  netPayoutPaise: number;
+  cancelledPayoutPaise: number;
+  grossSalesPaise: number;
+};
+
 export type PlatformBlock = {
   platform: "zomato" | "swiggy";
+  name: string;
   salesPaise: number;
   orders: number;
   adsPaise: number;
@@ -69,12 +84,28 @@ export type PlatformBlock = {
   discountsPaise: number;
   refundsPaise: number;
   netPayoutPaise: number;
+  cancelledPayoutPaise: number;
+  grossSalesPaise: number;
   payoutPct: number;
+  previous: PlatformHistory;
+  latestDaily: string | null;
+  latestPaidWeek: { from: string; toInclusive: string } | null;
 };
 
-export type OverviewPoint = { date: string; salesPaise: number; orders: number };
+export type OverviewPoint = {
+  date: string;
+  salesPaise: number;
+  orders: number;
+  zomato: PlatformSeries;
+  swiggy: PlatformSeries;
+};
 
-export type OverviewOutlet = { id: string; name: string };
+export type OverviewOutlet = {
+  id: string;
+  name: string;
+  area?: string;
+  platforms?: ReadonlyArray<"zomato" | "swiggy">;
+};
 
 export type OverviewData = {
   asOf: string;
@@ -86,6 +117,7 @@ export type OverviewData = {
   cards: OverviewCard[];
   platforms: PlatformBlock[];
   daily: OverviewPoint[];
+  compareDaily: OverviewPoint[];
   payoutWeekLabel: string;
 };
 
