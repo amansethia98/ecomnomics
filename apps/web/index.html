@@ -9,15 +9,83 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
     <meta name="apple-mobile-web-app-title" content="Ecomnomics" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="/favicon.ico" sizes="any" />
     <link rel="icon" href="/favicon.png" type="image/png" sizes="128x128" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
     <title>Ecomnomics</title>
     <script src="/theme.js"></script>
+    <!--
+      First paint for the owner screens, before any script: theme.js marks the
+      owner paths with data-shell="owner", and this paints the Aurora backdrop and
+      a still skeleton in the screen's shape. React replaces it on mount with the
+      same backdrop and the live skeleton. The backdrop must match the Aurora
+      token in packages/ui-tokens (a test checks it).
+    -->
+    <style>
+      .boot { display: none; }
+      .boot, .boot * { box-sizing: border-box; }
+      html[data-shell="owner"],
+      html[data-shell="owner"] body,
+      html[data-shell="owner"] #root { background-color: #e7f3f0; margin: 0; }
+      html[data-shell="owner"] .boot {
+        display: flex;
+        min-height: 100svh;
+        background-color: #e7f3f0;
+        background-image: radial-gradient(55% 50% at 8% 4%, #bfeade 0%, transparent 70%), radial-gradient(50% 45% at 95% 10%, #ffdcc7 0%, transparent 70%), radial-gradient(60% 55% at 60% 100%, #cde5f7 0%, transparent 70%), linear-gradient(#f1f8f6, #e5f1ee);
+        background-repeat: no-repeat;
+      }
+      .boot-side { display: none; width: 14rem; flex: none; border-right: 1px solid rgb(11 27 26 / 0.08); background: rgb(255 255 255 / 0.7); }
+      /* The first paint is the Sales screen's own loading state, box for box (title,
+         header lines, note, filter, cards, bot panel), so the app takes over without a jump. */
+      .boot-main { flex: 1; min-width: 0; padding: 1rem 1rem 6rem; display: flex; flex-direction: column; gap: 1.25rem; }
+      .boot-bone { display: block; border-radius: 0.5rem; background: rgb(11 27 26 / 0.07); }
+      .boot-logo { height: 1.5rem; width: 8rem; margin-bottom: -0.75rem; }
+      .boot-title { height: 1.5rem; width: 5rem; margin-bottom: 0.25rem; }
+      .boot-header { height: 5.3125rem; display: flex; flex-direction: column; gap: 0.625rem; padding-top: 0.25rem; }
+      .boot-header .boot-bone { height: 0.75rem; width: 12rem; }
+      .boot-note { height: 2.5rem; }
+      .boot-note .boot-bone { height: 0.75rem; width: 80%; }
+      .boot-filter { height: 11.5625rem; display: flex; flex-direction: column; gap: 1.875rem; padding-top: 1.25rem; }
+      .boot-filter .boot-bone { height: 2rem; width: 11rem; border-radius: 0.75rem; }
+      .boot-card { border-radius: 1.25rem; border: 1px solid rgb(255 255 255 / 0.8); background: rgb(255 255 255 / 0.56); padding: 1rem; }
+      .boot-panel { display: flex; align-items: center; gap: 1rem; min-height: 7.5rem; }
+      .boot-wellcol { display: flex; flex: none; flex-direction: column; align-items: center; gap: 0.375rem; }
+      .boot-well { display: grid; place-items: center; width: 5.5rem; height: 5.5rem; border-radius: 1.75rem; background: radial-gradient(80% 60% at 30% 15%, rgba(255, 255, 255, 0.75), rgba(0, 0, 0, 0) 70%), color(srgb 0.984314 0.996078 0.992157 / 0.658); box-shadow: rgba(255, 255, 255, 0.9) 0px 1px 0px 0px inset, color(srgb 0.0431373 0.105882 0.101961 / 0.06) 0px -8px 16px 0px inset, color(srgb 0.0431373 0.105882 0.101961 / 0.08) 0px 1px 2px 0px; border: 1px solid rgba(255, 255, 255, 0.7); -webkit-backdrop-filter: blur(14px) saturate(1.4); backdrop-filter: blur(14px) saturate(1.4); }
+      .boot-cap { box-sizing: border-box; min-width: 5.75rem; text-align: center; white-space: nowrap; padding: 0.25rem 0.75rem; border-radius: 999px; font: 400 0.8125rem/1.25rem system-ui, sans-serif; color: rgb(45, 69, 67); background: rgba(251, 254, 253, 0.94); }
+      .boot-lines { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+      .boot-line { height: 0.875rem; }
+      .boot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+      .boot-grid .boot-card { height: 12.875rem; position: relative; }
+      .boot-k { position: absolute; left: 1rem; border-radius: 0.375rem; }
+      .boot-k1 { top: 1rem; height: 0.875rem; width: calc((100% - 2rem) * 0.5); }
+      .boot-k2 { top: 3.5625rem; height: 1.75rem; width: calc((100% - 2rem) * 0.8); }
+      .boot-k3 { top: 5.5625rem; height: 2.5rem; width: calc((100% - 2rem) * 0.6); }
+      .boot-k4 { top: 8.875rem; height: 0.375rem; width: calc(100% - 2rem); }
+      .boot-k5 { top: 10rem; height: 0.75rem; width: calc((100% - 2rem) * 0.67); }
+      .boot-k6 { top: 11rem; height: 0.75rem; width: calc((100% - 2rem) * 0.5); }
+      @media (min-width: 768px) {
+        .boot-grid .boot-card { height: 10.625rem; }
+        .boot-k2 { top: 3.125rem; }
+        .boot-k3 { top: 5.125rem; }
+        .boot-k4 { top: 6.8125rem; }
+        .boot-k5 { top: 7.75rem; }
+        .boot-k6 { top: 8.75rem; }
+        .boot-side { display: block; }
+        .boot-main { padding: 1rem 2rem 2.5rem; }
+        .boot-logo { display: none; }
+        .boot-header { height: 2.3125rem; }
+        .boot-note { height: 1.25rem; }
+        .boot-filter { height: 3.5rem; flex-direction: row; gap: 1.5rem; }
+      }
+      @media (min-width: 1024px) {
+        .boot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot" aria-hidden="true" data-boot="owner"><div class="boot-side"></div><div class="boot-main"><span class="boot-bone boot-logo"></span><span class="boot-bone boot-title"></span><div class="boot-header"><span class="boot-bone"></span></div><div class="boot-note"><span class="boot-bone"></span></div><div class="boot-filter"><span class="boot-bone"></span><span class="boot-bone"></span><span class="boot-bone"></span></div><div class="boot-grid"><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div><div class="boot-card"><span class="boot-bone boot-k boot-k1"></span><span class="boot-bone boot-k boot-k2"></span><span class="boot-bone boot-k boot-k3"></span><span class="boot-bone boot-k boot-k4"></span><span class="boot-bone boot-k boot-k5"></span><span class="boot-bone boot-k boot-k6"></span></div></div><div class="boot-card boot-panel"><div class="boot-wellcol"><span class="boot-well"><svg viewBox="0 0 64 64" width="64" height="64" aria-hidden="true" focusable="false" style="display:block;overflow:visible"><defs><radialGradient id="boot-bot-halo" cx="50%" cy="48%" r="50%"><stop offset="0%" stop-color="color(srgb 0.567647 0.765294 0.751176)" stop-opacity="0.6"></stop><stop offset="100%" stop-color="rgb(10, 122, 114)" stop-opacity="0"></stop></radialGradient><linearGradient id="boot-bot-shell" x1="0.2" y1="0" x2="0.8" y2="1"><stop offset="0%" stop-color="color(srgb 0.73098 0.853961 0.845177)" stop-opacity="0.92"></stop><stop offset="55%" stop-color="color(srgb 0.327451 0.634902 0.612941)" stop-opacity="0.86"></stop><stop offset="100%" stop-color="color(srgb 0.0345098 0.42102 0.393412)" stop-opacity="0.94"></stop></linearGradient><radialGradient id="boot-bot-shade" cx="50%" cy="110%" r="70%"><stop offset="0%" stop-color="color(srgb 0.0419608 0.217647 0.20549)" stop-opacity="0.38"></stop><stop offset="100%" stop-color="rgb(11, 27, 26)" stop-opacity="0"></stop></radialGradient><linearGradient id="boot-bot-face" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="color(srgb 0.0422745 0.187843 0.177882)" stop-opacity="1"></stop><stop offset="100%" stop-color="rgb(11, 27, 26)" stop-opacity="1"></stop></linearGradient><radialGradient id="boot-bot-eye" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgb(143, 245, 216)" stop-opacity="0.75"></stop><stop offset="100%" stop-color="rgb(143, 245, 216)" stop-opacity="0"></stop></radialGradient><radialGradient id="boot-bot-ground" cx="50%" cy="50%" r="50%"><stop offset="0%" stop-color="rgb(11, 27, 26)" stop-opacity="0.22"></stop><stop offset="100%" stop-color="rgb(11, 27, 26)" stop-opacity="0"></stop></radialGradient></defs><circle cx="32" cy="32" r="31" fill="url(#boot-bot-halo)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0"></circle><ellipse cx="32" cy="58.5" rx="15" ry="3.2" fill="url(#boot-bot-ground)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></ellipse><g style="fill:rgb(0, 0, 0);fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"><path d="M32 15.5 V8.5" style="fill:none;fill-opacity:1;stroke:color(srgb 0.0403922 0.366667 0.343529);stroke-width:2px;stroke-linecap:round;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></path><circle cx="32" cy="7" r="5.5" fill="url(#boot-bot-eye)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0.3"></circle><circle cx="32" cy="7" r="2.6" style="fill:rgb(230, 255, 247);fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0.3"></circle><rect x="4.5" y="28" width="6" height="13" rx="3" fill="url(#boot-bot-shell)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></rect><rect x="53.5" y="28" width="6" height="13" rx="3" fill="url(#boot-bot-shell)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></rect><rect x="9" y="15" width="46" height="40" rx="16" fill="url(#boot-bot-shell)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></rect><rect x="9" y="15" width="46" height="40" rx="16" fill="url(#boot-bot-shade)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></rect><rect x="9.5" y="15.5" width="45" height="39" rx="15.5" style="fill:none;fill-opacity:1;stroke:rgba(255, 255, 255, 0.75);stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></rect><path d="M16 24 C 17 19.5, 21 17.5, 27 17.4" style="fill:none;fill-opacity:1;stroke:rgba(255, 255, 255, 0.85);stroke-width:2.2px;stroke-linecap:round;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></path><ellipse cx="45.5" cy="20.5" rx="3" ry="1.5" style="fill:rgba(255, 255, 255, 0.55);fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></ellipse><rect x="15" y="24" width="34" height="21" rx="10.5" fill="url(#boot-bot-face)" style="fill-opacity:1;stroke:rgba(255, 255, 255, 0.18);stroke-width:0.8px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></rect><path d="M22 24.6 L30 24.6 L22.5 44.4 L17.5 44.4 Z" style="fill:rgba(255, 255, 255, 0.08);fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></path><g style="fill:rgb(0, 0, 0);fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"><ellipse cx="25" cy="34.5" rx="6.5" ry="7.5" fill="url(#boot-bot-eye)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0"></ellipse><ellipse cx="39" cy="34.5" rx="6.5" ry="7.5" fill="url(#boot-bot-eye)" style="fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0"></ellipse><rect x="22.4" y="29.5" width="5.2" height="10" rx="2.6" style="fill:rgb(230, 255, 247);fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0;transform:matrix(1, 0, 0, 0.12, 0, 0);transform-box:fill-box;transform-origin:2.6px 5px"></rect><rect x="36.4" y="29.5" width="5.2" height="10" rx="2.6" style="fill:rgb(230, 255, 247);fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0;transform:matrix(1, 0, 0, 0.12, 0, 0);transform-box:fill-box;transform-origin:2.6px 5px"></rect><path d="M21.5 35 Q25 37.6 28.5 35" style="fill:none;fill-opacity:1;stroke:rgb(191, 247, 230);stroke-width:1.6px;stroke-linecap:round;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></path><path d="M35.5 35 Q39 37.6 42.5 35" style="fill:none;fill-opacity:1;stroke:rgb(191, 247, 230);stroke-width:1.6px;stroke-linecap:round;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:1"></path></g><path d="M28.8 49.2 Q32 51.4 35.2 49.2" style="fill:none;fill-opacity:1;stroke:rgba(255, 255, 255, 0.8);stroke-width:1.5px;stroke-linecap:round;stop-color:rgb(0, 0, 0);stop-opacity:1;opacity:0"></path></g></svg></span><span class="boot-cap">Waking up…</span></div><div class="boot-lines"><span class="boot-bone boot-line" style="width:60%"></span><span class="boot-bone boot-line" style="width:80%"></span><span class="boot-bone boot-line" style="width:40%"></span></div></div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

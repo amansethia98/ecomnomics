@@ -1,0 +1,1066 @@
+.ecomnomics .owner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  padding: 0.125rem 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+
+.ecomnomics .owner-pill-act {
+  background: var(--owner-act-now);
+  color: var(--owner-act-now-foreground);
+}
+
+.ecomnomics .owner-pill-watch {
+  background: var(--owner-watch);
+  color: var(--owner-watch-foreground);
+}
+
+.ecomnomics .owner-pill-good {
+  background: var(--owner-good);
+  color: var(--owner-good-foreground);
+}
+
+.ecomnomics .owner-change-down {
+  color: var(--owner-change-down);
+}
+
+.ecomnomics .owner-change-up {
+  color: var(--owner-change-up);
+}
+
+.ecomnomics .owner-dot {
+  display: inline-block;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+}
+
+.ecomnomics .owner-dot-zomato {
+  background: var(--owner-zomato);
+}
+
+.ecomnomics .owner-dot-swiggy {
+  background: var(--owner-swiggy);
+}
+
+/* Charts stay under the phone tab bar. A loaded chart must not take its taps. */
+.ecomnomics .recharts-wrapper,
+.ecomnomics .recharts-surface {
+  position: relative;
+  z-index: 0;
+  max-width: 100%;
+}
+
+.ecomnomics .owner-tabbar {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 50;
+  pointer-events: auto;
+}
+
+[data-testid="admin-page"] table,
+[data-testid="admin-page"] thead,
+[data-testid="admin-page"] tbody,
+[data-testid="admin-page"] tr,
+[data-testid="admin-page"] th,
+[data-testid="admin-page"] td {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 767px) {
+  [data-testid="admin-page"] table,
+  [data-testid="admin-page"] thead,
+  [data-testid="admin-page"] tbody,
+  [data-testid="admin-page"] tr,
+  [data-testid="admin-page"] th,
+  [data-testid="admin-page"] td {
+    display: block;
+    width: 100%;
+  }
+
+  [data-testid="admin-page"] thead {
+    display: none;
+  }
+}
+
+/* Stage 5 shared blocks: light, Zomato-partner style cards on the Ecomnomics tokens. */
+.ecomnomics .owner-card {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--background);
+  padding: 0.875rem 1rem;
+}
+.ecomnomics .owner-segmented {
+  display: inline-flex;
+  border-radius: 0.5rem;
+  background: var(--muted);
+  padding: 0.125rem;
+}
+.ecomnomics .owner-segmented button {
+  border-radius: 0.4rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.ecomnomics .owner-segmented button[aria-pressed="true"] {
+  background: var(--background);
+  color: var(--primary);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.ecomnomics .owner-input {
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  padding: 0 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+.ecomnomics .owner-table th,
+.ecomnomics .owner-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  white-space: nowrap;
+}
+.ecomnomics .owner-table thead th {
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.ecomnomics .owner-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--background);
+}
+.ecomnomics .owner-col-metric {
+  width: 8rem;
+  min-width: 8rem;
+  max-width: 8rem;
+  white-space: normal;
+}
+.ecomnomics .owner-col-trend {
+  left: 8rem;
+  width: 6rem;
+  min-width: 6rem;
+  border-right: 1px solid var(--border);
+}
+.ecomnomics .owner-col-period {
+  min-width: 5.5rem;
+  scroll-snap-align: start;
+}
+.ecomnomics .owner-scroll {
+  scroll-snap-type: x proximity;
+  scroll-padding-left: 16rem;
+  overscroll-behavior-x: contain;
+}
+.ecomnomics .owner-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.ecomnomics .owner-fade[data-visible="true"] {
+  opacity: 1;
+}
+.ecomnomics .owner-fade-right {
+  right: 0;
+  background: linear-gradient(to left, var(--background), transparent);
+}
+.ecomnomics .owner-fade-left {
+  left: 16rem;
+  background: linear-gradient(to right, var(--background), transparent);
+}
+@media (max-width: 767px) {
+  .ecomnomics .owner-fade-left {
+    left: 0;
+  }
+}
+.ecomnomics .owner-split-row {
+  background: var(--muted);
+}
+.ecomnomics .owner-split-row .owner-sticky {
+  background: var(--muted);
+}
+.ecomnomics .owner-spark polyline {
+  stroke: var(--primary);
+}
+.ecomnomics .owner-chart-axis {
+  stroke: var(--border);
+}
+.ecomnomics .owner-chart-bar {
+  fill: var(--primary);
+}
+.ecomnomics .owner-chart-grid {
+  stroke: var(--border);
+  stroke-dasharray: 3 4;
+  opacity: 0.7;
+}
+.ecomnomics .owner-chart-line {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.ecomnomics .owner-chart-bar.owner-chart-zomato {
+  fill: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-bar.owner-chart-swiggy {
+  fill: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-line.owner-chart-zomato {
+  stroke: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-line.owner-chart-swiggy {
+  stroke: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-tick {
+  fill: var(--muted-foreground);
+  font-size: 11px;
+}
+.ecomnomics .owner-stack {
+  display: flex;
+  height: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.ecomnomics .owner-stack > span {
+  flex-basis: 0;
+}
+.ecomnomics .owner-stack-commission {
+  background: #c0392b;
+}
+.ecomnomics .owner-stack-fees {
+  background: #e67e22;
+}
+.ecomnomics .owner-stack-taxes {
+  background: #f1c40f;
+}
+.ecomnomics .owner-stack-tds,
+.ecomnomics .owner-stack-tcs,
+.ecomnomics .owner-stack-gst {
+  background: #8e7cc3;
+}
+.ecomnomics .owner-stack-ads {
+  background: #3d85c6;
+}
+.ecomnomics .owner-stack-discounts {
+  background: #76a5af;
+}
+.ecomnomics .owner-stack-complaints,
+.ecomnomics .owner-stack-adjustments,
+.ecomnomics .owner-stack-unallocated {
+  background: #999999;
+}
+.ecomnomics .owner-stack-kept {
+  background: var(--owner-good);
+}
+
+.ecomnomics .owner-platform-pill {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  padding: 0.125rem 0.625rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+.ecomnomics .owner-platform-zomato {
+  color: var(--owner-zomato);
+}
+.ecomnomics .owner-platform-swiggy {
+  color: var(--owner-swiggy);
+}
+.ecomnomics .owner-share-bar {
+  display: flex;
+  width: 7rem;
+  height: 0.375rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--border);
+}
+.ecomnomics .owner-share-zomato {
+  background: var(--owner-zomato);
+}
+.ecomnomics .owner-share-swiggy {
+  background: var(--owner-swiggy);
+}
+
+.ecomnomics .owner-dash {
+  color: var(--muted-foreground);
+  opacity: 0.55;
+}
+.ecomnomics .owner-dash-text {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
+.ecomnomics .owner-dash-reason {
+  cursor: help;
+  background: none;
+  border: 0;
+  padding: 0 0.25rem;
+  font: inherit;
+}
+.ecomnomics .owner-dash-reason:hover,
+.ecomnomics .owner-dash-reason:focus-visible {
+  opacity: 1;
+}
+.ecomnomics .owner-tooltip {
+  /* Placed by script in viewport pixels, from a layer at the page's root. */
+  position: fixed;
+  z-index: 60;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: min(12rem, calc(100vw - 1rem));
+  max-width: min(18rem, calc(100vw - 1rem));
+  border-radius: 0.625rem;
+  background: var(--foreground);
+  color: var(--background);
+  padding: 0.5rem 0.75rem;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+  font-weight: 500;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  opacity: 1;
+}
+.ecomnomics .owner-tip {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: help;
+}
+
+/* Polish: soft white cards on a quiet page, few borders, large figures. */
+.ecomnomics .owner-card {
+  border: 0;
+  border-radius: 1rem;
+  background: var(--background);
+  box-shadow:
+    0 1px 2px rgb(16 24 40 / 0.04),
+    0 2px 10px rgb(16 24 40 / 0.04);
+}
+.ecomnomics .owner-card {
+  padding: 1.25rem;
+}
+/* Headline cards: one strict grid of equal cards, four across (two on a phone).
+   Every card has the same five rows at the same heights, so label, number,
+   change, bar and footer line up across a row. */
+.ecomnomics .owner-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: auto;
+  /* Rows of cards are spaced by the cards' own margin: each card's five rows are the
+     grid's rows (subgrid), so a row of cards shares one height and one footer line. */
+  column-gap: 0.75rem;
+  row-gap: 0;
+  --owner-kpi-space: 0.75rem;
+}
+@media (min-width: 1024px) {
+  .ecomnomics .owner-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    column-gap: 1rem;
+    --owner-kpi-space: 1rem;
+  }
+}
+/* The skeleton card is as tall as a loaded one (a phone wraps the footer to two lines), so the
+   rows below don't move when the figures arrive. The boot card in index.html holds the same. */
+.ecomnomics .owner-kpi.owner-kpi-skel {
+  grid-row: auto;
+  grid-template-rows: none;
+  height: 12.875rem;
+}
+@media (min-width: 768px) {
+  .ecomnomics .owner-kpi.owner-kpi-skel {
+    height: 10.625rem;
+  }
+}
+.ecomnomics .owner-kpi {
+  /* No container on the card itself: size containment would switch its subgrid off.
+     The hero is the container for the narrow two-value layout. */
+  display: grid;
+  /* Five rows shared with the other cards in its row (subgrid): label, number, change,
+     share bar, footer. A row with no share bar has no empty band, a footer wraps to a
+     second line instead of being cut, and every card in a row is the same height with
+     its footer on the same line. */
+  grid-row: span 5;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  row-gap: 0.25rem;
+  margin-bottom: var(--owner-kpi-space, 0.75rem);
+  min-width: 0;
+  padding: 1rem;
+  border-radius: 1.25rem;
+  background: var(--background);
+}
+.ecomnomics .owner-kpi-label {
+  min-height: 1.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ecomnomics .owner-kpi-hero {
+  container-type: inline-size;
+  min-height: 2.25rem;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+}
+.ecomnomics .owner-kpi-hero-frame {
+  position: relative;
+  display: block;
+  width: 100%;
+  min-width: 0;
+}
+.ecomnomics .owner-kpi-line-figure {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.ecomnomics .owner-kpi-value {
+  display: block;
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 2.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  color: var(--foreground);
+}
+/* Measures the full figure without showing it. */
+.ecomnomics .owner-kpi-ruler {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ecomnomics .owner-kpi-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ecomnomics .owner-kpi-line {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+  font-size: 1.5rem;
+  line-height: 2.25rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  color: var(--foreground);
+}
+.ecomnomics .owner-kpi-line .owner-dot {
+  flex: none;
+}
+.ecomnomics .owner-kpi-line .owner-kpi-hero-frame {
+  flex: 1;
+}
+.ecomnomics .owner-kpi-change {
+  container-type: inline-size;
+  min-height: 1.25rem;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  min-width: 0;
+}
+.ecomnomics .owner-kpi-delta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 0.25rem;
+  row-gap: 0;
+  margin: 0;
+}
+/* The two values of a ratio card (AOV, discount per order, charges, commission) stack,
+   each platform's line holding its figure and its change, in the rows the other cards
+   use for the number, its change and the bar. Both values are one size (24px) at every
+   width; the hero is 28px. */
+.ecomnomics .owner-kpi[data-pair] .owner-kpi-hero {
+  grid-column: 1;
+  grid-row: 2 / 5;
+  align-items: start;
+}
+.ecomnomics .owner-kpi[data-pair] .owner-kpi-change,
+.ecomnomics .owner-kpi[data-pair] .owner-kpi-bar {
+  display: none;
+}
+.ecomnomics .owner-kpi[data-pair] .owner-kpi-pair {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+}
+.ecomnomics .owner-kpi[data-pair] .owner-kpi-pair > li {
+  height: 1.875rem;
+}
+.ecomnomics .owner-kpi[data-pair] .owner-kpi-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr);
+  column-gap: 0.375rem;
+  align-items: center;
+  line-height: 1.875rem;
+}
+.ecomnomics .owner-kpi-line-change {
+  min-width: 0;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.ecomnomics .owner-kpi-line-change .owner-kpi-delta {
+  overflow: visible;
+}
+/* A narrow card puts each change under its figure, in the same rows, so "pts" always shows. */
+@container (max-width: 11.5rem) {
+  .ecomnomics .owner-kpi[data-pair] .owner-kpi-pair {
+    gap: 0.5rem;
+  }
+  .ecomnomics .owner-kpi[data-pair] .owner-kpi-pair > li {
+    height: 2.625rem;
+  }
+  .ecomnomics .owner-kpi[data-pair] .owner-kpi-line {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-rows: 1.5rem 1rem;
+    row-gap: 0.125rem;
+    line-height: 1.5rem;
+  }
+  .ecomnomics .owner-kpi-line-change {
+    grid-column: 2;
+    font-size: 0.75rem;
+    line-height: 1rem;
+  }
+  .ecomnomics .owner-kpi-line > .owner-kpi-hero-frame,
+  .ecomnomics .owner-kpi-line > .owner-kpi-hero-frame > * {
+    height: 1.5rem;
+    line-height: 1.5rem;
+  }
+}
+/* "pts" always shows: a change in a percentage is in points, at every width. */
+.ecomnomics .owner-kpi-pts {
+  white-space: nowrap;
+}
+.ecomnomics .owner-kpi-bar {
+  align-self: end;
+  min-width: 0;
+}
+.ecomnomics .owner-share {
+  display: flex;
+  height: 0.375rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.ecomnomics .owner-share > span {
+  display: block;
+  height: 100%;
+}
+.ecomnomics .owner-share-zomato {
+  background: var(--owner-zomato, var(--primary));
+}
+.ecomnomics .owner-share-swiggy {
+  background: var(--owner-swiggy, var(--primary));
+}
+.ecomnomics .owner-share-labels {
+  display: flex;
+  justify-content: space-between;
+  margin: 0.125rem 0 0;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--muted-foreground);
+}
+.ecomnomics .owner-share-labels > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.ecomnomics .owner-kpi-foot {
+  /* Never cut: a long footer wraps to a second line. Footers sit on the card's bottom edge, so
+     every card in a row ends on the same line and any slack is above the footer. */
+  align-self: end;
+  display: block;
+  margin: 0;
+  padding-top: 0.25rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--muted-foreground);
+}
+.ecomnomics .owner-title {
+  font-size: 1.75rem;
+  line-height: 2.125rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+.ecomnomics .owner-overview-line {
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  padding-bottom: 0.75rem;
+}
+.ecomnomics .owner-note-dot {
+  width: 0.4rem;
+  height: 0.4rem;
+  border-radius: 999px;
+  background: var(--owner-watch-foreground);
+  opacity: 0.6;
+}
+.ecomnomics .owner-filter {
+  gap: 0.75rem;
+}
+.ecomnomics .owner-segmented {
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  border-radius: 0.625rem;
+  padding: 0.1875rem;
+}
+.ecomnomics .owner-segmented button {
+  border-radius: 0.5rem;
+  padding: 0.3125rem 0.75rem;
+  font-weight: 500;
+}
+.ecomnomics .owner-input {
+  border: 0;
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+  border-radius: 0.625rem;
+  height: 2.125rem;
+}
+.ecomnomics .owner-table th,
+.ecomnomics .owner-table td {
+  padding: 0.75rem 0.75rem;
+  vertical-align: middle;
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+.ecomnomics .owner-quiet {
+  color: color-mix(in srgb, var(--foreground) 66%, var(--background));
+}
+.ecomnomics .owner-table thead th {
+  color: color-mix(in srgb, var(--foreground) 66%, var(--background));
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  border-bottom-color: var(--border);
+}
+.ecomnomics .owner-table tbody tr:last-child th,
+.ecomnomics .owner-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.ecomnomics .owner-col-trend {
+  border-right: 0;
+}
+.ecomnomics .owner-row-label {
+  font-weight: 500;
+}
+.ecomnomics .owner-split-row,
+.ecomnomics .owner-split-row .owner-sticky {
+  background: var(--background);
+}
+.ecomnomics .owner-split-row th {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+.ecomnomics .owner-part-week {
+  color: color-mix(in srgb, var(--foreground) 55%, var(--background));
+  text-transform: none;
+  letter-spacing: 0;
+}
+.ecomnomics .owner-platform-pill {
+  border: 0;
+  background: color-mix(in srgb, currentColor 10%, var(--background));
+  padding: 0.1875rem 0.75rem;
+}
+.ecomnomics .owner-share-bar {
+  height: 0.5rem;
+  width: 9rem;
+}
+.ecomnomics .owner-stack {
+  height: 0.625rem;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+/* A few periods: columns keep a sensible width instead of stretching across the card. */
+.ecomnomics .owner-table[data-few="true"] {
+  width: auto;
+}
+.ecomnomics .owner-table[data-few="true"] .owner-col-period {
+  width: 8.5rem;
+  min-width: 7rem;
+  max-width: 9rem;
+}
+.ecomnomics .owner-trail-note {
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+
+/* Long names never break a layout: one line, an ellipsis, and the full name in a tooltip. */
+.ecomnomics .owner-truncate {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ecomnomics .owner-segmented > button {
+  max-width: 10rem;
+  min-width: 0;
+}
+.ecomnomics .owner-segmented > button > .owner-truncate {
+  display: block;
+}
+
+/* Scope of the figures ("All outlets", "3 of 12 outlets") with a drill-down to which ones. */
+.ecomnomics .owner-scope {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.ecomnomics .owner-scope-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: min(18rem, 100%);
+  min-width: 0;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+}
+.ecomnomics .owner-scope-summary::-webkit-details-marker {
+  display: none;
+}
+.ecomnomics .owner-scope-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  width: max-content;
+  min-width: 12rem;
+  max-width: min(20rem, 85vw);
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: var(--owner-glass-solid, var(--background));
+  border: 1px solid var(--owner-glass-border, var(--border));
+  box-shadow: var(--owner-glass-shadow, 0 10px 30px rgb(0 0 0 / 0.12));
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.ecomnomics .owner-picker .owner-scope-summary {
+  width: 14rem;
+  max-width: 100%;
+  justify-content: space-between;
+}
+
+/* A ratio card with more than two platforms: the first two show, the rest open in a list. */
+.ecomnomics .owner-kpi-more {
+  position: relative;
+}
+.ecomnomics .owner-kpi-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.ecomnomics .owner-kpi-more > summary::-webkit-details-marker {
+  display: none;
+}
+.ecomnomics .owner-kpi-more-list {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 0.25rem);
+  left: -0.5rem;
+  width: max(100%, 15rem);
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  list-style: none;
+  border-radius: 1rem;
+  background: var(--owner-glass-solid, var(--background));
+  border: 1px solid var(--owner-glass-border, var(--border));
+  box-shadow: var(--owner-glass-shadow, 0 10px 30px rgb(0 0 0 / 0.12));
+  max-height: 16rem;
+  overflow: auto;
+}
+.ecomnomics .owner-kpi-more-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  align-items: center;
+  padding: 0.25rem 0;
+  font-size: 0.8125rem;
+}
+.ecomnomics .owner-kpi-more-change {
+  grid-column: 1 / -1;
+}
+/* One platform card per platform, as many across as fit: two, three, or more. */
+.ecomnomics .owner-platform-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+/* Phone table cards: the trend line sits in its own column, and each period row is
+   period | figure, so a sparkline never runs into a right-aligned number. */
+.ecomnomics .owner-card-trend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  align-items: center;
+  column-gap: 0.75rem;
+  min-height: 1.75rem;
+}
+.ecomnomics .owner-card-spark {
+  display: block;
+  width: 6rem;
+  overflow: hidden;
+  justify-self: end;
+}
+.ecomnomics .owner-card-spark > svg {
+  display: block;
+  width: 100%;
+  height: 1.5rem;
+}
+.ecomnomics .owner-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 0.75rem;
+}
+
+/* The page's one data note: two lines at most, the full text on hover. */
+.ecomnomics .owner-note-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* ---- Round 6: fixed shapes, so nothing moves while the numbers load ---- */
+
+/* The header: one line on a wide screen; on a phone each part has its own line,
+   so its height is the same before and after the numbers arrive. */
+.ecomnomics .owner-overview-line {
+  display: flex;
+  flex-direction: column;
+  row-gap: 0.25rem;
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+.ecomnomics .owner-overview-line > li {
+  display: block;
+  min-width: 0;
+  min-height: 1.25rem;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+@media (min-width: 768px) {
+  .ecomnomics .owner-overview-line {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    column-gap: 1rem;
+  }
+}
+.ecomnomics .owner-overview-line .owner-header-bone {
+  display: inline-block;
+  width: 5.5rem;
+  height: 0.75rem;
+  vertical-align: middle;
+}
+
+/* The data note's line is always there: two lines on a phone, one on a wide screen. */
+.ecomnomics .owner-note-slot {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 2.5rem;
+}
+@media (min-width: 768px) {
+  .ecomnomics .owner-note-slot {
+    height: 1.25rem;
+  }
+  .ecomnomics .owner-note-slot .owner-note-text {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+  }
+}
+.ecomnomics .owner-note-slot .owner-note {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+}
+.ecomnomics .owner-note-bone {
+  display: block;
+  width: min(24rem, 80%);
+  height: 0.75rem;
+}
+
+/* Skeleton and figures share one cell and crossfade; neither moves the other. */
+.ecomnomics .owner-stage {
+  display: grid;
+  min-width: 0;
+}
+.ecomnomics .owner-stage > .owner-stage-layer {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.ecomnomics .owner-stage > .owner-stage-over {
+  z-index: 2;
+  pointer-events: none;
+}
+
+.ecomnomics .owner-kpi > * {
+  min-width: 0;
+}
+.ecomnomics .owner-kpi-foot-text {
+  width: 100%;
+  white-space: normal;
+  text-align: left;
+  color: var(--muted-foreground);
+}
+.ecomnomics .owner-kpi-foot .owner-kpi-more > summary {
+  font-size: 0.75rem;
+  line-height: 1rem;
+}
+
+/* Rolling digits keep the card's line height and font. */
+.ecomnomics .owner-flow {
+  font: inherit;
+  line-height: inherit;
+  --number-flow-mask-height: 0.2em;
+}
+
+/* The table fills its card; the metric column fits its longest label; the trend
+   line has room on both sides; a period heading is two set lines: range, then qualifier. */
+.ecomnomics .owner-table,
+.ecomnomics .owner-table[data-few="true"] {
+  width: 100%;
+}
+.ecomnomics .owner-table[data-few="true"] .owner-col-period {
+  width: auto;
+  max-width: none;
+}
+.ecomnomics .owner-col-metric {
+  width: 11rem;
+  min-width: 11rem;
+  max-width: 11rem;
+  white-space: nowrap;
+}
+.ecomnomics .owner-col-trend {
+  left: 11rem;
+  width: 8rem;
+  min-width: 8rem;
+  max-width: 8rem;
+}
+.ecomnomics .owner-table td.owner-col-trend,
+.ecomnomics .owner-table th.owner-col-trend {
+  padding-left: 1rem;
+  padding-right: 1rem;
+}
+.ecomnomics .owner-scroll {
+  scroll-padding-left: 19rem;
+}
+.ecomnomics .owner-fade-left {
+  left: 19rem;
+}
+@media (max-width: 767px) {
+  .ecomnomics .owner-fade-left {
+    left: 0;
+  }
+}
+.ecomnomics .owner-table thead th.owner-col-period {
+  vertical-align: bottom;
+}
+.ecomnomics .owner-period-range,
+.ecomnomics .owner-period-qualifier {
+  display: block;
+  white-space: nowrap;
+  line-height: 1.125rem;
+}
+.ecomnomics .owner-period-qualifier {
+  min-height: 1.125rem;
+}
+
+/* Platform comparison: every figure sits in a fixed two-line cell, so the rows of
+   every platform line up whatever is empty. */
+.ecomnomics .owner-platform-cell {
+  display: grid;
+  grid-template-rows: 1.25rem 1.75rem;
+  row-gap: 0.25rem;
+  min-width: 0;
+}
+.ecomnomics .owner-platform-cell > dt,
+.ecomnomics .owner-platform-cell > dd {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ecomnomics .owner-platform-cell > dt {
+  line-height: 1.25rem;
+}
+.ecomnomics .owner-platform-cell > dd {
+  line-height: 1.75rem;
+}
+.ecomnomics .owner-platform-cell .owner-dash-reason {
+  padding: 0;
+  line-height: inherit;
+}
+
+/* A module that folds in and out of the flow (Platform comparison) clips while it folds. */
+.ecomnomics .owner-module {
+  overflow: hidden;
+}
+/* The heading row is one ground from edge to edge: the metric heading stays opaque for the
+   columns that scroll under it, and the period headings share that ground, so no band shows. */
+.ecomnomics .owner-table thead th {
+  background: linear-gradient(var(--owner-glass-solid), var(--owner-glass-solid)), #ffffff;
+}
+
+/* Web interface guidelines (round 7): touch never double-tap-zooms a control, a phone
+   field is 16px so iOS does not zoom into it, and a small reason dash has a 24px hit area. */
+.ecomnomics button,
+.ecomnomics select,
+.ecomnomics summary {
+  touch-action: manipulation;
+}
+@media (max-width: 767px) {
+  .ecomnomics select,
+  .ecomnomics input {
+    font-size: 16px;
+  }
+}
+.ecomnomics .owner-dash-reason {
+  position: relative;
+}
+.ecomnomics .owner-dash-reason::after {
+  content: "";
+  position: absolute;
+  inset: -0.375rem;
+}

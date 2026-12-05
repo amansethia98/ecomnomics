@@ -1,14 +1,17 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerProfile, OwnerView } from "@rakazo/contracts";
 import { indiaCivilDate, parseOwnerView } from "@rakazo/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { setUiLocale } from "../lib/i18n";
+import { OwnerLoading } from "./blocks/loader";
 import { useDiscardGuard } from "./discard-guard";
 import type { OwnerScreenId } from "./frame";
 import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
+import { ownerMetricsSource } from "./sales/api-source";
+import { SalesScreen } from "./sales/sales-screen";
 import type { ProfileDraft } from "./settings";
 import { SettingsProfile } from "./settings";
 
@@ -68,13 +71,18 @@ export function OwnerPage() {
     };
   }, [restaurantId, readOnly]);
 
+  const salesSource = useMemo(
+    () =>
+      restaurantId && profile ? ownerMetricsSource(restaurantId, profile, { readOnly }) : null,
+    [restaurantId, profile, readOnly],
+  );
   const confirmLeave = useDiscardGuard(dirty, t`Leave without saving?`);
 
   if (failed) {
     return <p className="p-8 text-body">{t`Couldn't open this restaurant.`}</p>;
   }
   if (!restaurants || (restaurantId && !profile)) {
-    return <p className="p-8 text-muted-foreground">{t`Loading`}</p>;
+    return <OwnerLoading page />;
   }
   if (!restaurantId) {
     const only = restaurants.restaurants[0];
@@ -176,6 +184,8 @@ export function OwnerPage() {
             ) : null}
           </>
         )
+      ) : screen === "sales" && salesSource ? (
+        <SalesScreen source={salesSource} />
       ) : profile.outlets.length === 0 && screen === "home" ? (
         <MetricState kind="empty" />
       ) : (

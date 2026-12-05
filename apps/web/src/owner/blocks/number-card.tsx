@@ -1,10 +1,19 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
-import { PlatformDot } from "../marks";
-import type { BlockPlatform, NamedPlatform } from "./format";
+import { m } from "motion/react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { formatNumber, formatValue, hasChange, okNumber, pickValue } from "./format";
-import { Dash } from "./reason";
+
+import { canEnter, cardIn } from "./owner-motion";
+import type { BlockPlatform, NamedPlatform } from "./platforms";
+import { toneClass, usePlatformName } from "./platforms";
+import { Dash, Tip } from "./reason";
+
+/** Platform lines a ratio card shows before "Show all (N)". */
+const PAIR_LINES = 2;
+/** Share percentages named under the bar before "+N more". */
+const SHARE_LABELS = 3;
 
 /** Keys where a fall is good news (costs and cuts). */
 const LOWER_IS_BETTER = new Set([
@@ -12,17 +21,24 @@ const LOWER_IS_BETTER = new Set([
   "commission_pct",
   "ads_pct",
   "effective_discount_pct",
+  "avg_discount_per_order_paise",
   "burn_pct",
   "cancelled_orders",
   "lost_sales_paise",
 ]);
 
 /**
- * One headline figure: a quiet label, a large number, and its change against
- * the comparison. On an All read a ratio shows each platform's own figure and
- * is never added up. The card carries no tags; when only one platform has a
- * figure it says so in small text ("Zomato only"). Gaps are explained once, in
- * the page note.
+ * One headline figure on an equal-size card: label, one hero number, one change
+ * line, a share bar (or an empty slot), and a footer. Every card has the same
+ * five rows at the same heights, so they line up across a row.
+ *
+ * - A figure that adds up (sales, orders, spend, payout) is shown as its total,
+ *   with a thin Zomato/Swiggy share bar when both platforms have a figure.
+ * - A ratio is shown combined only when the read has a combined figure (the
+ *   service's own, or one worked out over the same days); otherwise each
+ *   platform's own figure sits side by side. Ratios are never added up.
+ * - When only one platform has a figure the card shows it and the footer says
+ *   "Zomato only". A missing figure is a dash, never 0.
  */
 export function NumberCard({
   label,
@@ -32,6 +48,10 @@ export function NumberCard({
   deltas,
   split,
   compareName,
+  note,
+  share,
+  changeNote,
+  changeReason,
 }: {
   label: string;
   metricKey: string;
@@ -42,15 +62,24 @@ export function NumberCard({
   split?: Partial<Record<NamedPlatform, readonly OwnerMetricValue[] | undefined>>;
   /** Words after the change, e.g. "vs last period". */
   compareName?: string;
+  /** The footer line, e.g. "Settled through 29 Nov". */
+  note?: string;
+  /** Draw a thin Zomato/Swiggy share bar under the total when both have a figure. */
+  share?: boolean;
+  /** Said quietly in the change row when the card has no change to show, e.g. "Still settling". */
+  changeNote?: string;
+  /** Why there is no change (tap or hover on the dash), e.g. the earlier period has far fewer days of data. */
+  changeReason?: string;
 }) {
   const { t } = useLingui();
   const picked = pickValue(values, metricKey, platform);
   const deltaFor = (named: string) =>
     deltas?.find((item) => item.key === metricKey && item.platform === named);
-  const names: Record<NamedPlatform, string> = { zomato: t`Zomato`, swiggy: t`Swiggy` };
+  const nameOf = usePlatformName();
 
   // Platforms that have a real figure for this card, when the read is All.
   const linked = (Object.keys(split ?? {}) as NamedPlatform[]).filter((name) => split?.[name]);
+  const tone = (prefix: string, name: NamedPlatform) => toneClass(prefix, name, linked);
   const present = linked.filter(
     (name) => okNumber(pickValue(split?.[name] ?? [], metricKey, name).value) != null,
   );
@@ -70,90 +99,258 @@ export function NumberCard({
 
   const single =
     lines && lines.length === 1 ? (lines[0] ?? null) : picked.perPlatform ? null : picked.value;
+  const pair = lines && lines.length > 1 ? lines : null;
+  // Two platform lines fit the card; with more, the first two show and the rest open in a list.
+  const shownPair = pair ? pair.slice(0, PAIR_LINES) : null;
+  const morePair = pair && pair.length > PAIR_LINES ? pair : null;
   const delta = single ? deltaFor(single.platform) : undefined;
 
-  return (
-    <article
-      className={`owner-kpi flex min-w-0 flex-col gap-2 ${lines && lines.length > 1 ? "col-span-2 lg:col-span-1" : ""}`}
-      data-metric={metricKey}
-    >
-      <h3 className="text-body owner-quiet">{label}</h3>
-      {lines && lines.length > 1 ? (
-        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-1">
-          {lines.map((value) => (
-            <li
-              key={value.platform}
-              className="flex flex-col gap-0.5"
-              data-platform-line={value.platform}
-            >
-              <PlatformDot platform={value.platform === "swiggy" ? "swiggy" : "zomato"} />
-              <span className="owner-kpi-line tabular-nums">{formatValue(value)}</span>
-              <PlatformDelta
-                delta={deltaFor(value.platform)}
-                unit={value.unit}
-                metricKey={metricKey}
-                compareName={compareName}
-              />
-            </li>
-          ))}
-        </ul>
+  // The share of the total each platform has, only for a combined figure two or more platforms feed.
+  const parts =
+    share && platform === "all" && single?.platform === "all" && present.length >= 2
+      ? present.map((name) => ({
+          name,
+          amount: okNumber(pickValue(split?.[name] ?? [], metricKey, name).value) ?? 0,
+        }))
+      : null;
+  const whole = parts?.reduce((sum, part) => sum + part.amount, 0) ?? 0;
+  const bar =
+    parts && whole > 0
+      ? parts.map((part) => ({ ...part, pct: (part.amount / whole) * 100 }))
+      : null;
+
+  const change = (item: OwnerMetricDelta | undefined, unit: string, brief = false) =>
+    item ? (
+      hasChange(item) ? (
+        <DeltaLine
+          delta={item}
+          unit={unit}
+          lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
+          compareName={compareName}
+          brief={brief}
+        />
       ) : (
-        <>
-          <p className="owner-kpi-value tabular-nums" data-testid="card-value">
-            {okNumber(single) == null ? <Dash /> : formatValue(single)}
-          </p>
-          {delta && single ? (
-            hasChange(delta) ? (
-              <DeltaLine
-                delta={delta}
-                unit={single.unit}
-                lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
-                compareName={compareName}
-              />
-            ) : (
-              <NoEarlierData />
-            )
-          ) : null}
-        </>
-      )}
-      {only ? (
-        <p className="text-label text-muted-foreground" data-testid="only-note">
-          {t`${names[only]} only`}
-        </p>
-      ) : null}
-    </article>
+        <NoEarlierData brief={brief} />
+      )
+    ) : null;
+
+  const footText = [note, only ? t`${nameOf(only)} only` : ""].filter(Boolean).join(" · ");
+  return (
+    <m.article
+      variants={cardIn}
+      className="owner-kpi"
+      data-metric={metricKey}
+      data-pair={pair ? "" : undefined}
+      data-lines={pair ? pair.length : undefined}
+    >
+      <h3 className="owner-kpi-label" title={label}>
+        {label}
+      </h3>
+      <div className="owner-kpi-hero">
+        {shownPair ? (
+          <ul className="owner-kpi-pair">
+            {shownPair.map((value) => (
+              <li
+                key={value.platform}
+                className="owner-kpi-line tabular-nums"
+                data-platform-line={value.platform}
+              >
+                <span
+                  className={`owner-dot ${tone("owner-dot", value.platform)}`}
+                  role="img"
+                  aria-label={nameOf(value.platform)}
+                />
+                <Figure value={value} className="owner-kpi-line-figure" />
+                <span className="owner-kpi-line-change">
+                  {change(deltaFor(value.platform), value.unit, true)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Figure value={single} className="owner-kpi-value" testId="card-value" />
+        )}
+      </div>
+      <div className="owner-kpi-change">
+        {shownPair
+          ? null
+          : single
+            ? (change(delta, single.unit) ??
+              (changeNote && okNumber(single) != null ? (
+                <p className="owner-quiet flex items-center gap-1" data-testid="change-note">
+                  {changeReason ? <Dash reason={changeReason} label={changeNote} /> : changeNote}
+                </p>
+              ) : null))
+            : null}
+      </div>
+      <div className="owner-kpi-bar">
+        {bar && !shownPair ? (
+          <>
+            <div
+              className="owner-share"
+              role="img"
+              aria-label={bar
+                .map((part) => `${nameOf(part.name)} ${Math.round(part.pct)}%`)
+                .join(", ")}
+              title={bar.map((part) => `${nameOf(part.name)} ${Math.round(part.pct)}%`).join(", ")}
+              data-testid="share-bar"
+            >
+              {bar.map((part) => (
+                <span
+                  key={part.name}
+                  className={tone("owner-share", part.name)}
+                  style={{ width: `${part.pct}%` }}
+                />
+              ))}
+            </div>
+            <p className="owner-share-labels tabular-nums" aria-hidden="true">
+              {/* The biggest shares are named; the rest are counted, so the line never wraps. */}
+              {bar.slice(0, SHARE_LABELS).map((part) => (
+                <span key={part.name}>
+                  <span className={`owner-dot ${tone("owner-dot", part.name)}`} />
+                  {Math.round(part.pct)}%
+                </span>
+              ))}
+              {bar.length > SHARE_LABELS ? (
+                <span data-testid="share-more">{t`+${bar.length - SHARE_LABELS} more`}</span>
+              ) : null}
+            </p>
+          </>
+        ) : null}
+      </div>
+      {/* The footer is one line on every card at every width, empty or not; a long one is cut
+          short and a tap or hover shows all of it. */}
+      <div className="owner-kpi-foot" data-testid="card-foot">
+        {morePair ? (
+          <details className="owner-kpi-more" data-testid="card-more">
+            <summary className="text-body-sm font-medium text-primary">
+              {t`Show all (${morePair.length})`}
+            </summary>
+            <ul className="owner-kpi-more-list" aria-label={label}>
+              {morePair.map((value) => {
+                const item = deltaFor(value.platform);
+                return (
+                  <li key={value.platform} data-more-line={value.platform}>
+                    <span
+                      className="flex min-w-0 items-center gap-1.5"
+                      title={nameOf(value.platform)}
+                    >
+                      <span
+                        className={`owner-dot ${tone("owner-dot", value.platform)}`}
+                        aria-hidden="true"
+                      />
+                      <span className="owner-truncate">{nameOf(value.platform)}</span>
+                    </span>
+                    <span className="font-semibold tabular-nums">{formatValue(value)}</span>
+                    <span className="owner-kpi-more-change">{change(item, value.unit, true)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        ) : footText ? (
+          <Tip text={footText} className="owner-kpi-foot-text">
+            {note ? <span data-testid="card-note">{note}</span> : null}
+            {note && only ? " · " : null}
+            {only ? <span data-testid="only-note">{t`${nameOf(only)} only`}</span> : null}
+          </Tip>
+        ) : null}
+      </div>
+    </m.article>
   );
 }
 
-function PlatformDelta({
-  delta,
-  unit,
-  metricKey,
-  compareName,
+/**
+ * A figure that fits its box: the full number, or the short form (₹4.8L) when the
+ * full one would not fit, and never a smaller font. The form is chosen once for
+ * the figure it starts from and the one it ends on, at this width, and kept for
+ * the whole roll, so a figure never switches between ₹8,38,425 and ₹10.9L on its
+ * way. The hero and each value of a two-value card use it.
+ */
+function Figure({
+  value,
+  className,
+  testId,
 }: {
-  delta: OwnerMetricDelta | undefined;
-  unit: string;
-  metricKey: string;
-  compareName?: string;
+  value: OwnerMetricValue | null;
+  className: string;
+  testId?: string;
 }) {
-  if (!delta) return null;
-  if (!hasChange(delta)) return <NoEarlierData />;
+  const target = okNumber(value);
+  const unit = value?.unit;
+  const full = formatValue(value);
+  const frame = useRef<HTMLSpanElement>(null);
+  const measure = useRef<HTMLSpanElement>(null);
+  // A figure too wide for its card is set smaller, never abbreviated (no "L" or "K").
+  const [fit, setFit] = useState(1);
+  useLayoutEffect(() => {
+    const box = frame.current;
+    const ruler = measure.current;
+    if (!box || !ruler) return;
+    const check = () =>
+      setFit(
+        box.clientWidth > 0 && ruler.offsetWidth > box.clientWidth
+          ? Math.max(0.55, box.clientWidth / ruler.offsetWidth)
+          : 1,
+      );
+    check();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(check);
+    watch.observe(box);
+    return () => watch.disconnect();
+  }, [full]);
+  const finalText = target == null ? null : full;
   return (
-    <DeltaLine
-      delta={delta}
-      unit={unit}
-      lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
-      compareName={compareName}
-    />
+    <span ref={frame} className="owner-kpi-hero-frame">
+      <span
+        className={`${className} tabular-nums`}
+        data-testid={testId}
+        data-value={finalText ?? undefined}
+        data-form={fit < 1 ? "fit" : "full"}
+        style={fit < 1 ? { zoom: Number(fit.toFixed(3)) } : undefined}
+      >
+        {finalText == null ? (
+          <Dash />
+        ) : canEnter() ? (
+          // The new figure is there at once; a short fade marks that it changed.
+          <m.span
+            key={finalText}
+            className="owner-figure"
+            initial={{ opacity: 0.35 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.18 }}
+          >
+            {finalText}
+          </m.span>
+        ) : (
+          finalText
+        )}
+      </span>
+      <span
+        ref={measure}
+        className={`owner-kpi-ruler ${className} tabular-nums`}
+        aria-hidden="true"
+      >
+        {full}
+      </span>
+    </span>
   );
 }
 
 /** The earlier period has no figure, so there is no change to show; never "+100%" or "from zero". */
-function NoEarlierData() {
+function NoEarlierData({ brief = false }: { brief?: boolean }) {
   const { t } = useLingui();
+  // Side by side there is room for a dash only; the words stay for a screen reader.
   return (
-    <p className="text-body owner-quiet" data-testid="no-earlier-data">
-      {t`No earlier data`}
+    <p className="owner-quiet" data-testid="no-earlier-data">
+      {brief ? (
+        <>
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">{t`No earlier data`}</span>
+        </>
+      ) : (
+        t`No earlier data`
+      )}
     </p>
   );
 }
@@ -163,11 +360,14 @@ function DeltaLine({
   unit,
   lowerIsBetter,
   compareName,
+  brief = false,
 }: {
   delta: OwnerMetricDelta;
   unit: string;
   lowerIsBetter: boolean;
   compareName?: string;
+  /** Arrow and change only, no comparison words: for the two-value cards. */
+  brief?: boolean;
 }) {
   const { t } = useLingui();
   // No figure on either side is no change at all, never a change from zero.
@@ -186,16 +386,19 @@ function DeltaLine({
   // The service sends a fraction (-0.31 is -31%). Ratios change in points.
   const amount =
     unit === "pct"
-      ? t`${formatNumber(Math.abs(change), "count")} pts`
+      ? `${formatNumber(Math.abs(change), "count")} ${t`pts`}`
       : delta.deltaPct != null
         ? formatNumber(Math.abs(delta.deltaPct) * 100, "pct")
         : formatNumber(Math.abs(change), unit);
   const text = change === 0 ? t`No change` : `${sign}${amount}`;
+  // A points change always says "pts", at every width; in the two-value card the word is its
+  // own unbreakable span so it never wraps away from its figure. "No change" is left whole.
+  const [figure, unitWord] =
+    brief && unit === "pct" && change !== 0
+      ? [`${sign}${formatNumber(Math.abs(change), "count")}`, t`pts`]
+      : [text, ""];
   return (
-    <p
-      className="flex flex-wrap items-center gap-x-1 text-body tabular-nums whitespace-nowrap"
-      data-testid="card-delta"
-    >
+    <p className="owner-kpi-delta tabular-nums" data-testid="card-delta">
       <span
         className={`flex items-center font-medium ${good == null ? "owner-quiet" : good ? "owner-change-up" : "owner-change-down"}`}
       >
@@ -204,9 +407,12 @@ function DeltaLine({
         ) : (
           <ArrowDownRight aria-hidden="true" className="size-3.5" />
         )}
-        {text}
+        {figure}
+        {unitWord ? <span className="owner-kpi-pts">{`\u00a0${unitWord}`}</span> : null}
       </span>
-      <span className="owner-quiet">{compareName ?? t`vs last period`}</span>
+      {brief ? null : (
+        <span className="owner-quiet owner-kpi-vs">{compareName ?? t`vs last period`}</span>
+      )}
     </p>
   );
 }

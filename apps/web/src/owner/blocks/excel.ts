@@ -11,6 +11,7 @@ import {
   platformFigure,
   shortDay,
 } from "./format";
+import { isNamedPlatform, tidyName } from "./platforms";
 
 export type Cell = string | number | null;
 export interface Sheet {
@@ -36,8 +37,10 @@ export function metricsSheet(
     notes: string;
     missing: string;
     late: string;
-    zomato: string;
-    swiggy: string;
+    /** A platform's name; any platform, not only Zomato and Swiggy. */
+    platformName?: (id: NamedPlatform) => string;
+    zomato?: string;
+    swiggy?: string;
     /** Header words for a cut period: "so far", "part week", "part month". */
     soFar?: string;
     partWeek?: string;
@@ -64,7 +67,10 @@ export function metricsSheet(
   };
   const header: Cell[] = [words.metric, ...series.map(periodHeader), words.notes];
   const lastDay = series.length > 0 ? addIsoDays(series[series.length - 1]?.to ?? "", -1) : "";
-  const platformName = (named: NamedPlatform) => (named === "zomato" ? words.zomato : words.swiggy);
+  const platformName = (named: NamedPlatform) =>
+    words.platformName?.(named) ??
+    (named === "zomato" ? words.zomato : named === "swiggy" ? words.swiggy : undefined) ??
+    tidyName(named);
   const lines: Array<{ key: string; label: string; platform: BlockPlatform }> = rows.flatMap(
     (row) => {
       if (platform !== "all" || platforms.length < 2) return [{ ...row, platform }];
@@ -95,15 +101,15 @@ export function metricsSheet(
       }
     }
     const cells = series.map((point) => {
-      const value =
-        line.platform === "zomato" || line.platform === "swiggy"
-          ? platformFigure(point, line.key, line.platform, split)
-          : pickValue(point.values, line.key, line.platform).value;
+      const value = isNamedPlatform(line.platform)
+        ? platformFigure(point, line.key, line.platform, split)
+        : pickValue(point.values, line.key, line.platform).value;
       if (settledRow) {
         // Explained once, above.
       } else if (value?.missingDates.length) {
         const awaiting = (day: string) =>
-          clock.today != null && isAwaitingArrival(value.platform, day, clock.today, clock.hourIst);
+          clock.today != null &&
+          isAwaitingArrival(value.platform, day, clock.today, clock.hourIst, platforms);
         const gone = value.missingDates.filter((day) => !awaiting(day));
         const coming = value.missingDates.filter(awaiting);
         const who = value.platform === "all" ? "" : `${platformName(value.platform)} `;

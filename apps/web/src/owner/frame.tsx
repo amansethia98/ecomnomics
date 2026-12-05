@@ -20,8 +20,9 @@ import {
   Wallet,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
+import { BrandLockup, PhoneBrand } from "./brand";
 import { PlatformDot } from "./marks";
 
 export const OWNER_SCREENS = [
@@ -141,11 +142,18 @@ export function OwnerFrame({
   const platforms = linkedPlatforms(profile);
   const showPlatform = platforms.length > 1;
   const showOutlets = profile.outlets.length > 1;
-  const showRange = screen !== "settings";
+  // Settings has no period; Sales has its own filter bar under the title.
+  const showRange = screen !== "settings" && screen !== "sales";
   const base = `/restaurants/${restaurantId}`;
 
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
+  // A screen fades in when you go to it, but not the first one: the boot behind it already
+  // shows its shape, so a fade from nothing would blink. (Set while rendering, so it is the same
+  // on every render of a screen and the fade is never cut off.)
+  const firstScreen = useRef(screen);
+  const moved = useRef(false);
+  if (screen !== firstScreen.current) moved.current = true;
   const go = (next: OwnerView) => {
     if (!confirmLeave()) return;
     onView(next);
@@ -157,7 +165,7 @@ export function OwnerFrame({
       data-theme="light"
     >
       <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
-        <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
+        <BrandLockup />
         <OwnerSidebarNav
           base={base}
           search={windowSearch(view, readOnly)}
@@ -174,7 +182,10 @@ export function OwnerFrame({
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
-          <h1 className="text-heading3 font-medium">{labels[screen]}</h1>
+          <div className="flex min-w-0 flex-col gap-2">
+            <PhoneBrand />
+            <h1 className="text-heading3 font-medium">{labels[screen]}</h1>
+          </div>
           {showRange ? (
             <div className="flex flex-wrap items-center gap-2">
               {showOutlets ? (
@@ -239,7 +250,9 @@ export function OwnerFrame({
           </p>
         ) : null}
         <main className="relative z-0 min-w-0 flex-1 overflow-x-clip px-4 pb-24 md:px-8 md:pb-10">
-          {children}
+          <div key={screen} className={moved.current ? "owner-enter" : undefined}>
+            {children}
+          </div>
         </main>
       </div>
       <nav className="owner-tabbar fixed inset-x-0 bottom-0 z-50 flex w-full max-w-full border-t border-border bg-background pointer-events-auto md:hidden">

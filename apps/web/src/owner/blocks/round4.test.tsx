@@ -262,8 +262,11 @@ describe("round 4 · 4. settled-payout rows say how far the settled data reaches
     const swiggy = (day: string) =>
       host.querySelector(`[data-line='payout_pct:swiggy'] [data-cell='payout_pct:${day}']`);
     expect(swiggy("2026-01-09")?.textContent).toMatch(/%$/);
-    const why = swiggy("2026-01-12")?.querySelector("button")?.getAttribute("aria-label");
-    expect(why).toBe("— Settled payouts so far cover up to 9 Jan");
+    // The run of empty cells after the cut-off is one quiet label, not a row of dashes.
+    // Round 7: the cells after the cut-off are dashes that say how far the settled data reaches.
+    expect(
+      swiggy("2026-01-12")?.querySelector(".owner-dash-reason")?.getAttribute("aria-label"),
+    ).toContain("Settled up to 9 Jan");
     expect(host.textContent).not.toContain("not in yet");
   });
 
@@ -334,38 +337,39 @@ describe("round 4 · 6. a dash's reason is reachable by touch", () => {
     if (!dash) return;
     // A touch emulates hover first; that must not open and then close it.
     touch("pointerover", dash);
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")?.textContent).toBe(
+    expect(document.querySelector("[role='tooltip']")?.textContent).toBe(
       "Settled payouts so far cover up to 21 Nov",
     );
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).not.toBeNull();
+    expect(document.querySelector("[role='tooltip']")).not.toBeNull();
     touch("pointerdown", host.querySelector("#elsewhere") as Element);
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
   });
 
   it("a mouse hover still shows it and leaving hides it", () => {
     const host = render(<Dash reason="Why" />);
     const dash = host.querySelector("button.owner-dash-reason") as Element;
     act(() => dash.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).not.toBeNull();
+    expect(document.querySelector("[role='tooltip']")).not.toBeNull();
     act(() => dash.dispatchEvent(new MouseEvent("pointerout", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
   });
 
   it("keeps the tooltip inside a narrow screen", () => {
     vi.stubGlobal("innerWidth", 390);
     const host = render(<Dash reason="Why" />);
     const dash = host.querySelector("button.owner-dash-reason") as HTMLElement;
-    dash.getBoundingClientRect = () => ({ left: 2, width: 10, top: 100 }) as DOMRect;
+    dash.getBoundingClientRect = () =>
+      ({ left: 2, width: 10, top: 100, bottom: 116, height: 16, right: 12 }) as DOMRect;
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    const left = Number.parseFloat(
-      (host.querySelector("[role='tooltip']") as HTMLElement).style.left,
-    );
-    expect(left).toBeGreaterThanOrEqual(136);
+    const tip = document.querySelector("[role='tooltip']") as HTMLElement;
+    // Drawn at the page's root, never inside the card that may squeeze it, and inside the screen.
+    expect(host.contains(tip)).toBe(false);
+    expect(Number.parseFloat(tip.style.left)).toBeGreaterThanOrEqual(8);
   });
 });
 
@@ -398,8 +402,8 @@ describe("round 4 · 7. platform comparison gives a missing figure a reason", ()
       host
         .querySelector(`[data-platform-card='swiggy'] [data-metric='${metric}'] button`)
         ?.getAttribute("aria-label");
-    expect(reasons("ad_spend_paise")).toBe("— No Swiggy ad spend data yet");
-    expect(reasons("payout_pct")).toBe("— No settled payouts for Swiggy yet");
+    expect(reasons("ad_spend_paise")).toBe("No data yet. No Swiggy ad spend data yet");
+    expect(reasons("payout_pct")).toBe("No data yet. No settled payouts for Swiggy yet");
     // A bare dash with no reason never appears.
     expect(host.querySelectorAll(".owner-dash:not(button)")).toHaveLength(0);
     // Larger labels, and the cells share one auto-fitting grid.
@@ -431,8 +435,7 @@ describe("round 4 · 8. larger, darker figures and one phone control", () => {
       />,
     );
     const line = host.querySelector("[data-testid='card-delta']");
-    expect(line?.className).toContain("text-body");
-    expect(line?.className).not.toContain("text-body-sm");
+    expect(line?.className).toContain("owner-kpi-delta");
     expect(line?.innerHTML).not.toContain("text-muted-foreground");
   });
 

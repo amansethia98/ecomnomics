@@ -1,13 +1,16 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import type { ColorTokens } from "./index.js";
+import type { ColorTokens, OwnerLookId } from "./index.js";
 import {
   botColors,
   cssVariableName,
   darkTokens,
   lightTokens,
   normalizeAppearancePreference,
+  OWNER_FONT,
+  OWNER_LOOK,
+  ownerLooks,
   persistAppearancePreference,
   renderTokensCss,
   resolveAppearance,
@@ -226,7 +229,7 @@ describe("tokens.css", () => {
     expect(shell).toContain("--owner-watch: #fef0c7;");
     expect(shell).toContain("--owner-zomato: #e23744;");
     expect(shell).toContain("--owner-swiggy: #fc8019;");
-    expect(shell).toContain("--primary: #4f46e5;");
+    expect(shell).toContain(`--primary: ${ownerLooks[OWNER_LOOK].accent};`);
     expect(css.slice(0, css.indexOf(".ecomnomics"))).not.toContain("--owner-act-now");
   });
 
@@ -308,5 +311,90 @@ describe.each([
 
   it.each(pairs)("%s on %s meets WCAG AA (4.5:1)", (text, surface) => {
     expect(contrastRatio(palette[text], palette[surface])).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+function luminance(hex: string): number {
+  const channel = (offset: number) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5);
+}
+
+function contrast(a: string, b: string): number {
+  const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/** The frosted surface over one backdrop colour: translucent white on the tint. */
+function glassOver(tint: string, alpha: number): string {
+  const mix = (offset: number) => {
+    const base = Number.parseInt(tint.slice(offset, offset + 2), 16);
+    return Math.round(255 * alpha + base * (1 - alpha))
+      .toString(16)
+      .padStart(2, "0");
+  };
+  return `#${mix(1)}${mix(3)}${mix(5)}`;
+}
+
+describe("owner looks", () => {
+  for (const id of Object.keys(ownerLooks) as OwnerLookId[]) {
+    const look = ownerLooks[id];
+    it(`${look.name}: text on glass passes WCAG AA on every backdrop tint`, () => {
+      const alpha = Number(/\/ ([\d.]+)\)/.exec(look.glass)?.[1]);
+      const tints = [look.bg, ...(look.backdrop.match(/#[0-9a-f]{6}/g) ?? [])];
+      for (const tint of tints) {
+        const surface = glassOver(tint, alpha);
+        for (const key of [
+          "ink",
+          "ink2",
+          "ink3",
+          "accent",
+          "up",
+          "down",
+          "zomatoInk",
+          "swiggyInk",
+        ] as const) {
+          expect(contrast(look[key], surface), `${id} ${key} on ${tint}`).toBeGreaterThanOrEqual(
+            4.5,
+          );
+        }
+      }
+      // White text on the accent (primary buttons) passes too.
+      expect(contrast("#ffffff", look.accent)).toBeGreaterThanOrEqual(4.5);
+    });
+    it(`${look.name}: is emitted as a switchable block`, () => {
+      expect(renderTokensCss()).toContain(`.ecomnomics[data-look="${id}"] {`);
+    });
+  }
+  it("ships the look named by OWNER_LOOK as the default", () => {
+    const css = renderTokensCss();
+    const shell = css.slice(css.indexOf(".ecomnomics {\n  --owner-font-display"));
+    expect(shell).toContain(`--owner-accent: ${ownerLooks[OWNER_LOOK].accent};`);
+  });
+});
+
+describe("owner font", () => {
+  it("is one token, Figtree, used by every look for headings, figures and body", () => {
+    expect(OWNER_FONT).toContain("Figtree");
+    for (const look of Object.values(ownerLooks)) {
+      expect(look.fontDisplay).toBe(OWNER_FONT);
+      expect(look.fontBody).toBe(OWNER_FONT);
+    }
+  });
+
+  it("ships only the Figtree file and its licence, with tabular figures on for the owner screens", () => {
+    const fonts = readdirSync(
+      fileURLToPath(new URL("../../../apps/web/public/fonts", import.meta.url)),
+    );
+    expect(fonts.sort()).toEqual(["FONTS.md", "OFL-Figtree.txt", "figtree-latin-wght.woff2"]);
+    const css = readFileSync(
+      fileURLToPath(new URL("../../../apps/web/src/owner/owner-glass.css", import.meta.url)),
+      "utf8",
+    );
+    expect(css.match(/@font-face/g)).toHaveLength(1);
+    expect(css).toContain("/fonts/figtree-latin-wght.woff2");
+    expect(css).toMatch(/div\.ecomnomics \{[^}]*font-feature-settings: "tnum" 1/);
   });
 });

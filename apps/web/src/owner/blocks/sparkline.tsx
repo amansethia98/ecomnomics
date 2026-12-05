@@ -1,3 +1,6 @@
+/** The fewest periods a trend line is drawn for. */
+export const MIN_POINTS = 4;
+
 /** Tiny trend line. A missing point leaves a gap; it is never drawn as zero. */
 export function Sparkline({
   points,
@@ -10,6 +13,8 @@ export function Sparkline({
   height?: number;
   label: string;
 }) {
+  // Fewer than four points is not a trend worth drawing: hide it.
+  if (points.length < MIN_POINTS) return null;
   const known = points.filter((value): value is number => value != null);
   // Fewer than two figures is not a trend: leave the cell quiet rather than draw a lone dot.
   if (known.length < 2) return <svg role="img" aria-label={label} width={width} height={height} />;
@@ -17,7 +22,9 @@ export function Sparkline({
   const max = Math.max(...known);
   const flat = max === min;
   const span = max - min || 1;
-  const step = points.length > 1 ? width / (points.length - 1) : 0;
+  // The line keeps clear of the drawing's edges, so it never touches its column.
+  const inset = 3;
+  const step = points.length > 1 ? (width - inset * 2) / (points.length - 1) : 0;
   const segments: string[][] = [];
   let current: string[] = [];
   points.forEach((value, index) => {
@@ -26,7 +33,7 @@ export function Sparkline({
       current = [];
       return;
     }
-    const x = points.length > 1 ? index * step : width / 2;
+    const x = points.length > 1 ? inset + index * step : width / 2;
     const y = flat ? height / 2 : height - 2 - ((value - min) / span) * (height - 4);
     current.push(`${x.toFixed(1)},${y.toFixed(1)}`);
   });

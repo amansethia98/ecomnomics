@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { bootstrapI18n, getActiveUiLocale } from "../lib/i18n";
 import { resolveUiLocale } from "../lib/ui-locale";
 import { MarkdownChrome } from "./markdown-copy";
+import { isOwnerShell, OwnerBoot } from "./OwnerBoot";
 
 export function I18nBootstrap({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(() => i18n.locale === getActiveUiLocale());
@@ -23,6 +24,8 @@ export function I18nBootstrap({ children }: { children: ReactNode }) {
   }, []);
 
   if (!ready) {
+    // An owner screen keeps its Aurora backdrop and still skeleton while the words load.
+    if (isOwnerShell()) return <OwnerBoot />;
     return (
       <div
         className="grid h-full place-items-center text-muted-foreground/80"

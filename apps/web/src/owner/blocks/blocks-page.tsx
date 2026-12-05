@@ -3,6 +3,7 @@ import { addIsoDays } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { BrandLockup } from "../brand";
 import { OwnerSidebarNav } from "../frame";
 import "../owner.css";
 import { TrendChart } from "./chart";
@@ -15,6 +16,7 @@ import { fixtureSource } from "./fixture-source";
 import { periodLabel, seriesLines, shortDay } from "./format";
 import { useGapText } from "./gap-text";
 import { KpiGrid } from "./kpi-grid";
+import { OwnerLoading } from "./loader";
 import { MoneyWent } from "./money-went";
 import { OverviewHeader } from "./overview-header";
 import { PlatformCompare } from "./platform-compare";
@@ -113,10 +115,12 @@ export function BlocksScreen({ source }: { source: MetricsSource }) {
     setResets((count) => count + 1);
   };
   if (!data) {
-    return (
+    return notice ? (
       <p className="m-6 text-body-sm text-muted-foreground" role="status">
-        {notice ?? t`Loading numbers…`}
+        {notice}
       </p>
+    ) : (
+      <OwnerLoading page />
     );
   }
   const platform = filter.platform;
@@ -197,7 +201,7 @@ export function BlocksScreen({ source }: { source: MetricsSource }) {
       data-theme="light"
     >
       <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
-        <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
+        <BrandLockup />
         <OwnerSidebarNav
           base="/owner-blocks"
           search=""

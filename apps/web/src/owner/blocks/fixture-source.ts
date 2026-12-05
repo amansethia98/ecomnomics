@@ -17,13 +17,23 @@ import type { BlocksContext, MetricsPart, MetricsSource } from "./source";
  */
 export const FIXTURE_TODAY = "2026-01-19";
 const FIRST_DAY = "2025-06-01";
-type Named = "zomato" | "swiggy";
+type Named = string;
+
+/** Options for the made-up service: more outlets, more platforms, bigger numbers. */
+export interface FixtureOptions {
+  /** How many outlets (default 2). Past two they get long made-up names. */
+  outlets?: number;
+  /** The linked platforms (default Zomato and Swiggy). Any other id is a later platform such as ONDC. */
+  platforms?: readonly string[];
+  /** Multiplies every amount and count, to try very big numbers. */
+  scale?: number;
+}
 
 function hasDay(platform: Named, day: string): boolean {
   if (day < FIRST_DAY || day >= FIXTURE_TODAY) return false;
   const lastZomato = addIsoDays(FIXTURE_TODAY, -2);
   const lastSwiggy = addIsoDays(FIXTURE_TODAY, -4);
-  return day <= (platform === "zomato" ? lastZomato : lastSwiggy);
+  return day <= (platform === "swiggy" ? lastSwiggy : lastZomato);
 }
 
 /** Settled payouts land later than orders: Zomato's reach 5 days back, Swiggy's 10. */
@@ -44,19 +54,30 @@ interface Day {
   commission: number;
 }
 
+/** Base orders a day and order value for a platform: Zomato and Swiggy as before, any later one smaller. */
+function platformBase(platform: Named): { orders: number; value: number } {
+  if (platform === "zomato") return { orders: 40, value: 31_000 };
+  if (platform === "swiggy") return { orders: 25, value: 28_500 };
+  let hash = 0;
+  for (const char of platform) hash = (hash * 31 + char.charCodeAt(0)) % 997;
+  return { orders: 6 + (hash % 9), value: 24_000 + (hash % 5) * 1_500 };
+}
+
+let SCALE = 1;
+
 function figures(platform: Named, day: string): Day | null {
   if (!hasDay(platform, day)) return null;
   const index = Math.round(Date.parse(`${day}T00:00:00Z`) / 86_400_000);
   const weekday = new Date(`${day}T00:00:00Z`).getUTCDay();
   const weekend = weekday === 0 || weekday === 6 || weekday === 5;
-  const base = platform === "zomato" ? 40 : 25;
-  const orders = base + (weekend ? 12 : 0) + (index % 5);
-  const sales = orders * (platform === "zomato" ? 31_000 : 28_500) + (index % 7) * 1_000;
+  const base = platformBase(platform);
+  const orders = (base.orders + (weekend ? 12 : 0) + (index % 5)) * SCALE;
+  const sales = orders * base.value + (index % 7) * 1_000 * SCALE;
   return {
     settled: hasPayout(platform, day),
     sales,
     orders,
-    ads: index % 4 === 0 ? 0 : platform === "zomato" ? 60_000 : 35_000,
+    ads: (index % 4 === 0 ? 0 : platform === "zomato" ? 60_000 : 35_000) * SCALE,
     discount: Math.round(sales * (0.07 + (index % 5) / 100)),
     payout: Math.round(sales * (0.64 + (index % 9) / 100)),
     commission: Math.round(sales * ((platform === "zomato" ? 0.2 : 0.18) + (index % 4) / 200)),
@@ -118,9 +139,15 @@ function total(platform: Named, days: readonly string[], share: number): Total {
   return sum;
 }
 
+/**
+ * The service contract names Zomato and Swiggy today; a later platform (ONDC,
+ * Magicpin) rides in the same field, which is what the scaling checks try.
+ */
+type AnyPlatform = OwnerMetricValue["platform"] | (string & {});
+
 function make(
   key: string,
-  platform: OwnerMetricValue["platform"],
+  platform: AnyPlatform,
   unit: OwnerMetricValue["unit"],
   kind: OwnerMetricValue["kind"],
   value: number | null,
@@ -131,7 +158,7 @@ function make(
   const empty = present === 0 || value == null;
   return {
     key,
-    platform,
+    platform: platform as OwnerMetricValue["platform"],
     unit,
     kind,
     accuracy: "exact",
@@ -178,34 +205,74 @@ function platformValues(
 }
 
 /** An All read: orders and ad spend add up; sales and the ratios stay per platform, as the real service does for ops sales. */
-function allValues(days: readonly string[], share: number): OwnerMetricValue[] {
-  const z = total("zomato", days, share);
-  const s = total("swiggy", days, share);
-  const present = Math.max(z.present, s.present);
-  const missing = [...new Set([...z.missing, ...s.missing])].sort();
+function allValues(
+  days: readonly string[],
+  share: number,
+  platforms: readonly Named[],
+): OwnerMetricValue[] {
+  const totals = platforms.map((name) => total(name, days, share));
+  const present = Math.max(0, ...totals.map((item) => item.present));
+  const missing = [...new Set(totals.flatMap((item) => item.missing))].sort();
   const combined = (key: string, unit: OwnerMetricValue["unit"], value: number) =>
     make(key, "all", unit, "sum", value, present, days.length, missing);
-  const zomato = platformValues("zomato", days, share);
-  const swiggy = platformValues("swiggy", days, share);
   const per = (list: OwnerMetricValue[]) =>
     list.filter((value) => value.key !== "delivered_orders" && value.key !== "ad_spend_paise");
   return [
-    combined("delivered_orders", "count", z.orders + s.orders),
-    combined("ad_spend_paise", "paise", z.ads + s.ads),
-    ...per(zomato),
-    ...per(swiggy),
+    combined(
+      "delivered_orders",
+      "count",
+      totals.reduce((sum, item) => sum + item.orders, 0),
+    ),
+    combined(
+      "ad_spend_paise",
+      "paise",
+      totals.reduce((sum, item) => sum + item.ads, 0),
+    ),
+    ...platforms.flatMap((name) => per(platformValues(name, days, share))),
   ];
 }
 
-/** Made-up split of the figures between the two outlets, so the outlet filter changes the numbers. */
-const OUTLET_SHARE: Record<string, number> = { "outlet-a": 0.6, "outlet-b": 0.4 };
+/** Made-up split of the figures between the outlets, so the outlet filter changes the numbers. */
+function outletShares(count: number): Record<string, number> {
+  if (count === 2) return { "outlet-a": 0.6, "outlet-b": 0.4 };
+  const weights = Array.from({ length: count }, (_, index) => 1 + ((index * 7) % 5));
+  const whole = weights.reduce((sum, weight) => sum + weight, 0);
+  return Object.fromEntries(weights.map((weight, index) => [outletId(index), weight / whole]));
+}
+
+const outletId = (index: number) =>
+  `outlet-${String.fromCharCode(97 + (index % 26))}${index >= 26 ? Math.floor(index / 26) : ""}`;
+
+/** Made-up outlet names; long on purpose past two outlets, to try truncation. */
+const AREAS = [
+  "Koramangala Fifth Block",
+  "Indiranagar Hundred Feet Road",
+  "HSR Layout Sector Two",
+  "Whitefield Main Road",
+  "Jayanagar Fourth Block",
+  "Bellandur Outer Ring Road",
+  "Electronic City Phase One",
+  "Malleshwaram Eighteenth Cross",
+  "Banashankari Third Stage",
+  "Yelahanka New Town",
+  "Marathahalli Bridge",
+  "Hebbal Kempapura",
+];
+function outletName(index: number, count: number): string {
+  if (count <= 2) return `Outlet ${String.fromCharCode(65 + index)}`;
+  const area = AREAS[index % AREAS.length] ?? `Area ${index + 1}`;
+  return `Sample Kitchen ${area} Cloud Kitchen and Takeaway`;
+}
 
 function valuesFor(
   platform: "all" | Named,
   days: readonly string[],
   share: number,
+  platforms: readonly Named[],
 ): OwnerMetricValue[] {
-  return platform === "all" ? allValues(days, share) : platformValues(platform, days, share);
+  return platform === "all"
+    ? allValues(days, share, platforms)
+    : platformValues(platform, days, share);
 }
 
 const SUMMABLE = new Set(["gross_sales_paise", "delivered_orders", "ad_spend_paise"]);
@@ -259,15 +326,18 @@ function buckets(from: string, to: string, grain: string): Array<{ from: string;
   return out;
 }
 
-function read(params: URLSearchParams): MetricsPart {
+function read(
+  params: URLSearchParams,
+  shares: Record<string, number>,
+  platforms: readonly Named[],
+): MetricsPart {
   const platform = (params.get("platform") ?? "all") as "all" | Named;
   const from = params.get("from") ?? addIsoDays(FIXTURE_TODAY, -14);
   const to = params.get("to") ?? FIXTURE_TODAY;
   const grain = params.get("grain") ?? "day";
   const kind = params.get("compare");
   const picked = (params.get("outletIds") ?? "").split(",").filter(Boolean);
-  const share =
-    picked.length === 0 ? 1 : picked.reduce((sum, id) => sum + (OUTLET_SHARE[id] ?? 0), 0);
+  const share = picked.length === 0 ? 1 : picked.reduce((sum, id) => sum + (shares[id] ?? 0), 0);
   const weekGrain = grain === "week_mon_sun";
   // The running week stays, cut at the window end: the columns always add up to the cards.
   const series: OwnerMetricsSeriesPoint[] = buckets(from, to, grain).map((bucket) => ({
@@ -275,7 +345,7 @@ function read(params: URLSearchParams): MetricsPart {
     to: bucket.to,
     restated: false,
     provisional: false,
-    values: valuesFor(platform, daysIn(bucket.from, bucket.to), share),
+    values: valuesFor(platform, daysIn(bucket.from, bucket.to), share, platforms),
     adjustments: { amountPaise: 0, byDate: [] },
     ...(weekGrain
       ? {
@@ -284,11 +354,13 @@ function read(params: URLSearchParams): MetricsPart {
         }
       : {}),
   }));
-  const values = valuesFor(platform, daysIn(from, to), share);
+  const values = valuesFor(platform, daysIn(from, to), share, platforms);
   const before = kind ? comparisonRange(from, to, kind as never) : null;
-  const beforeValues = before ? valuesFor(platform, daysIn(before.from, before.to), share) : [];
+  const beforeValues = before
+    ? valuesFor(platform, daysIn(before.from, before.to), share, platforms)
+    : [];
   return {
-    platform,
+    platform: platform as MetricsPart["platform"],
     from,
     to,
     grain: grain as MetricsPart["grain"],
@@ -338,6 +410,31 @@ const CONTEXT: BlocksContext = {
   },
 };
 
-export function fixtureSource(): MetricsSource {
-  return { context: CONTEXT, read: async (params) => read(params) };
+export function fixtureSource(options: FixtureOptions = {}): MetricsSource {
+  const count = Math.max(0, options.outlets ?? 2);
+  const platforms = options.platforms ?? CONTEXT.platforms;
+  const scale = options.scale ?? 1;
+  const shares = outletShares(count);
+  const context: BlocksContext =
+    count === 2 && platforms === CONTEXT.platforms
+      ? CONTEXT
+      : {
+          ...CONTEXT,
+          outlets: Array.from({ length: count }, (_, index) => ({
+            id: outletId(index),
+            name: outletName(index, count),
+          })),
+          platforms: [...platforms],
+        };
+  return {
+    context,
+    read: async (params) => {
+      SCALE = scale;
+      try {
+        return read(params, shares, platforms);
+      } finally {
+        SCALE = 1;
+      }
+    },
+  };
 }

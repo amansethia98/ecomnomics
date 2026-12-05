@@ -210,9 +210,12 @@ describe("filter bar", () => {
         onReset={vi.fn()}
       />,
     );
-    const boxes = host.querySelectorAll<HTMLInputElement>("input[type='checkbox']");
-    expect(boxes).toHaveLength(2);
-    click(boxes[1]);
+    // An "All outlets" box, then one per outlet, in the picker.
+    const boxes = host.querySelectorAll<HTMLInputElement>(
+      "[data-testid='outlet-picker'] input[type='checkbox']",
+    );
+    expect(boxes).toHaveLength(3);
+    click(boxes[2]);
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ outletIds: ["outlet-a"] }));
     act(() => root?.unmount());
     const single = render(
@@ -291,8 +294,10 @@ describe("number card", () => {
     expect(delta).toMatch(/\+14\.4%/);
     expect(delta).toContain("vs last period");
     const payout = host.querySelector("[data-metric='payout_pct']");
-    expect(payout?.textContent).toContain("Zomato");
-    expect(payout?.textContent).toContain("Swiggy");
+    const named = [...(payout?.querySelectorAll("[data-platform-line] [aria-label]") ?? [])].map(
+      (dot) => dot.getAttribute("aria-label"),
+    );
+    expect(named).toEqual(["Zomato", "Swiggy"]);
     expect(payout?.querySelector("[data-testid='card-value']")).toBeNull();
   });
 
@@ -414,15 +419,15 @@ describe("week table, sparkline and chart", () => {
     // A platform with every figure has no dash at all.
     expect(host.querySelector("[data-line='orders_ratio_demo:zomato'] .owner-dash")).toBeNull();
     // Hover shows the reason as a tooltip; Escape closes it.
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
     act(() => {
       gap?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
     });
-    expect(host.querySelector("[role='tooltip']")?.textContent).toContain("Swiggy 16 Jan");
+    expect(document.querySelector("[role='tooltip']")?.textContent).toContain("Swiggy 16 Jan");
     act(() => {
       gap?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
   });
 
   it("hides a metric row that has no figure in the range", () => {
@@ -548,9 +553,9 @@ describe("week table, sparkline and chart", () => {
     const lone = render(<Sparkline label="trend" points={[null, 6, null]} />);
     expect(lone.querySelectorAll("circle")).toHaveLength(0);
     expect(lone.querySelectorAll("polyline")).toHaveLength(0);
-    const two = render(<Sparkline label="trend" points={[null, 6, 7]} />);
+    const two = render(<Sparkline label="trend" points={[null, null, 6, 7]} />);
     expect(two.querySelectorAll("polyline")).toHaveLength(1);
-    const flat = render(<Sparkline label="trend" points={[5, 5, 5]} height={24} />);
+    const flat = render(<Sparkline label="trend" points={[5, 5, 5, 5]} height={24} />);
     expect(flat.querySelector("polyline")?.getAttribute("points")).toContain(",12.0");
   });
 
@@ -570,7 +575,7 @@ describe("week table, sparkline and chart", () => {
         missingLabel="No figure for"
       />,
     );
-    expect(chart.querySelectorAll("rect")).toHaveLength(2);
+    expect(chart.querySelectorAll("rect.owner-chart-bar")).toHaveLength(2);
     expect(chart.querySelector("[data-testid='chart-missing']")?.textContent).toBe(
       "No figure for: 6 Jan",
     );

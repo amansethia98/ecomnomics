@@ -1,0 +1,465 @@
+/*
+ * The owner app's Liquid Glass look. Nothing here holds a colour or a font of
+ * its own: every value is an --owner-* token from packages/ui-tokens (see
+ * `ownerLooks` / `OWNER_LOOK`), so one change there restyles every owner screen.
+ */
+@font-face {
+  font-family: "Figtree Variable";
+  src: url("/fonts/figtree-latin-wght.woff2") format("woff2-variations");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
+/* The backdrop: a soft mesh. One element paints it; the cards sit on it. */
+div.ecomnomics {
+  background-color: var(--owner-bg);
+  background-image: var(--owner-backdrop);
+  background-repeat: no-repeat;
+  color: var(--owner-ink);
+  font-family: var(--owner-font-body);
+  -webkit-font-smoothing: antialiased;
+  /* Tabular figures for every number on the owner screens, so widths never jump. */
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+.ecomnomics .owner-title,
+.ecomnomics .owner-kpi-value,
+.ecomnomics .owner-kpi-line,
+.ecomnomics h1,
+.ecomnomics h2,
+.ecomnomics h3 {
+  font-family: var(--owner-font-display);
+}
+.ecomnomics .tabular-nums,
+.ecomnomics .owner-kpi-value,
+.ecomnomics .owner-kpi-line,
+.ecomnomics .owner-table,
+.ecomnomics .owner-chart-tick {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+
+/* Frosted surfaces. Few of them: the sidebar, one panel per block. */
+.ecomnomics .owner-glass,
+.ecomnomics .owner-card,
+div.ecomnomics > aside {
+  background: var(--owner-glass);
+  border: 1px solid var(--owner-glass-border);
+  box-shadow: var(--owner-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--owner-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--owner-blur)) saturate(1.5);
+}
+div.ecomnomics > aside {
+  border-width: 0 1px 0 0;
+  border-radius: 0;
+}
+.ecomnomics .owner-card {
+  border-radius: 1.25rem;
+}
+/* Headline cards: glass without a blur layer of their own (eight blurs would cost a phone
+   frames, and the mesh behind is too soft for blur to show). Translucent fill, a hairline
+   and a faint top highlight carry the look. */
+.ecomnomics .owner-kpi {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.5), rgb(255 255 255 / 0) 55%), var(--owner-glass);
+  border: 1px solid var(--owner-glass-border);
+  box-shadow: var(--owner-glass-shadow);
+}
+.ecomnomics .owner-inset {
+  background: rgb(255 255 255 / 0.42);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.6);
+}
+/* The table scrolls inside its card, so the sticky columns need an opaque-enough ground. */
+.ecomnomics .owner-sticky,
+.ecomnomics .owner-split-row,
+.ecomnomics .owner-split-row .owner-sticky {
+  background: var(--owner-glass-solid);
+}
+/*
+ * The period columns scroll under the Metric and Trend columns, so those two are
+ * fully opaque (the glass colour laid over white): a figure passing beneath never
+ * shows through a sparkline or a label.
+ */
+.ecomnomics .owner-table .owner-sticky,
+.ecomnomics .owner-table .owner-split-row .owner-sticky {
+  background: linear-gradient(var(--owner-glass-solid), var(--owner-glass-solid)), #ffffff;
+}
+
+/* Text on glass. */
+.ecomnomics .owner-quiet,
+.ecomnomics .owner-table thead th,
+.ecomnomics .owner-kpi-label {
+  color: var(--owner-ink2);
+}
+/* The chart is drawn one unit to one pixel, so this is the size on screen at every width. */
+.ecomnomics .owner-chart-tick {
+  font-size: 12px;
+}
+.ecomnomics .owner-chart-tick,
+.ecomnomics .owner-trail-note,
+.ecomnomics .owner-dash-text {
+  color: var(--owner-ink3);
+  fill: var(--owner-ink3);
+}
+.ecomnomics .owner-dash {
+  color: var(--owner-ink3);
+}
+.ecomnomics .owner-change-up {
+  color: var(--owner-up);
+}
+.ecomnomics .owner-change-down {
+  color: var(--owner-down);
+}
+.ecomnomics .owner-platform-zomato {
+  color: var(--owner-zomato-ink);
+}
+.ecomnomics .owner-platform-swiggy {
+  color: var(--owner-swiggy-ink);
+}
+.ecomnomics .owner-dot-zomato,
+.ecomnomics .owner-share-zomato {
+  background: var(--owner-zomato);
+}
+.ecomnomics .owner-dot-swiggy,
+.ecomnomics .owner-share-swiggy {
+  background: var(--owner-swiggy);
+}
+
+/* Controls: a glass segmented pill; the chosen item is a raised white chip. */
+.ecomnomics .owner-segmented,
+.ecomnomics .owner-input {
+  background: rgb(255 255 255 / 0.45);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.65);
+  color: var(--owner-ink);
+}
+.ecomnomics .owner-segmented button {
+  color: var(--owner-ink2);
+}
+.ecomnomics .owner-segmented button[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.95);
+  color: var(--owner-accent);
+  box-shadow:
+    0 1px 2px rgb(20 30 60 / 0.12),
+    0 4px 12px rgb(20 30 60 / 0.06);
+}
+
+/* Platform share bar: a clean pill, a hairline gap between the platforms. */
+.ecomnomics .owner-share-bar {
+  height: 0.5rem;
+  gap: 2px;
+  background: rgb(255 255 255 / 0.5);
+  box-shadow: inset 0 0 0 1px rgb(14 23 38 / 0.06);
+}
+.ecomnomics .owner-share-bar > span {
+  border-radius: 999px;
+}
+.ecomnomics .owner-platform-pill {
+  border: 0;
+  background: rgb(255 255 255 / 0.7);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+/* Charts. */
+.ecomnomics .owner-chart-grid {
+  stroke: var(--owner-chart-grid);
+  stroke-dasharray: none;
+  opacity: 1;
+}
+.ecomnomics .owner-chart-axis {
+  stroke: var(--owner-chart-grid);
+}
+.ecomnomics .owner-chart-line {
+  stroke: var(--owner-accent);
+  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+.ecomnomics .owner-chart-line.owner-chart-zomato {
+  stroke: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-line.owner-chart-swiggy {
+  stroke: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-bar {
+  fill: var(--owner-accent);
+}
+.ecomnomics .owner-chart-bar.owner-chart-zomato {
+  fill: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-bar.owner-chart-swiggy {
+  fill: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-area-stop {
+  stop-color: var(--owner-accent);
+}
+.ecomnomics .owner-chart-zomato .owner-chart-area-stop {
+  stop-color: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-swiggy .owner-chart-area-stop {
+  stop-color: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-cursor {
+  stroke: var(--owner-ink3);
+  stroke-width: 1;
+  stroke-dasharray: 3 3;
+}
+.ecomnomics .owner-chart-dot {
+  fill: #fff;
+  stroke: var(--owner-accent);
+  stroke-width: 2;
+}
+.ecomnomics .owner-chart-dot.owner-chart-zomato {
+  stroke: var(--owner-zomato);
+}
+.ecomnomics .owner-chart-dot.owner-chart-swiggy {
+  stroke: var(--owner-swiggy);
+}
+.ecomnomics .owner-chart-tip {
+  position: absolute;
+  z-index: 2;
+  min-width: 8rem;
+  transform: translateX(-50%);
+  border-radius: 0.875rem;
+  padding: 0.5rem 0.75rem;
+  background: var(--owner-tooltip);
+  color: var(--owner-tooltip-ink);
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  box-shadow: 0 8px 24px rgb(14 23 38 / 0.25);
+  pointer-events: none;
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.ecomnomics .owner-chart-tip dt {
+  opacity: 0.8;
+}
+.ecomnomics .owner-chart-tip dd {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.ecomnomics .owner-tooltip {
+  /* Solid, never see-through: the token's colour without its transparency. */
+  background: rgb(from var(--owner-tooltip) r g b / 1);
+  color: var(--owner-tooltip-ink);
+  border-radius: 0.75rem;
+  box-shadow: 0 10px 28px rgb(14 23 38 / 0.28);
+}
+
+/* No blur available, or the person asked for less transparency: solid surfaces. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .ecomnomics .owner-glass,
+  .ecomnomics .owner-card,
+  div.ecomnomics > aside {
+    background: var(--owner-glass-solid);
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ecomnomics .owner-glass,
+  .ecomnomics .owner-kpi {
+    background: var(--owner-glass-solid);
+  }
+  .ecomnomics .owner-card,
+  div.ecomnomics > aside {
+    background: var(--owner-glass-solid);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .ecomnomics .owner-chart-tip {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* The wordmark beside the logo: Figtree like the rest, a step larger than body. */
+.ecomnomics .owner-wordmark {
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/*
+ * Any platform past Zomato and Swiggy (ONDC, Magicpin, …): `owner-tone-p3`..`p6`
+ * sets its colour once, and the `-tone` classes paint with it, so a dot, share,
+ * pill or chart line works the same for the third platform as for the first.
+ */
+.ecomnomics .owner-tone-p3 {
+  --owner-tone: var(--owner-platform3);
+  --owner-tone-ink: var(--owner-platform3-ink);
+}
+.ecomnomics .owner-tone-p4 {
+  --owner-tone: var(--owner-platform4);
+  --owner-tone-ink: var(--owner-platform4-ink);
+}
+.ecomnomics .owner-tone-p5 {
+  --owner-tone: var(--owner-platform5);
+  --owner-tone-ink: var(--owner-platform5-ink);
+}
+.ecomnomics .owner-tone-p6 {
+  --owner-tone: var(--owner-platform6);
+  --owner-tone-ink: var(--owner-platform6-ink);
+}
+.ecomnomics .owner-dot-tone,
+.ecomnomics .owner-share-tone {
+  background: var(--owner-tone);
+}
+.ecomnomics .owner-platform-tone {
+  color: var(--owner-tone-ink);
+}
+.ecomnomics .owner-chart-line.owner-chart-tone,
+.ecomnomics .owner-chart-dot.owner-chart-tone {
+  stroke: var(--owner-tone);
+}
+.ecomnomics .owner-chart-bar.owner-chart-tone {
+  fill: var(--owner-tone);
+}
+.ecomnomics .owner-chart-tone .owner-chart-area-stop {
+  stop-color: var(--owner-tone);
+}
+
+/* A part bucket (the month so far, or a cut month): faded and dashed, never a solid dip. */
+.ecomnomics .owner-chart-line-part {
+  stroke-dasharray: 4 4;
+  opacity: 0.55;
+}
+.ecomnomics .owner-chart-dot-part {
+  fill: var(--owner-glass-solid);
+  stroke-width: 1.5;
+  opacity: 0.8;
+}
+.ecomnomics .owner-chart-bar-part {
+  fill-opacity: 0.4;
+  stroke: currentColor;
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+.ecomnomics .owner-chart-part-label {
+  font-style: italic;
+}
+/* A part bucket's own marker, off the line: a faint dashed guide and an open ring. */
+.ecomnomics .owner-chart-part-guide {
+  stroke: var(--owner-ink3);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+  opacity: 0.45;
+}
+.ecomnomics .owner-chart-part-guide[data-active] {
+  opacity: 0.9;
+}
+
+@supports not (color: rgb(from red r g b)) {
+  .ecomnomics .owner-tooltip {
+    background: var(--owner-tooltip);
+  }
+}
+
+/*
+ * Chart scrubbing: one thin light-grey crosshair that follows the pointer (transform only),
+ * solid dots in each series' colour where it crosses, and the period named at its top.
+ */
+.ecomnomics .owner-chart-box:focus-visible {
+  outline: 2px solid var(--owner-accent);
+  outline-offset: 4px;
+  border-radius: 0.75rem;
+}
+.ecomnomics .owner-chart {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ecomnomics .owner-scrub-cross {
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.ecomnomics .owner-scrub-cross[data-on="true"] {
+  opacity: 1;
+}
+.ecomnomics .owner-scrub-cross .owner-chart-cursor {
+  stroke: rgb(11 27 26 / 0.18);
+  stroke-width: 1;
+  stroke-dasharray: none;
+}
+.ecomnomics .owner-scrub-label {
+  fill: var(--owner-ink3);
+}
+.ecomnomics .owner-chart[data-scrubbing="true"] .owner-chart-part-label {
+  opacity: 0;
+}
+.ecomnomics .owner-scrub-dots {
+  pointer-events: none;
+}
+.ecomnomics .owner-scrub-dot {
+  fill: var(--owner-accent);
+  stroke: #fff;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ecomnomics .owner-scrub-dot.owner-chart-zomato {
+  fill: var(--owner-zomato);
+}
+.ecomnomics .owner-scrub-dot.owner-chart-swiggy {
+  fill: var(--owner-swiggy);
+}
+.ecomnomics .owner-scrub-dot.owner-chart-tone {
+  fill: var(--owner-tone);
+}
+/* Where there is no haptic tick (desktop, iOS Safari), the dots give a small pulse instead. */
+.ecomnomics .owner-scrub-dots[data-pulse="true"] .owner-scrub-dot {
+  animation: owner-dot-pulse 120ms ease-out;
+}
+@keyframes owner-dot-pulse {
+  50% {
+    transform: scale(1.25);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ecomnomics .owner-scrub-dots[data-pulse="true"] .owner-scrub-dot {
+    animation: none;
+  }
+}
+/* The legend above the chart: a colour bar, a name, and a big figure that follows the scrub. */
+.ecomnomics .owner-scrub-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  min-height: 3.25rem;
+}
+.ecomnomics .owner-scrub-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.ecomnomics .owner-scrub-name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--owner-ink2);
+}
+.ecomnomics .owner-scrub-swatch {
+  width: 0.75rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--owner-accent);
+}
+.ecomnomics .owner-scrub-swatch.owner-chart-zomato {
+  background: var(--owner-zomato);
+}
+.ecomnomics .owner-scrub-swatch.owner-chart-swiggy {
+  background: var(--owner-swiggy);
+}
+.ecomnomics .owner-scrub-swatch.owner-chart-tone {
+  background: var(--owner-tone);
+}
+.ecomnomics .owner-scrub-value {
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--owner-ink1, var(--foreground));
+}
