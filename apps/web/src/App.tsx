@@ -55,6 +55,12 @@ import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
 import { SlackInstallCallbackPage } from "./pages/SlackInstallCallback";
 
+/** Dev-only shared-blocks test page; left out of normal production builds. */
+const OWNER_BLOCKS_PAGE = import.meta.env.DEV || import.meta.env.VITE_OWNER_BLOCKS === "1";
+const OwnerBlocksPage = lazyComponent(() =>
+  import("./owner/blocks/blocks-page").then((module) => module.default),
+);
+
 const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
   import("./pages/Auth").then((module) => module.PasswordResetPage),
@@ -202,6 +208,9 @@ function SessionApp() {
                   )
                 }
               />
+              {OWNER_BLOCKS_PAGE ? (
+                <Route path="/owner-blocks" element={<OwnerBlocksPage />} />
+              ) : null}
               <Route
                 path="/sign-up"
                 element={

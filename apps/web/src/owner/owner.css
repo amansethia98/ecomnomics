@@ -90,3 +90,158 @@
     display: none;
   }
 }
+
+/* Stage 5 shared blocks: light, Zomato-partner style cards on the Ecomnomics tokens. */
+.ecomnomics .owner-card {
+  border: 1px solid var(--border);
+  border-radius: 0.75rem;
+  background: var(--background);
+  padding: 0.875rem 1rem;
+}
+.ecomnomics .owner-tag {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  font-size: 0.6875rem;
+  line-height: 1.1rem;
+  font-weight: 500;
+  white-space: nowrap;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.ecomnomics .owner-tag-missing {
+  background: var(--owner-act-now);
+  color: var(--owner-act-now-foreground);
+}
+.ecomnomics .owner-tag-late,
+.ecomnomics .owner-tag-updating {
+  background: var(--owner-watch);
+  color: var(--owner-watch-foreground);
+}
+.ecomnomics .owner-segmented {
+  display: inline-flex;
+  border-radius: 0.5rem;
+  background: var(--muted);
+  padding: 0.125rem;
+}
+.ecomnomics .owner-segmented button {
+  border-radius: 0.4rem;
+  padding: 0.25rem 0.625rem;
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+}
+.ecomnomics .owner-segmented button[aria-pressed="true"] {
+  background: var(--background);
+  color: var(--primary);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+.ecomnomics .owner-input {
+  height: 2rem;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--background);
+  padding: 0 0.5rem;
+  font-size: 0.8125rem;
+  color: var(--foreground);
+}
+.ecomnomics .owner-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--primary);
+  padding: 0.125rem 0.375rem 0.125rem 0.625rem;
+  font-size: 0.75rem;
+}
+.ecomnomics .owner-banner {
+  border-radius: 0.75rem;
+  background: var(--owner-watch);
+  color: var(--owner-watch-foreground);
+  padding: 0.5rem 0.875rem;
+  font-size: 0.8125rem;
+}
+.ecomnomics .owner-table th,
+.ecomnomics .owner-table td {
+  padding: 0.5rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+  white-space: nowrap;
+}
+.ecomnomics .owner-table thead th {
+  font-weight: 500;
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+}
+.ecomnomics .owner-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--background);
+}
+.ecomnomics .owner-split-row {
+  background: var(--muted);
+}
+.ecomnomics .owner-split-row .owner-sticky {
+  background: var(--muted);
+}
+.ecomnomics .owner-spark polyline {
+  stroke: var(--primary);
+}
+.ecomnomics .owner-spark circle {
+  fill: var(--primary);
+}
+.ecomnomics .owner-chart-axis {
+  stroke: var(--border);
+}
+.ecomnomics .owner-chart-bar {
+  fill: var(--primary);
+}
+.ecomnomics .owner-chart-line {
+  stroke: var(--primary);
+  stroke-width: 2;
+}
+.ecomnomics .owner-chart-tick {
+  fill: var(--muted-foreground);
+  font-size: 11px;
+}
+.ecomnomics .owner-stack {
+  display: flex;
+  height: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--muted);
+}
+.ecomnomics .owner-stack > span {
+  flex-basis: 0;
+}
+.ecomnomics .owner-stack-commission {
+  background: #c0392b;
+}
+.ecomnomics .owner-stack-fees {
+  background: #e67e22;
+}
+.ecomnomics .owner-stack-taxes {
+  background: #f1c40f;
+}
+.ecomnomics .owner-stack-tds,
+.ecomnomics .owner-stack-tcs,
+.ecomnomics .owner-stack-gst {
+  background: #8e7cc3;
+}
+.ecomnomics .owner-stack-ads {
+  background: #3d85c6;
+}
+.ecomnomics .owner-stack-discounts {
+  background: #76a5af;
+}
+.ecomnomics .owner-stack-complaints,
+.ecomnomics .owner-stack-adjustments,
+.ecomnomics .owner-stack-unallocated {
+  background: #999999;
+}
+.ecomnomics .owner-stack-kept {
+  background: var(--owner-good);
+}

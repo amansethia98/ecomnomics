@@ -9,14 +9,14 @@ import {
 } from "@rakazo/contracts";
 import { Button, Calendar, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
 import {
-  FileText,
+  Bot,
+  ChefHat,
   Home,
-  LayoutDashboard,
   Megaphone,
   Settings,
-  Sparkles,
-  Star,
-  Utensils,
+  Store,
+  TrendingUp,
+  Users,
   Wallet,
 } from "lucide-react";
 import type { ReactNode } from "react";
@@ -26,19 +26,80 @@ import { PlatformDot } from "./marks";
 
 export const OWNER_SCREENS = [
   { id: "home", icon: Home },
-  { id: "dashboard", icon: LayoutDashboard },
+  { id: "sales", icon: TrendingUp, group: "metrics" },
+  { id: "customers", icon: Users, group: "metrics" },
+  { id: "ads-offers", icon: Megaphone, group: "metrics" },
+  { id: "kitchen", icon: ChefHat, group: "metrics" },
+  { id: "outlets", icon: Store, group: "metrics", multiOutlet: true },
   { id: "payments", icon: Wallet },
-  { id: "menu", icon: Utensils, soon: true },
-  { id: "chief-of-staff", icon: Sparkles },
-  { id: "marketing", icon: Megaphone },
-  { id: "documents", icon: FileText },
+  { id: "bots", icon: Bot },
   { id: "settings", icon: Settings },
-  { id: "ratings", icon: Star, soon: true },
 ] as const;
 
 export type OwnerScreenId = (typeof OWNER_SCREENS)[number]["id"];
 
-const PHONE_TABS: OwnerScreenId[] = ["home", "dashboard", "chief-of-staff", "payments"];
+const PHONE_TABS: OwnerScreenId[] = ["home", "sales", "payments", "bots"];
+
+/** Outlets compares outlets, so it only shows when there is more than one. */
+export function visibleScreens(outletCount: number) {
+  return OWNER_SCREENS.filter((item) => !("multiOutlet" in item) || outletCount > 1);
+}
+
+export function useScreenLabels(): Record<OwnerScreenId, string> {
+  const { t } = useLingui();
+  return {
+    home: t`Home`,
+    sales: t`Sales`,
+    customers: t`Customers & funnel`,
+    "ads-offers": t`Ads & offers`,
+    kitchen: t`Kitchen`,
+    outlets: t`Outlets`,
+    payments: t`Payments`,
+    bots: t`Bots`,
+    settings: t`Settings`,
+  };
+}
+
+/** Sidebar links: Home, a Metrics group, Payments, Bots and Settings. */
+export function OwnerSidebarNav({
+  base,
+  search,
+  outletCount,
+  onNavigate,
+}: {
+  base: string;
+  search: string;
+  outletCount: number;
+  onNavigate: () => boolean;
+}) {
+  const { t } = useLingui();
+  const labels = useScreenLabels();
+  const items = visibleScreens(outletCount);
+  return (
+    <>
+      {items.map((item, index) => {
+        const grouped = "group" in item;
+        const firstInGroup = grouped && !("group" in (items[index - 1] ?? {}));
+        return (
+          <div key={item.id} className={grouped ? "pl-3" : undefined}>
+            {firstInGroup ? (
+              <p className="-ml-3 px-2 pt-3 pb-1 text-label font-medium text-muted-foreground uppercase">
+                {t`Metrics`}
+              </p>
+            ) : null}
+            <NavItem
+              to={`${base}/${item.id}${search}`}
+              icon={item.icon}
+              label={labels[item.id]}
+              soon={false}
+              onClick={onNavigate}
+            />
+          </div>
+        );
+      })}
+    </>
+  );
+}
 
 export function isOwnerScreen(value: string | undefined): value is OwnerScreenId {
   return OWNER_SCREENS.some((screen) => screen.id === value);
@@ -76,17 +137,7 @@ export function OwnerFrame({
   children: ReactNode;
 }) {
   const { t } = useLingui();
-  const labels: Record<OwnerScreenId, string> = {
-    home: t`Home`,
-    dashboard: t`Dashboard`,
-    payments: t`Payments`,
-    menu: t`Menu`,
-    "chief-of-staff": t`Chief of staff`,
-    marketing: t`Marketing actions`,
-    documents: t`Documents`,
-    settings: t`Settings`,
-    ratings: t`Ratings & reviews`,
-  };
+  const labels = useScreenLabels();
   const platforms = linkedPlatforms(profile);
   const showPlatform = platforms.length > 1;
   const showOutlets = profile.outlets.length > 1;
@@ -107,16 +158,12 @@ export function OwnerFrame({
     >
       <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
         <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
-        {OWNER_SCREENS.map((item) => (
-          <NavItem
-            key={item.id}
-            to={`${base}/${item.id}${windowSearch(view, readOnly)}`}
-            icon={item.icon}
-            label={labels[item.id]}
-            soon={"soon" in item}
-            onClick={() => confirmLeave()}
-          />
-        ))}
+        <OwnerSidebarNav
+          base={base}
+          search={windowSearch(view, readOnly)}
+          outletCount={profile.outlets.length}
+          onNavigate={() => confirmLeave()}
+        />
         <p className="mt-auto px-2 pt-6 text-body-sm text-muted-foreground">
           {profile.restaurant.name}
           <br />
@@ -231,23 +278,25 @@ export function OwnerFrame({
           </button>
           {moreOpen ? (
             <div className="absolute bottom-12 right-2 flex w-48 flex-col rounded-lg border border-border bg-background p-1 shadow-sm">
-              {OWNER_SCREENS.filter((item) => !PHONE_TABS.includes(item.id)).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="rounded-md px-2 py-2 text-left text-body-sm text-foreground"
-                  onClick={() => {
-                    if (!confirmLeave()) return;
-                    const path = `${base}/${item.id}${windowSearch(view, readOnly)}`;
-                    queueMicrotask(() => {
-                      setMoreOpen(false);
-                      queueMicrotask(() => navigate(path));
-                    });
-                  }}
-                >
-                  {labels[item.id]}
-                </button>
-              ))}
+              {visibleScreens(profile.outlets.length)
+                .filter((item) => !PHONE_TABS.includes(item.id))
+                .map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className="rounded-md px-2 py-2 text-left text-body-sm text-foreground"
+                    onClick={() => {
+                      if (!confirmLeave()) return;
+                      const path = `${base}/${item.id}${windowSearch(view, readOnly)}`;
+                      queueMicrotask(() => {
+                        setMoreOpen(false);
+                        queueMicrotask(() => navigate(path));
+                      });
+                    }}
+                  >
+                    {labels[item.id]}
+                  </button>
+                ))}
             </div>
           ) : null}
         </div>
