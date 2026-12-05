@@ -434,8 +434,7 @@ describe("round 4 · 8. larger, darker figures and one phone control", () => {
       />,
     );
     const line = host.querySelector("[data-testid='card-delta']");
-    expect(line?.className).toContain("text-body");
-    expect(line?.className).not.toContain("text-body-sm");
+    expect(line?.className).toContain("owner-kpi-delta");
     expect(line?.innerHTML).not.toContain("text-muted-foreground");
   });
 

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
@@ -57,17 +58,72 @@ async function renderScreen(source: MetricsSource) {
 const card = (host: HTMLElement, key: string) => host.querySelector(`[data-metric='${key}']`);
 
 describe("Sales screen · the figures", () => {
-  it("shows Sales per platform and never invents a total", async () => {
+  it("shows Sales as one total with a share bar and a note on how the two are measured", async () => {
     const host = await renderScreen(salesFixtureSource());
     const sales = card(host, SALES_KEY);
-    expect(sales?.querySelectorAll("[data-platform-line]")).toHaveLength(2);
-    expect(sales?.querySelector("[data-testid='card-value']")).toBeNull();
-    expect(sales?.querySelector("[data-testid='card-note']")).toBeNull();
-    // Orders are one figure: they do add up.
+    expect(sales?.querySelectorAll("[data-platform-line]")).toHaveLength(0);
+    expect(sales?.querySelector("[data-testid='card-value']")?.textContent).toMatch(/^₹/);
+    expect(sales?.querySelector("[data-testid='share-bar']")).not.toBeNull();
+    expect(sales?.querySelector("[data-testid='card-note']")?.textContent).toBe(
+      "Zomato ops sales + Swiggy net sales",
+    );
+    // Orders add up too, with their own share bar.
     expect(
-      card(host, "delivered_orders")?.querySelector("[data-testid='card-value']"),
+      card(host, "delivered_orders")?.querySelector("[data-testid='share-bar']"),
     ).not.toBeNull();
-    expect(card(host, "aov_paise")?.querySelectorAll("[data-platform-line]")).toHaveLength(2);
+  });
+
+  it("combines the average order value over the same days, with a note", async () => {
+    const host = await renderScreen(salesFixtureSource());
+    const aov = card(host, "aov_paise");
+    expect(aov?.querySelectorAll("[data-platform-line]")).toHaveLength(0);
+    expect(aov?.querySelector("[data-testid='card-value']")?.textContent).toMatch(/^₹/);
+    expect(aov?.querySelector("[data-testid='card-note']")?.textContent).toBe(
+      "Total sales ÷ orders",
+    );
+    expect(aov?.querySelector("[data-testid='share-bar']")).toBeNull();
+  });
+
+  it("puts two ratios side by side and never adds them up", async () => {
+    const host = await renderScreen(salesFixtureSource());
+    for (const key of ["charges_pct", "commission_pct", "avg_discount_per_order_paise"]) {
+      const one = card(host, key);
+      expect(one?.querySelectorAll("[data-platform-line]"), key).toHaveLength(2);
+      expect(one?.querySelector("[data-testid='card-value']"), key).toBeNull();
+      expect(one?.querySelector("[data-testid='share-bar']"), key).toBeNull();
+    }
+  });
+
+  it("Payout has no share bar (the service gives one all-platform total)", async () => {
+    const host = await renderScreen(salesFixtureSource());
+    const payout = card(host, "net_payout_paise");
+    expect(payout?.querySelector("[data-testid='card-value']")).not.toBeNull();
+    expect(payout?.querySelector("[data-testid='share-bar']")).toBeNull();
+  });
+
+  it("every card has the same five rows, in the same order, so they line up", async () => {
+    const host = await renderScreen(salesFixtureSource());
+    const cards = [...host.querySelectorAll("[data-testid='kpi-grid'] > .owner-kpi")];
+    expect(cards.length).toBeGreaterThanOrEqual(8);
+    for (const one of cards) {
+      expect([...one.children].map((child) => child.className.split(" ")[0])).toEqual([
+        "owner-kpi-label",
+        "owner-kpi-hero",
+        "owner-kpi-change",
+        "owner-kpi-bar",
+        "owner-kpi-foot",
+      ]);
+    }
+  });
+
+  it("the grid is equal-size cards, four across and two on a phone, in the shared CSS", () => {
+    const css = readFileSync("apps/web/src/owner/owner-base.css", "utf8");
+    expect(css).toMatch(/\.owner-kpi-grid \{[^}]*grid-auto-rows: 1fr/);
+    expect(css).toMatch(/repeat\(4, minmax\(0, 1fr\)\)/);
+    expect(css).toMatch(/repeat\(2, minmax\(0, 1fr\)\)/);
+    // The card's rows have fixed heights; the hero is one size on every card.
+    expect(css).toMatch(/grid-template-rows: 1\.25rem 2\.25rem 1\.25rem 1\.5rem 2rem/);
+    expect(css.match(/\.owner-kpi-value \{[^}]*font-size: 1\.75rem/)).not.toBeNull();
   });
 
   it("the Payout card says how far settled payouts reach, per platform when they differ", async () => {
@@ -275,7 +331,7 @@ describe("Sales model", () => {
     expect(seen).toEqual(["swiggy_net_sales_paise"]);
   });
 
-  it("per platform is the default; total_with_note is the one-line switch and sums only sales", async () => {
+  it("per_platform is the one-line switch back; total_with_note sums sales and works out one combined average order value", async () => {
     const inner = salesFixtureSource();
     const raw = await inner.read(
       new URLSearchParams({
@@ -299,8 +355,11 @@ describe("Sales model", () => {
       (value) => value.key === SALES_KEY && value.platform !== "all",
     );
     expect(sum?.value).toBe(parts.reduce((s, value) => s + (value.value ?? 0), 0));
-    // Non-summables never get a combined figure.
-    for (const key of ["aov_paise", "payout_pct", "charges_pct", "effective_discount_pct"]) {
+    // Ratios never get a combined figure by adding; the one exception is total sales over total orders.
+    expect(
+      total.values.some((value) => value.key === "aov_paise" && value.platform === "all"),
+    ).toBe(true);
+    for (const key of ["payout_pct", "charges_pct", "effective_discount_pct"]) {
       expect(
         total.values.some((value) => value.key === key && value.platform === "all"),
         key,

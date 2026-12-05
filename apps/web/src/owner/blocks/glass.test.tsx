@@ -31,6 +31,13 @@ function render(node: React.ReactNode) {
   return host;
 }
 
+// jsdom has no PointerEvent: a plain event that carries the fields the chart reads.
+function pointerEvent(type: string, pointerType: string, clientX = 0): Event {
+  const event = new MouseEvent(type, { bubbles: true, clientX });
+  Object.defineProperty(event, "pointerType", { value: pointerType });
+  return event;
+}
+
 describe("glass look · charts", () => {
   it("draws a smooth path that never overshoots a peak", () => {
     const path = smoothPath([
@@ -82,9 +89,70 @@ describe("glass look · charts", () => {
     expect(host.querySelector("[data-testid='chart-tip']")?.textContent).toContain("d");
     expect(host.querySelector("[data-testid='chart-tip']")?.textContent).toContain("40");
     act(() => {
-      svg.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
+      svg.dispatchEvent(pointerEvent("pointerout", "mouse"));
     });
     expect(host.querySelector("[data-testid='chart-tip']")).toBeNull();
+  });
+
+  it("keeps a tapped tooltip after the finger lifts, and closes it on a tap elsewhere or a scroll", () => {
+    const host = render(
+      <TrendChart
+        title="Orders"
+        kind="line"
+        labels={["a", "b", "c", "d"]}
+        lines={[{ id: "all", values: [10, 20, 30, 40] }]}
+        unit="count"
+        missingLabel="No figure for"
+      />,
+    );
+    const svg = host.querySelector("svg.owner-chart") as SVGSVGElement;
+    svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 270 }) as DOMRect;
+    const tip = () => host.querySelector("[data-testid='chart-tip']") as HTMLElement | null;
+    act(() => {
+      svg.dispatchEvent(pointerEvent("pointerdown", "touch", 600));
+    });
+    expect(tip()?.textContent).toContain("40");
+    // The leave that follows a lifted finger must not hide it.
+    act(() => {
+      svg.dispatchEvent(pointerEvent("pointerout", "touch"));
+    });
+    expect(tip()).not.toBeNull();
+    act(() => {
+      document.body.dispatchEvent(pointerEvent("pointerdown", "touch"));
+    });
+    expect(tip()).toBeNull();
+    act(() => {
+      svg.dispatchEvent(pointerEvent("pointerdown", "touch", 100));
+    });
+    expect(tip()).not.toBeNull();
+    // A drag that turns into a page scroll is cancelled by the browser.
+    act(() => {
+      svg.dispatchEvent(pointerEvent("pointercancel", "touch"));
+    });
+    expect(tip()).toBeNull();
+  });
+
+  it("keeps the tooltip inside the chart's edges", () => {
+    const host = render(
+      <TrendChart
+        title="Orders"
+        kind="line"
+        labels={["a", "b", "c", "d"]}
+        lines={[{ id: "all", values: [10, 20, 30, 40] }]}
+        unit="count"
+        missingLabel="No figure for"
+      />,
+    );
+    const svg = host.querySelector("svg.owner-chart") as SVGSVGElement;
+    svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 270 }) as DOMRect;
+    act(() => {
+      svg.dispatchEvent(pointerEvent("pointerdown", "touch", 600));
+    });
+    const style = (host.querySelector("[data-testid='chart-tip']") as HTMLElement).getAttribute(
+      "style",
+    );
+    expect(style).toContain("clamp(");
+    expect(style).toContain("5rem"); // the right limit is checked in the browser e2e
   });
 });
 

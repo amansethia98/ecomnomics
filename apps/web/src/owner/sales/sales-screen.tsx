@@ -88,8 +88,11 @@ function SalesBody({ source }: { source: MetricsSource }) {
             .join(" · ");
   const salesNote =
     SALES_SHOWN_AS === "total_with_note" && platform === "all" && data.platforms.length > 1
-      ? t`Zomato sales and Swiggy net sales are defined differently.`
+      ? t`Zomato ops sales + Swiggy net sales`
       : undefined;
+
+  const combinedAov = values.some((value) => value.key === "aov_paise" && value.platform === "all");
+  const aovNote = combinedAov ? t`Total sales ÷ orders` : undefined;
 
   const rows = [
     { key: SALES_KEY, label: t`Sales` },
@@ -190,12 +193,12 @@ function SalesBody({ source }: { source: MetricsSource }) {
         label={t`Headline figures`}
         rows={[
           [
-            { key: SALES_KEY, label: t`Sales`, note: salesNote },
-            { key: "delivered_orders", label: t`Orders` },
-            { key: "aov_paise", label: t`Average order value` },
+            { key: SALES_KEY, label: t`Sales`, note: salesNote, share: true },
+            { key: "delivered_orders", label: t`Orders`, share: true },
+            { key: "aov_paise", label: t`Average order value`, note: aovNote },
+            { key: "ad_spend_paise", label: t`Ad spend`, share: true },
           ],
           [
-            { key: "ad_spend_paise", label: t`Ad spend` },
             { key: "net_payout_paise", label: t`Payout`, note: payoutNote },
             { key: "avg_discount_per_order_paise", label: t`Discount per order` },
             { key: "charges_pct", label: t`Platform charges %` },

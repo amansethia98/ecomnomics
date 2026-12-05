@@ -8,20 +8,13 @@ export interface KpiSpec {
   label: string;
   /** A short line under the figure. */
   note?: string;
+  /** Show a Zomato/Swiggy share bar under the total. */
+  share?: boolean;
 }
 
-const COLUMNS: Record<number, string> = {
-  1: "lg:grid-cols-1",
-  2: "lg:grid-cols-2",
-  3: "lg:grid-cols-3",
-  4: "lg:grid-cols-4",
-  5: "lg:grid-cols-5",
-  6: "lg:grid-cols-6",
-};
-
 /**
- * Headline figure cards in rows (the Sales screen's top block, and any other
- * screen's). Each card shows its change against the comparison. A card is left
+ * Headline figure cards on one strict grid of equal-size cards: four across on
+ * a wide screen, two on a phone. `rows` only orders the cards. Each card shows its change against the comparison. A card is left
  * out when the read has no figure of that key at all: no empty placeholders.
  * A figure that exists but is late or missing still gets its card, with its tag.
  */
@@ -52,33 +45,23 @@ export function KpiGrid({
       list?.some((value) => value.key === key && okNumber(value) != null),
     );
   return (
-    <section
-      className="owner-kpi-panel grid grid-flow-dense grid-cols-2 gap-1 lg:flex lg:flex-col"
-      aria-label={label}
-      data-testid="kpi-grid"
-    >
+    <section className="owner-kpi-grid" aria-label={label} data-testid="kpi-grid">
       {rows
-        .map((row) => row.filter((card) => known(card.key)))
-        .filter((row) => row.length > 0)
-        .map((row) => (
-          <div
-            key={row.map((card) => card.key).join()}
-            className={`contents lg:grid lg:gap-3 ${COLUMNS[Math.min(row.length, 6)] ?? "lg:grid-cols-4"}`}
-          >
-            {row.map((card) => (
-              <NumberCard
-                key={card.key}
-                label={card.label}
-                metricKey={card.key}
-                values={values}
-                platform={platform}
-                deltas={deltas}
-                split={split}
-                compareName={compareName}
-                note={card.note}
-              />
-            ))}
-          </div>
+        .flat()
+        .filter((card) => known(card.key))
+        .map((card) => (
+          <NumberCard
+            key={card.key}
+            label={card.label}
+            metricKey={card.key}
+            values={values}
+            platform={platform}
+            deltas={deltas}
+            split={split}
+            compareName={compareName}
+            note={card.note}
+            share={card.share}
+          />
         ))}
     </section>
   );

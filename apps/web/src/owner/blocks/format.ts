@@ -23,6 +23,20 @@ export function formatRupees(paise: number | null | undefined): string {
   return `${sign}₹${rupees.format(Math.abs(paise) / 100)}`;
 }
 
+/** "₹4.8L" and "₹1.2Cr": the short form a card falls back to only when the full figure would not fit. */
+export function formatCompactValue(value: OwnerMetricValue | null | undefined): string {
+  if (value?.status !== "ok" || value.value == null) return "—";
+  if (value.unit !== "paise") return formatNumber(value.value, value.unit);
+  const rupeesValue = Math.abs(value.value) / 100;
+  const sign = value.value < 0 ? "−" : "";
+  const short = (amount: number, unit: string) =>
+    `${sign}₹${new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 }).format(Math.round(amount * 10) / 10)}${unit}`;
+  if (rupeesValue >= 1e7) return short(rupeesValue / 1e7, "Cr");
+  if (rupeesValue >= 1e5) return short(rupeesValue / 1e5, "L");
+  if (rupeesValue >= 1e3) return short(rupeesValue / 1e3, "K");
+  return formatValue(value);
+}
+
 export function formatNumber(value: number | null | undefined, unit: string): string {
   if (value == null) return "—";
   if (unit === "paise") return formatRupees(value);

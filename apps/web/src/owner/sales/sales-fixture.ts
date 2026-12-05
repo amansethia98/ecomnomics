@@ -62,7 +62,6 @@ function convert(list: OwnerMetricValue[], derived: boolean): OwnerMetricValue[]
     out.push(item);
     if (item.platform === "all") continue;
     const sales = find("gross_sales_paise", item.platform);
-    const orders = find("delivered_orders", item.platform);
     if (item.key === "payout_pct" && sales?.value != null && item.value != null) {
       // Payout money covers only the days that have settled.
       const share = sales.coverageDays ? item.coverageDays / sales.coverageDays : 0;
@@ -81,11 +80,11 @@ function convert(list: OwnerMetricValue[], derived: boolean): OwnerMetricValue[]
         copy(item, "charges_pct", "pct", "ratio", Math.round((item.value + 5.4) * 100) / 100),
       );
     }
+    const aov = find("gross_aov_paise", item.platform);
     if (
       derived &&
       item.key === "effective_discount_pct" &&
-      sales?.value != null &&
-      orders?.value &&
+      aov?.value != null &&
       item.value != null
     ) {
       out.push(
@@ -94,7 +93,7 @@ function convert(list: OwnerMetricValue[], derived: boolean): OwnerMetricValue[]
           "avg_discount_per_order_paise",
           "paise",
           "ratio",
-          Math.round(((sales.value / orders.value) * item.value) / 100),
+          Math.round((aov.value * item.value) / 100),
         ),
       );
     }

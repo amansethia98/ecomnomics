@@ -12,12 +12,12 @@ import type { MetricsPart, MetricsSource } from "../blocks/source";
 
 /**
  * How the Sales figure is shown across platforms. Zomato's sales and Swiggy's
- * net sales are not the same definition, so the default shows each platform on
- * its own and never adds them up. Change this one line to "total_with_note" to
- * show a combined total with a footnote saying the two are defined differently.
+ * net sales are not the same definition; the card shows one combined total with
+ * a footnote saying so, and a share bar for the two platforms. Change this one
+ * line to "per_platform" to show each platform on its own and never add them up.
  */
 export type SalesShownAs = "per_platform" | "total_with_note";
-export const SALES_SHOWN_AS: SalesShownAs = "per_platform";
+export const SALES_SHOWN_AS: SalesShownAs = "total_with_note";
 
 /** The one name the Sales screen draws; each platform's real key is read behind it. */
 export const SALES_KEY = "sales_paise";
@@ -118,11 +118,51 @@ function withTotal(values: OwnerMetricValue[]): OwnerMetricValue[] {
   return total ? [...values, total] : values;
 }
 
+const AOV_KEY = "aov_paise";
+const ORDERS_KEY = "delivered_orders";
+
+/**
+ * A combined average order value is total sales over total orders, and only
+ * where both cover the same days. Otherwise the two platforms stay side by side.
+ */
+function withCombinedAov(values: OwnerMetricValue[]): OwnerMetricValue[] {
+  if (values.some((value) => value.key === AOV_KEY && value.platform === "all")) return values;
+  const sales = values.find((value) => value.key === SALES_KEY && value.platform === "all");
+  const orders = values.find((value) => value.key === ORDERS_KEY && value.platform === "all");
+  const money = okNumber(sales);
+  const count = okNumber(orders);
+  if (!sales || !orders || money == null || count == null || count <= 0) return values;
+  const same =
+    sales.expectedDays === orders.expectedDays &&
+    sales.missingDates.join() === orders.missingDates.join();
+  if (!same) return values;
+  return [...values, { ...sales, key: AOV_KEY, value: money / count, unit: "paise" }];
+}
+
+function combinedAovDelta(deltas: OwnerMetricDelta[]): OwnerMetricDelta | null {
+  const sales = deltas.find((item) => item.key === SALES_KEY && item.platform === "all");
+  const orders = deltas.find((item) => item.key === ORDERS_KEY && item.platform === "all");
+  if (!sales || !orders || sales.current == null || !orders.current) return null;
+  const current = sales.current / orders.current;
+  const comparison =
+    sales.comparison != null && orders.comparison ? sales.comparison / orders.comparison : null;
+  const delta = comparison == null ? null : current - comparison;
+  return {
+    key: AOV_KEY,
+    platform: "all",
+    current,
+    comparison,
+    delta,
+    deltaPct: comparison ? (delta ?? 0) / comparison : null,
+    contribution: null,
+  };
+}
+
 /** Turns one read from the service into what the Sales screen draws. Sales per platform; a total only when asked. */
 export function shapeSales(part: MetricsPart, shown: SalesShownAs): MetricsPart {
   const total = shown === "total_with_note";
   const values = (list: OwnerMetricValue[]) =>
-    total ? withTotal(rekeyList(list)) : rekeyList(list);
+    total ? withCombinedAov(withTotal(rekeyList(list))) : rekeyList(list);
   const point = (item: OwnerMetricsSeriesPoint): OwnerMetricsSeriesPoint => ({
     ...item,
     values: values(item.values),
@@ -133,7 +173,10 @@ export function shapeSales(part: MetricsPart, shown: SalesShownAs): MetricsPart 
     deltas: (() => {
       const list = rekeyList(part.compare.deltas);
       const sum = total ? sumDeltas(list.filter((delta) => delta.key === SALES_KEY)) : null;
-      return sum ? [...list, sum] : list;
+      const joined = sum ? [...list, sum] : list;
+      const aov = total && !joined.some((d) => d.key === AOV_KEY && d.platform === "all");
+      const combined = aov ? combinedAovDelta(joined) : null;
+      return combined ? [...joined, combined] : joined;
     })(),
   };
   return {

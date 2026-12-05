@@ -291,8 +291,10 @@ describe("number card", () => {
     expect(delta).toMatch(/\+14\.4%/);
     expect(delta).toContain("vs last period");
     const payout = host.querySelector("[data-metric='payout_pct']");
-    expect(payout?.textContent).toContain("Zomato");
-    expect(payout?.textContent).toContain("Swiggy");
+    const named = [...(payout?.querySelectorAll("[data-platform-line] [aria-label]") ?? [])].map(
+      (dot) => dot.getAttribute("aria-label"),
+    );
+    expect(named).toEqual(["Zomato", "Swiggy"]);
     expect(payout?.querySelector("[data-testid='card-value']")).toBeNull();
   });
 
