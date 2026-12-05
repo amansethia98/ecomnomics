@@ -60,7 +60,12 @@ for (const width of [1280, 390]) {
       );
       expect(both.both).toBe(true);
       expect(both.figure).toContain("₹");
-      expect(both.fade).toBe("opacity");
+      // The fade runs over the next frames; a slow runner may read before the first one.
+      await expect
+        .poll(() =>
+          page.evaluate(() => (window as unknown as { __seen: { fade: string } }).__seen.fade),
+        )
+        .toBe("opacity");
       await expect(page.getByTestId("skeleton-exit")).toHaveCount(0, { timeout: 1500 });
     });
 
