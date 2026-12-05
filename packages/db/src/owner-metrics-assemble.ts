@@ -59,6 +59,15 @@ const DERIVED_DEPENDENCIES: Record<string, readonly string[]> = {
   fees_incl_gst_paise: ["commission_paise", "platform_fees_paise", "taxes_paise"],
   ops_aov_paise: ["ops_sales_paise", "delivered_orders"],
   gross_aov_paise: ["gross_sales_paise", "delivered_orders"],
+  charges_pct: ["commission_paise", "platform_fees_paise", "taxes_paise", "gross_sales_paise"],
+  commission_pct: ["commission_paise", "gross_sales_paise"],
+  avg_discount_per_order_paise: ["discount_paise", "delivered_orders"],
+  ad_days: ["ad_spend_paise", "gross_sales_paise"],
+  avg_ad_spend_per_ad_day_paise: ["ad_spend_paise", "gross_sales_paise"],
+  ad_day_sales_paise: ["ad_spend_paise", "gross_sales_paise"],
+  non_ad_day_sales_paise: ["ad_spend_paise", "gross_sales_paise"],
+  weekday_sales_paise: ["gross_sales_paise"],
+  weekend_sales_paise: ["gross_sales_paise"],
 };
 
 const NOT_PUBLISHED = {
@@ -2495,8 +2504,28 @@ function describeKey(key: string): KeyShape | undefined {
       crossPlatform: false,
       platforms: ["zomato", "swiggy"],
     },
+    charges_pct: ratioShape(false),
+    commission_pct: ratioShape(false),
+    avg_discount_per_order_paise: rebuiltShape("paise"),
+    ad_days: rebuiltShape("count"),
+    avg_ad_spend_per_ad_day_paise: rebuiltShape("paise"),
+    ad_day_sales_paise: rebuiltShape("paise"),
+    non_ad_day_sales_paise: rebuiltShape("paise"),
+    weekday_sales_paise: { ...rebuiltShape("paise"), kind: "sum" },
+    weekend_sales_paise: { ...rebuiltShape("paise"), kind: "sum" },
   };
   return derived[key];
+}
+
+/** Rebuilt per platform from day facts; never added across outlets or platforms. */
+function rebuiltShape(unit: OwnerMetricValue["unit"]): KeyShape {
+  return {
+    unit,
+    kind: "ratio",
+    accuracy: "exact",
+    crossPlatform: false,
+    platforms: ["zomato", "swiggy"],
+  };
 }
 
 function ratioShape(crossPlatform: boolean): KeyShape {
