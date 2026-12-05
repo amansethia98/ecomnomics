@@ -339,6 +339,22 @@ export function periodLabel(point: Pick<OwnerMetricsSeriesPoint, "from" | "to">)
     : `${shortDay(point.from)}–${shortDay(through)}`;
 }
 
+/**
+ * A short axis label that never runs into its neighbour: the month ("Nov") on a
+ * monthly chart, the first day ("23 Nov") on a weekly or daily one. The full
+ * range is in the chart's tooltip and the table.
+ */
+export function periodShortLabel(
+  point: Pick<OwnerMetricsSeriesPoint, "from" | "to">,
+  grain: string | null | undefined,
+): string {
+  if (grain === "month") {
+    const month = Number(point.from.split("-")[1] ?? 1);
+    return SHORT_MONTHS[month - 1] ?? "";
+  }
+  return shortDay(point.from);
+}
+
 /** "2–4 Dec", "28 Dec–2 Jan" or "4 Dec" for sorted ISO days; separate runs are joined with a comma. */
 export function dayRange(days: readonly string[]): string {
   const sorted = [...new Set(days)].sort();

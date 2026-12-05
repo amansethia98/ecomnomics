@@ -239,9 +239,11 @@ div.ecomnomics > aside {
   font-variant-numeric: tabular-nums;
 }
 .ecomnomics .owner-tooltip {
-  background: var(--owner-tooltip);
+  /* Solid, never see-through: the token's colour without its transparency. */
+  background: rgb(from var(--owner-tooltip) r g b / 1);
   color: var(--owner-tooltip-ink);
   border-radius: 0.75rem;
+  box-shadow: 0 10px 28px rgb(14 23 38 / 0.28);
 }
 
 /* No blur available, or the person asked for less transparency: solid surfaces. */
@@ -334,4 +336,20 @@ div.ecomnomics > aside {
 }
 .ecomnomics .owner-chart-part-label {
   font-style: italic;
+}
+/* A part bucket's own marker, off the line: a faint dashed guide and an open ring. */
+.ecomnomics .owner-chart-part-guide {
+  stroke: var(--owner-ink3);
+  stroke-width: 1;
+  stroke-dasharray: 2 4;
+  opacity: 0.45;
+}
+.ecomnomics .owner-chart-part-guide[data-active] {
+  opacity: 0.9;
+}
+
+@supports not (color: rgb(from red r g b)) {
+  .ecomnomics .owner-tooltip {
+    background: var(--owner-tooltip);
+  }
 }

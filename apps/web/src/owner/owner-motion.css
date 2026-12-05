@@ -63,32 +63,7 @@
 .ecomnomics .owner-enter {
   animation: owner-rise var(--owner-dur) var(--owner-spring) both;
 }
-/* The headline cards arrive one after another, capped so the last is never more than 210 ms late. */
-.ecomnomics .owner-kpi-grid > .owner-kpi:not(.owner-kpi-skel) {
-  animation: owner-settle var(--owner-dur) var(--owner-ease-out) both;
-}
-.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(2) {
-  animation-delay: 30ms;
-}
-.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(3) {
-  animation-delay: 60ms;
-}
-.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(4) {
-  animation-delay: 90ms;
-}
-.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(5) {
-  animation-delay: 120ms;
-}
-.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(6) {
-  animation-delay: 150ms;
-}
-.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(7) {
-  animation-delay: 180ms;
-}
-.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(n + 8) {
-  animation-delay: 210ms;
-}
-
+/* The headline cards arrive one after another: Motion staggers them (blocks/owner-motion.tsx). */
 /* Cards answer a pointer: a small lift and a light highlight that slides in; a press sinks. */
 .ecomnomics .owner-kpi,
 .ecomnomics .owner-card {
@@ -240,29 +215,7 @@
   backdrop-filter: blur(14px) saturate(140%);
   -webkit-backdrop-filter: blur(14px) saturate(140%);
 }
-/* Skeleton to data: the data is in the page at once; the skeleton fades away over it and the cards settle in. */
-.ecomnomics .owner-crossfade {
-  position: relative;
-}
-.ecomnomics .owner-skel-exit {
-  position: absolute;
-  inset: 0;
-  z-index: 2;
-  pointer-events: none;
-  overflow: hidden;
-  animation: owner-skel-out 300ms var(--owner-ease-out) both;
-}
-@keyframes owner-skel-out {
-  to {
-    opacity: 0;
-    transform: scale(1.01);
-  }
-}
-@keyframes owner-skel-fade {
-  to {
-    opacity: 0;
-  }
-}
+/* Skeleton to data: a Motion crossfade in one grid cell (sales-screen.tsx), opacity only. */
 @keyframes owner-settle {
   from {
     opacity: 0;
@@ -276,10 +229,6 @@
 .ecomnomics .owner-settle {
   animation: owner-settle 320ms var(--owner-ease-out) both;
   animation-delay: calc(var(--i, 0) * 40ms);
-}
-/* A module that comes in on a filter change fades and rises into the room the others made for it. */
-.ecomnomics .owner-module-in {
-  animation: owner-rise var(--owner-dur) var(--owner-ease-out) both;
 }
 .ecomnomics .owner-loading-caption {
   margin: 0;
@@ -506,8 +455,7 @@
 
 /* Reduce motion: nothing moves. Arrivals become a plain fade, skeletons hold still, the bot is a still picture. */
 @media (prefers-reduced-motion: reduce) {
-  .ecomnomics .owner-enter,
-  .ecomnomics .owner-kpi-grid > .owner-kpi:not(.owner-kpi-skel) {
+  .ecomnomics .owner-enter {
     animation: owner-fade 200ms linear both;
     animation-delay: 0s;
   }
@@ -538,13 +486,9 @@
     opacity: 0.5;
   }
   .ecomnomics .owner-loading-well,
-  .ecomnomics .owner-settle,
-  .ecomnomics .owner-module-in {
+  .ecomnomics .owner-settle {
     animation: owner-fade 200ms linear both;
     animation-delay: 0s;
-  }
-  .ecomnomics .owner-skel-exit {
-    animation: owner-skel-fade 200ms linear both;
   }
   .ecomnomics .owner-bot *,
   .ecomnomics .owner-bot[data-state] * {

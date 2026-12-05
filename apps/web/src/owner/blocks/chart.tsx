@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { PlatformDot } from "../marks";
 import type { NamedPlatform } from "./format";
-import { formatNumber } from "./format";
+import { formatCompactValue, formatNumber } from "./format";
 import { toneClass, usePlatformName } from "./platforms";
 
 /** Platforms named in a chart's legend before "+N more". */
@@ -60,6 +60,110 @@ export function labelSlots(count: number, limit = 6): number[] {
   const slots: number[] = [];
   for (let index = count - 1; index >= 0; index -= every) slots.unshift(index);
   return slots;
+}
+
+/** About how wide a 12px axis label is, when the page cannot measure it (tests). */
+const CHAR_WIDTH = 6.8;
+/** Space kept between two axis labels. */
+const LABEL_GAP = 10;
+
+let measureContext: CanvasRenderingContext2D | null | undefined;
+/** The width of an axis label at its real size (12px Figtree). */
+export function labelWidth(text: string): number {
+  if (measureContext === undefined) {
+    try {
+      measureContext =
+        typeof document === "undefined" ||
+        typeof navigator === "undefined" ||
+        /jsdom/i.test(navigator.userAgent)
+          ? null
+          : (document.createElement("canvas").getContext("2d") ?? null);
+    } catch {
+      measureContext = null;
+    }
+  }
+  if (measureContext) {
+    measureContext.font = '500 12px "Figtree Variable", Figtree, system-ui, sans-serif';
+    return Math.ceil(measureContext.measureText(text).width);
+  }
+  return Math.ceil(text.length * CHAR_WIDTH);
+}
+
+export interface AxisLabel {
+  index: number;
+  x: number;
+  anchor: "start" | "middle" | "end";
+  /** Left and right edge of the drawn text. */
+  left: number;
+  right: number;
+}
+
+/**
+ * Which period labels to print on the x axis, and where, so that no two ever
+ * touch: the newest is always kept, then older ones walking back, each only if
+ * it clears the last one kept by a gap. A label at an edge is anchored inward so
+ * it stays inside the drawing. Works for any number of periods at any width.
+ */
+export function axisLabels(
+  labels: readonly string[],
+  centre: (index: number) => number,
+  bounds: { left: number; right: number },
+  measure: (text: string) => number = labelWidth,
+): AxisLabel[] {
+  const kept: AxisLabel[] = [];
+  for (let index = labels.length - 1; index >= 0; index -= 1) {
+    const width = measure(labels[index] ?? "");
+    const x = centre(index);
+    let left = x - width / 2;
+    let anchor: AxisLabel["anchor"] = "middle";
+    if (left + width > bounds.right) {
+      anchor = "end";
+      left = Math.min(bounds.right, x + width / 2) - width;
+    }
+    if (left < bounds.left) {
+      anchor = "start";
+      left = Math.max(bounds.left, x - width / 2);
+    }
+    const right = left + width;
+    const textX = anchor === "middle" ? x : anchor === "end" ? right : left;
+    const previous = kept[0];
+    if (previous && right + LABEL_GAP > previous.left) continue;
+    kept.unshift({ index, x: textX, anchor, left, right });
+  }
+  return kept;
+}
+
+/**
+ * The words over part buckets ("so far · ₹4.2L", "part month"), placed like the
+ * axis labels so they never touch: with their figures if all fit, else the words
+ * alone, else the newest ones that fit.
+ */
+export function partLabels(
+  items: ReadonlyArray<{ index: number; full: string; word: string }>,
+  centre: (index: number) => number,
+  bounds: { left: number; right: number },
+  measure: (text: string) => number = labelWidth,
+): Array<AxisLabel & { text: string }> {
+  const place = (texts: string[]) =>
+    axisLabels(texts, (at) => centre(items[at]?.index ?? 0), bounds, measure).map((label) => ({
+      ...label,
+      text: texts[label.index] ?? "",
+      index: items[label.index]?.index ?? 0,
+    }));
+  const full = place(items.map((item) => item.full));
+  if (full.length === items.length) return full;
+  return place(items.map((item) => item.word));
+}
+
+/** A figure in its short form (₹4.2L) for a label at the top of a chart. */
+function formatShort(value: number, unit: string): string {
+  return formatCompactValue({
+    key: "",
+    platform: "all",
+    unit,
+    value,
+    status: "ok",
+  } as unknown as Parameters<typeof formatCompactValue>[0]);
 }
 
 /** A smooth path through the points (monotone cubic, so it never overshoots a peak or dips below a trough). */
@@ -129,9 +233,12 @@ export function TrendChart({
   width: fallbackWidth = 640,
   partial,
   partialWords,
+  shortLabels,
 }: {
   title: string;
   labels: readonly string[];
+  /** Short axis labels ("Nov", "23 Nov"); the full labels stay in the tooltip. */
+  shortLabels?: readonly string[];
   lines: readonly ChartLine[];
   unit: string;
   kind?: "bar" | "line" | "area";
@@ -152,8 +259,12 @@ export function TrendChart({
   const { box, width } = useDrawWidth(fallbackWidth);
   const narrow = width < 480;
   const height = narrow ? 220 : 270;
+  // A part bucket (the month so far) is never put on the value scale next to whole
+  // ones: it would only ever read as a dip. It gets a marker of its own instead.
+  const hasWhole = labels.some((_, index) => !partial?.[index]);
+  const offLine = (index: number) => Boolean(partial?.[index]) && hasWhole;
   const known = lines.flatMap((line) =>
-    line.values.filter((value): value is number => value != null),
+    line.values.filter((value, index): value is number => value != null && !offLine(index)),
   );
   const rawMin = Math.min(0, ...known);
   const top = known.length === 0 ? 1 : niceCeil(Math.max(...known, 0));
@@ -307,7 +418,7 @@ export function TrendChart({
               const lineTone = tone("owner-chart", line);
               if (kind === "bar") {
                 return line.values.map((value, index) =>
-                  value == null ? null : (
+                  value == null || offLine(index) ? null : (
                     <rect
                       key={`${line.id}:${labels[index] ?? index}`}
                       x={
@@ -333,11 +444,11 @@ export function TrendChart({
                   ),
                 );
               }
-              // Whole buckets make the solid line; a part bucket is left out of it.
+              // Whole buckets make the line; a part bucket is never on it (it would read as a dip).
               const segments: Array<Array<readonly [number, number]>> = [];
               let run: Array<readonly [number, number]> = [];
               line.values.forEach((value, index) => {
-                if (value == null || isPart(index)) {
+                if (value == null || offLine(index)) {
                   if (run.length) segments.push(run);
                   run = [];
                 } else {
@@ -346,17 +457,6 @@ export function TrendChart({
               });
               if (run.length) segments.push(run);
               const base = y(Math.max(bottom, 0));
-              // Each part bucket is joined to its whole neighbour by a faded dashed stroke.
-              const partLinks = line.values.flatMap((value, index) => {
-                if (value == null || !isPart(index)) return [];
-                const neighbour = [index - 1, index + 1].find(
-                  (other) => line.values[other] != null && !isPart(other),
-                );
-                const end = [x(index), y(value)] as const;
-                if (neighbour == null) return [{ index, from: end, to: end }];
-                const from = [x(neighbour), y(line.values[neighbour] as number)] as const;
-                return [{ index, from, to: end }];
-              });
               return (
                 <g key={line.id}>
                   {segments.map((segment) => {
@@ -373,48 +473,75 @@ export function TrendChart({
                           />
                         ) : null}
                         <path d={path} className={`owner-chart-line ${lineTone}`} />
+                        {segment.length === 1 && start ? (
+                          <circle
+                            cx={start[0]}
+                            cy={start[1]}
+                            r={3}
+                            className={`owner-chart-dot ${lineTone}`}
+                          />
+                        ) : null}
                       </g>
                     );
                   })}
-                  {partLinks.map((link) => (
-                    <g key={`part:${link.index}`} data-part={partial?.[link.index] ?? undefined}>
-                      <line
-                        x1={link.from[0]}
-                        y1={link.from[1]}
-                        x2={link.to[0]}
-                        y2={link.to[1]}
-                        className={`owner-chart-line owner-chart-line-part ${lineTone}`}
-                      />
-                      <circle
-                        cx={link.to[0]}
-                        cy={link.to[1]}
-                        r={3.5}
-                        className={`owner-chart-dot owner-chart-dot-part ${lineTone}`}
-                      />
-                    </g>
-                  ))}
                 </g>
               );
             })}
           </g>
-          {/* One label per part bucket, at the top of the plot so it never sits on a line. */}
+          {/*
+            A part bucket (the month so far, or one the range cuts) gets its own marker off the
+            line: a faint dashed guide through its slot, under its word and (one line) its figure
+            so far. It is never drawn as a point on the line, so it can never look like a dip.
+          */}
+          {(partial ?? []).map((mark, index) =>
+            mark && offLine(index) ? (
+              <g
+                key={`part:${labels[index] ?? index}`}
+                data-part={mark}
+                data-testid="chart-part-marker"
+                className="owner-chart-part"
+              >
+                <line
+                  x1={x(index)}
+                  x2={x(index)}
+                  y1={pad.top}
+                  y2={pad.top + plotH}
+                  className="owner-chart-part-guide"
+                  data-active={tip === index || undefined}
+                />
+              </g>
+            ) : null,
+          )}
+          {/* One word per part bucket, at the top of the plot so it never sits on a line. */}
           {partialWords
-            ? (partial ?? []).map((mark, index) =>
-                mark ? (
-                  <text
-                    key={`part-label:${index}`}
-                    x={Math.min(width - pad.right, Math.max(pad.left, x(index)))}
-                    y={pad.top - 8}
-                    textAnchor={index === count - 1 ? "end" : index === 0 ? "start" : "middle"}
-                    className="owner-chart-tick owner-chart-part-label"
-                    data-testid="chart-part-label"
-                  >
-                    {mark === "so_far" ? partialWords.soFar : partialWords.part}
-                  </text>
-                ) : null,
-              )
+            ? partLabels(
+                (partial ?? []).flatMap((mark, index) => {
+                  if (!mark) return [];
+                  const word = mark === "so_far" ? partialWords.soFar : partialWords.part;
+                  const value = lines[0]?.values[index];
+                  const full =
+                    offLine(index) && lines.length === 1 && value != null
+                      ? `${word} · ${formatShort(value, unit)}`
+                      : word;
+                  return [{ index, full, word }];
+                }),
+                x,
+                // Inside the plot's width, clear of the value labels on the left.
+                { left: pad.left, right: width - 2 },
+              ).map((label) => (
+                <text
+                  key={`part-label:${labels[label.index] ?? label.index}`}
+                  x={label.x}
+                  y={pad.top - 8}
+                  textAnchor={label.anchor}
+                  className="owner-chart-tick owner-chart-part-label"
+                  data-testid="chart-part-label"
+                >
+                  {label.text}
+                </text>
+              ))
             : null}
-          {kind !== "bar" && tip != null
+          {kind !== "bar" && tip != null && !offLine(tip)
             ? lines.map((line) => {
                 const value = line.values[tip];
                 return value == null ? null : (
@@ -428,16 +555,16 @@ export function TrendChart({
                 );
               })
             : null}
-          {labelSlots(count, Math.max(2, Math.floor(plotW / 84))).map((index) => (
+          {axisLabels(shortLabels ?? labels, x, { left: 2, right: width - 2 }).map((label) => (
             <text
-              key={labels[index] ?? index}
-              x={x(index)}
+              key={labels[label.index] ?? label.index}
+              x={label.x}
               y={height - 9}
-              textAnchor={index === count - 1 && count > 1 ? "end" : "middle"}
+              textAnchor={label.anchor}
               className="owner-chart-tick"
               data-testid="chart-x-label"
             >
-              {labels[index]}
+              {(shortLabels ?? labels)[label.index]}
             </text>
           ))}
         </svg>

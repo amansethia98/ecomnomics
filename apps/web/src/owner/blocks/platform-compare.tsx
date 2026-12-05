@@ -120,14 +120,12 @@ export function PlatformCompare({
               {shown.map((metric) => {
                 const value = figure(name, metric);
                 return (
-                  <div
-                    key={metric.key}
-                    className="flex min-w-0 flex-col gap-1"
-                    data-metric={metric.key}
-                  >
-                    <dt className="text-body owner-quiet">{metric.label}</dt>
+                  <div key={metric.key} className="owner-platform-cell" data-metric={metric.key}>
+                    <dt className="text-body owner-quiet" title={metric.label}>
+                      {metric.label}
+                    </dt>
                     <dd
-                      className="owner-truncate text-body-lg font-medium tabular-nums"
+                      className="text-body-lg font-medium tabular-nums"
                       title={okNumber(value) == null ? undefined : formatValue(value)}
                     >
                       {okNumber(value) == null ? (

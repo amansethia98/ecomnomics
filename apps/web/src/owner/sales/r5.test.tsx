@@ -30,7 +30,8 @@ import { TrendChart } from "../blocks/chart";
 import { metricValue } from "../blocks/fixtures";
 import { partialKind } from "../blocks/format";
 import { forgetWake } from "../blocks/loader";
-import { forgetShownFigures, roundForUnit, useCountUp } from "../blocks/motion";
+import { forgetShownFigures, roundForUnit, useRollFrom } from "../blocks/motion";
+import { blockIn, CARD_STAGGER, cardIn, cardsIn, moduleIn } from "../blocks/owner-motion";
 import type { MetricsSource } from "../blocks/source";
 import { WeekTable } from "../blocks/week-table";
 import { EcomBot, nextBlink } from "../bot-mark";
@@ -151,38 +152,39 @@ describe("2 · skeleton to data is a crossfade, and the data never waits for it"
     expect(host.querySelector("[data-testid='skeleton-exit']")).toBeNull();
   });
   it("the fade and the card entrance animate only opacity and transform, and stagger", () => {
-    const css = read("apps/web/src/owner/owner-motion.css");
-    const frame = (name: string) =>
-      css.match(new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`))?.[1] ?? "";
-    for (const name of ["owner-skel-out", "owner-settle"]) {
-      const body = frame(name);
-      expect(body).not.toBe("");
-      const props = [...body.matchAll(/([a-z-]+):/g)].map((match) => match[1]);
-      expect(props.every((prop) => prop === "opacity" || prop === "transform")).toBe(true);
+    // Motion variants: every animated key is opacity or a transform (x, y, scale).
+    for (const variants of [blockIn, cardIn, cardsIn, moduleIn]) {
+      for (const state of Object.values(variants)) {
+        const keys = Object.keys(state as object).filter(
+          (key) => key !== "transition" && key !== "transitionEnd",
+        );
+        for (const key of keys) expect(["opacity", "x", "y", "scale"]).toContain(key);
+      }
     }
-    expect(css).toMatch(/\.owner-skel-exit \{[^}]*animation: owner-skel-out 300ms/);
-    expect(css).toMatch(
-      /\.owner-kpi-grid > \.owner-kpi:not\(\.owner-kpi-skel\) \{\s*animation: owner-settle/,
-    );
-    expect(css).toMatch(/\.owner-kpi-grid > \.owner-kpi:nth-child\(2\) \{\s*animation-delay: 30ms/);
+    expect(CARD_STAGGER).toBeGreaterThan(0);
+    expect(JSON.stringify(cardsIn.shown)).toContain("staggerChildren");
+    const css = read("apps/web/src/owner/owner-motion.css").replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(css).not.toMatch(/transition:\s*all/);
   });
 });
 
 describe("3 · a module that comes or goes on a filter change moves, it does not jump", () => {
-  it("Platform comparison and the period block are FLIP targets; a coming module fades in", async () => {
+  it("Platform comparison and the period block are layout-animated; a coming module fades in", async () => {
     media();
     const host = render(<SalesScreen source={salesFixtureSource()} />);
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 60));
     });
-    const compare = host.querySelector("[data-flip='platforms']");
-    expect(compare?.className).toContain("owner-module-in");
+    const compare = host.querySelector("[data-testid='platforms-module']");
     expect(compare?.querySelector("[data-testid='platform-compare']")).not.toBeNull();
-    expect(host.querySelector("[data-flip='period']")).not.toBeNull();
-    expect(host.querySelector("[data-flip='kpis']")).not.toBeNull();
+    expect(host.querySelector("[data-testid='period-module']")).not.toBeNull();
     const source = read("apps/web/src/owner/sales/sales-screen.tsx");
-    // Offsets are read once per change and only transform is written: no height animation.
-    expect(source).toMatch(/element\.animate\(\[\{ transform: `translateY/);
+    // Motion moves the blocks below with a transform (layout="position"), and the
+    // comparison leaves and comes back with a fade while the rest moves up or down.
+    expect(source).toMatch(/<AnimatePresence initial=\{false\} mode="popLayout">/);
+    expect(source.match(/layout=\{layout\}/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(source).toMatch(/const layout = still \? undefined : \("position" as const\)/);
+    expect(source).toContain("<LayoutGroup>");
     expect(source).not.toMatch(/style\.height/);
   });
 });
@@ -194,30 +196,22 @@ describe("4 · the roll is rounded to the metric's format and goes old → new, 
     expect(roundForUnit(23.456, "pct")).toBe(23.5);
   });
   function Probe({ target }: { target: number }) {
-    const { value } = useCountUp(target, 400, { unit: "count", memo: "orders:all" });
+    const value = useRollFrom(target, "orders:all");
     return <p data-testid="n">{value}</p>;
   }
-  it("a redrawn card rolls from the figure it showed to the new one, with whole numbers only", () => {
+  it("a redrawn card rolls from the figure it showed to the new one, never from 0", () => {
     media();
+    forgetShownFigures();
     const tick = frames();
     const host = render(<Probe target={1603} />);
-    for (let step = 0; step < 30; step += 1) tick(20);
     expect(host.textContent).toBe("1603");
     act(() => root?.unmount());
-    // The filter changes: the card is drawn again with a smaller figure.
+    // The filter changes: the card is drawn again with a smaller figure. It starts from
+    // the figure it showed, and NumberFlow rolls the digits to the new one.
     const again = render(<Probe target={840} />);
-    const seen: number[] = [Number(again.textContent)];
-    for (let step = 0; step < 30; step += 1) {
-      tick(20);
-      seen.push(Number(again.textContent));
-    }
-    expect(seen[0]).toBe(1603);
-    expect(seen.at(-1)).toBe(840);
-    for (const value of seen) {
-      expect(Number.isInteger(value)).toBe(true);
-      expect(value).toBeGreaterThanOrEqual(840);
-      expect(value).toBeLessThanOrEqual(1603);
-    }
+    expect(again.textContent).toBe("1603");
+    tick(20);
+    expect(again.textContent).toBe("840");
   });
 });
 
@@ -432,7 +426,7 @@ describe("11 · the running month is marked 'so far', not drawn as a dip", () =>
       }),
     ).toBeNull();
   });
-  it("the chart joins a part bucket with a faded dashed segment and labels it", () => {
+  it("a part bucket is a marker off the line, never a dip", () => {
     media();
     const host = render(
       <TrendChart
@@ -446,11 +440,10 @@ describe("11 · the running month is marked 'so far', not drawn as a dip", () =>
         partialWords={{ soFar: "so far", part: "part month" }}
       />,
     );
-    expect(host.querySelector(".owner-chart-line-part")).not.toBeNull();
-    expect(host.querySelector("[data-testid='chart-part-label']")?.textContent).toBe("so far");
-    expect(read("apps/web/src/owner/owner-glass.css")).toMatch(
-      /\.owner-chart-line-part \{[^}]*stroke-dasharray/,
-    );
+    // No dashed dip: the line ends at the last whole month, and the running month is a marker.
+    expect(host.querySelector(".owner-chart-line-part")).toBeNull();
+    expect(host.querySelector("[data-testid='chart-part-marker']")).not.toBeNull();
+    expect(host.querySelector("[data-testid='chart-part-label']")?.textContent).toContain("so far");
   });
 });
 

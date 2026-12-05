@@ -374,12 +374,16 @@ function DesktopTable({
             ) : null}
             {series.map((point) => (
               <th key={point.from} scope="col" className="owner-col-period text-right">
-                {periodLabel(point)}
-                {partLabel(point) ? (
-                  <span className="owner-part-week block text-label font-normal">
-                    {partLabel(point)}
-                  </span>
-                ) : null}
+                {/* Two set lines: the range, then its qualifier (an empty line keeps its height, so every heading lines up). */}
+                <span className="owner-period-range" data-testid="period-range">
+                  {periodLabel(point)}
+                </span>
+                <span
+                  className="owner-period-qualifier owner-part-week text-label font-normal"
+                  data-testid="period-qualifier"
+                >
+                  {partLabel(point)}
+                </span>
               </th>
             ))}
           </tr>

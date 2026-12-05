@@ -95,8 +95,10 @@ describe("2. compare-with changes the figures", () => {
   it("shows a change per platform on All, and none with No comparison", async () => {
     const host = await renderPage();
     const sales = host.querySelector("[data-metric='gross_sales_paise']");
-    // Side by side: one change under each platform's figure, on the card's one change row.
-    expect(sales?.querySelectorAll(".owner-kpi-change [data-testid='card-delta']")).toHaveLength(2);
+    // Side by side: each platform's line carries its own change.
+    expect(
+      sales?.querySelectorAll(".owner-kpi-line-change [data-testid='card-delta']"),
+    ).toHaveLength(2);
     expect(
       host.querySelector("[data-metric='payout_pct'] [data-testid='card-delta']"),
     ).not.toBeNull();

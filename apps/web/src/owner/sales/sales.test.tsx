@@ -110,7 +110,8 @@ describe("Sales screen · the figures", () => {
     expect(css).toMatch(/\.owner-kpi-line \{[^}]*font-size: 1\.5rem/);
     // One rule sizes both values, so they cannot differ.
     expect(css.match(/^\.ecomnomics \.owner-kpi-line \{[^}]*font-size/gm)).toHaveLength(1);
-    expect(css).toMatch(/\.owner-kpi\[data-pair\] \.owner-kpi-hero \{[^}]*grid-row: 2 \/ 4/);
+    // The pair fills the number, change and bar rows; each line carries its own change.
+    expect(css).toMatch(/\.owner-kpi\[data-pair\] \.owner-kpi-hero \{[^}]*grid-row: 2 \/ 5/);
     // A narrow card never gets a smaller font: the stack keeps the same size.
     expect(css).not.toMatch(/data-pair\][^}]*font-size/);
   });
@@ -147,15 +148,12 @@ describe("Sales screen · the figures", () => {
 
   it("the grid is equal-size cards, four across and two on a phone, in the shared CSS", () => {
     const css = readFileSync("apps/web/src/owner/owner-base.css", "utf8");
-    expect(css).toMatch(/\.owner-kpi-grid \{[^}]*grid-auto-rows: 1fr/);
+    expect(css).toMatch(/\.owner-kpi-grid \{[^}]*grid-auto-rows: auto/);
     expect(css).toMatch(/repeat\(4, minmax\(0, 1fr\)\)/);
     expect(css).toMatch(/repeat\(2, minmax\(0, 1fr\)\)/);
-    // The card's rows have fixed heights; the hero is one size on every card.
-    // The footer row takes what is left and its text sits on the card's bottom edge,
-    // so every footer (an empty one too) shares one baseline across a row.
-    expect(css).toMatch(
-      /grid-template-rows: 1\.25rem 2\.25rem 1\.25rem 1\.5rem minmax\(2rem, 1fr\)/,
-    );
+    // Every row has a fixed height, the footer one line: every card is the same size at
+    // every width, with no empty bottom, and every footer sits on one line.
+    expect(css).toMatch(/grid-template-rows: 1\.25rem 2\.25rem 1\.25rem 1\.5rem 1rem;/);
     expect(css).toMatch(/\.owner-kpi-foot \{[^}]*align-self: end/);
     expect(css.match(/\.owner-kpi-value \{[^}]*font-size: 1\.75rem/)).not.toBeNull();
   });

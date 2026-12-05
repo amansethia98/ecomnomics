@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { Button } from "@rakazo/ui-web";
 import { Download } from "lucide-react";
+import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { PartialMark } from "../blocks/chart";
 import { TrendChart } from "../blocks/chart";
@@ -8,14 +9,21 @@ import { downloadXlsx, metricsSheet } from "../blocks/excel";
 import type { MetricsFilter } from "../blocks/filter";
 import { defaultFilter } from "../blocks/filter";
 import { FilterBar } from "../blocks/filter-bar";
-import { partialKind, periodLabel, seriesLines, shortDay } from "../blocks/format";
+import {
+  partialKind,
+  periodLabel,
+  periodShortLabel,
+  seriesLines,
+  shortDay,
+} from "../blocks/format";
 import { useGapText } from "../blocks/gap-text";
 import { KpiGrid } from "../blocks/kpi-grid";
-import { OwnerLoading, SalesSkeleton, useArrival } from "../blocks/loader";
-import { canAnimate } from "../blocks/motion";
+import { OwnerLoading, SalesStageSkeleton, useArrival } from "../blocks/loader";
 import { OverviewHeader } from "../blocks/overview-header";
+import { blockIn, canEnter, moduleIn, OwnerMotion } from "../blocks/owner-motion";
 import { PlatformCompare } from "../blocks/platform-compare";
 import { byPlatform, usePlatformName } from "../blocks/platforms";
+import { Tip } from "../blocks/reason";
 import type { MetricsSource } from "../blocks/source";
 import type { BlockView } from "../blocks/view-switch";
 import { ViewSwitch } from "../blocks/view-switch";
@@ -66,17 +74,78 @@ function SalesBody({ source }: { source: MetricsSource }) {
         ? t`The numbers could not be read.`
         : null;
   const arrival = useArrival(data);
+  // Reduced motion: blocks take their new place at once (fades only, no moves).
+  const still = useReducedMotion() === true;
+  const layout = still ? undefined : ("position" as const);
+  const { exiting, setExiting, arrivedNow } = useSkeletonExit(data != null);
   const nameOf = usePlatformName();
-  const exiting = useSkeletonExit(data != null);
-  const flipRef = useFlip([data, filter.platform, filter.period, view]);
+  const enter = canEnter();
+  const periodNames = {
+    daily: t`Daily`,
+    weekly: t`Weekly`,
+    monthly: t`Monthly`,
+    custom: t`Custom`,
+  };
+  const reset = () => {
+    setFilter(defaultFilter(today));
+    setView("table");
+    setResets((count) => count + 1);
+  };
+  /*
+   * The header, the data note's line and the filters are the same elements
+   * while the numbers load and after, so nothing above the cards moves. Below
+   * them, the skeleton (same card sizes, the bot's panel) and the figures share
+   * one grid cell and crossfade: the figures are in the page the moment they
+   * arrive and the skeleton fades off over them.
+   */
   if (!data) {
-    // No data yet: the skeleton and the waking bot. The moment there is data this is gone.
-    return notice ? (
-      <p className="py-4 text-body-sm text-muted-foreground" role="status">
-        {notice}
-      </p>
-    ) : (
-      <OwnerLoading skeleton={<SalesSkeleton />} />
+    return (
+      <OwnerMotion>
+        <div
+          className="owner-blocks flex flex-col gap-5 pt-2"
+          data-testid="sales-screen"
+          data-state="loading"
+        >
+          {notice ? (
+            <p className="owner-banner" role="status">
+              {notice}
+            </p>
+          ) : null}
+          <OverviewHeader
+            loading
+            periodName={periodNames[filter.period]}
+            from={filter.from}
+            to={filter.to}
+            compare={
+              filter.compare === "none" ? null : { name: t`Compared with`, from: "", to: "" }
+            }
+            outlets={source.context.outlets}
+            pickedOutlets={filter.outletIds}
+          />
+          <DataNote text={null} loading />
+          <FilterBar
+            value={filter}
+            today={today}
+            outlets={source.context.outlets}
+            platforms={source.context.platforms}
+            onChange={setFilter}
+            onReset={reset}
+          />
+          <div className="owner-stage">
+            <AnimatePresence initial={false}>
+              {notice ? null : (
+                <m.div
+                  key="skeleton"
+                  className="owner-stage-layer"
+                  exit={{ opacity: 0, transition: { duration: 0.32 } }}
+                >
+                  <OwnerLoading skeleton={<SalesStageSkeleton />} />
+                </m.div>
+              )}
+            </AnimatePresence>
+          </div>
+        </div>
+      </OwnerMotion>
     );
   }
 
@@ -164,13 +233,9 @@ function SalesBody({ source }: { source: MetricsSource }) {
     wow: t`vs week before`,
     mom: t`vs month before`,
   }[filter.compare];
-  const periodNames = {
-    daily: t`Daily`,
-    weekly: t`Weekly`,
-    monthly: t`Monthly`,
-    custom: t`Custom`,
-  };
   const labels = series.map((point) => periodLabel(point));
+  // Short axis labels ("Nov", "23 Nov"); the full range is in the tooltip.
+  const shortLabels = series.map((point) => periodShortLabel(point, data.metrics.grain));
   // The running month or week (and one the range cuts) is marked, not drawn as a dip.
   const partial: PartialMark[] = series.map(
     (point, index) =>
@@ -208,12 +273,11 @@ function SalesBody({ source }: { source: MetricsSource }) {
     ]);
 
   return (
-    <div className="owner-crossfade">
+    <OwnerMotion>
       <div
-        ref={flipRef}
         className="owner-blocks flex flex-col gap-5 pt-2"
         data-testid="sales-screen"
-        data-arrived={exiting ? "" : undefined}
+        data-state="ready"
       >
         {notice ? (
           <p className="owner-banner" role="alert">
@@ -229,194 +293,235 @@ function SalesBody({ source }: { source: MetricsSource }) {
           outlets={data.outlets}
           pickedOutlets={filter.outletIds}
         />
-        {dataNote ? (
-          <p
-            className="owner-note flex items-center gap-2 text-body-sm text-muted-foreground"
-            role="status"
-            data-testid="data-note"
-          >
-            <span className="owner-note-dot" aria-hidden="true" />
-            <span className="owner-note-text" title={dataNote}>
-              {dataNote}
-            </span>
-          </p>
-        ) : null}
+        <DataNote text={dataNote} />
         <FilterBar
           value={filter}
           today={data.today}
           outlets={data.outlets}
           platforms={data.platforms}
           onChange={setFilter}
-          onReset={() => {
-            setFilter(defaultFilter(today));
-            setView("table");
-            setResets((count) => count + 1);
-          }}
+          onReset={reset}
         />
-        <div data-flip="kpis">
-          <KpiGrid
-            label={t`Headline figures`}
-            rows={[
-              [
-                fair({ key: SALES_KEY, label: t`Sales`, note: salesNote, share: true }),
-                fair({ key: "delivered_orders", label: t`Orders`, share: true }),
-                fair({ key: "aov_paise", label: t`Average order value`, note: aovNote }),
-                fair({ key: "ad_spend_paise", label: t`Ad spend`, share: true }),
-              ],
-              [
-                fair({
-                  key: "net_payout_paise",
-                  label: t`Payout`,
-                  note: payoutNote,
-                  changeNote: settling ? t`Still settling` : undefined,
-                }),
-                fair({ key: "avg_discount_per_order_paise", label: t`Discount per order` }),
-                fair({ key: "charges_pct", label: t`Platform charges %` }),
-                fair({ key: "commission_pct", label: t`Commission %` }),
-              ],
-            ]}
-            values={values}
-            split={splitValues}
-            platform={platform}
-            deltas={deltas}
-            compareName={compareName}
-          />
-        </div>
-        {platform === "all" && data.platforms.length > 1 ? (
-          <div data-flip="platforms" className="owner-module-in">
-            <PlatformCompare
-              title={t`Platform comparison`}
-              byPlatform={splitValues}
-              platforms={data.platforms}
-              share={{ key: SALES_KEY, label: t`Sales` }}
-              metrics={[
-                { key: SALES_KEY, label: t`Sales` },
-                { key: "delivered_orders", label: t`Orders` },
-                { key: "ad_spend_paise", label: t`Ads` },
-                { key: "net_payout_paise", label: t`Payout` },
-                { key: "charges_pct", label: t`Charges %` },
-                { key: "commission_pct", label: t`Commission %` },
-                { key: "payout_pct", label: t`Payout %` },
-              ]}
-            />
-          </div>
-        ) : null}
-        <section className="flex flex-col gap-3" aria-label={t`By period`} data-flip="period">
-          <div className="flex flex-wrap items-end justify-between gap-2">
-            <ViewSwitch value={view} onChange={setView} />
-            <Button type="button" size="sm" variant="outline" onClick={exportExcel}>
-              <Download aria-hidden="true" className="size-4" />
-              {t`Download Excel`}
-            </Button>
-          </div>
-          <div key={`${view}-${arrival}`} className="owner-enter">
-            {view === "table" ? (
-              <WeekTable
-                key={resets}
-                rows={rows}
-                series={series}
+        <div className="owner-stage">
+          <AnimatePresence initial={false}>
+            {exiting ? (
+              <m.div
+                key="skeleton"
+                className="owner-stage-layer owner-stage-over"
+                aria-hidden="true"
+                data-testid="skeleton-exit"
+                initial={{ opacity: 1 }}
+                animate={{ opacity: 0, transition: { duration: 0.32 } }}
+                onAnimationComplete={() => setExiting(false)}
+              >
+                <SalesStageSkeleton />
+              </m.div>
+            ) : null}
+          </AnimatePresence>
+          <m.div
+            className="owner-stage-layer flex flex-col gap-5"
+            initial={enter && arrivedNow ? { opacity: 0 } : false}
+            animate={{ opacity: 1 }}
+          >
+            <LayoutGroup>
+              <KpiGrid
+                label={t`Headline figures`}
+                rows={[
+                  [
+                    fair({ key: SALES_KEY, label: t`Sales`, note: salesNote, share: true }),
+                    fair({ key: "delivered_orders", label: t`Orders`, share: true }),
+                    fair({ key: "aov_paise", label: t`Average order value`, note: aovNote }),
+                    fair({ key: "ad_spend_paise", label: t`Ad spend`, share: true }),
+                  ],
+                  [
+                    fair({
+                      key: "net_payout_paise",
+                      label: t`Payout`,
+                      note: payoutNote,
+                      changeNote: settling ? t`Still settling` : undefined,
+                    }),
+                    fair({ key: "avg_discount_per_order_paise", label: t`Discount per order` }),
+                    fair({ key: "charges_pct", label: t`Platform charges %` }),
+                    fair({ key: "commission_pct", label: t`Commission %` }),
+                  ],
+                ]}
+                values={values}
+                split={splitValues}
                 platform={platform}
-                platforms={data.platforms}
-                split={splitSeries}
-                today={data.today}
-                hourIst={data.hourIst}
-                grain={data.metrics.grain}
+                deltas={deltas}
+                compareName={compareName}
+                stagger={enter && arrivedNow}
               />
-            ) : (
-              <div className="grid gap-3 lg:grid-cols-3">
-                <TrendChart
-                  className="lg:col-span-2"
-                  title={t`Sales`}
-                  kind="area"
-                  labels={labels}
-                  lines={seriesLines(series, SALES_KEY, platform, data.platforms, splitSeries)}
-                  unit="paise"
-                  missingLabel={t`No figure for`}
-                  partial={partial}
-                  partialWords={partialWords}
-                />
-                <TrendChart
-                  title={t`Orders`}
-                  width={360}
-                  partial={partial}
-                  partialWords={partialWords}
-                  kind="line"
-                  labels={labels}
-                  lines={seriesLines(
-                    series,
-                    "delivered_orders",
-                    platform,
-                    data.platforms,
-                    splitSeries,
-                  )}
-                  unit="count"
-                  missingLabel={t`No figure for`}
-                />
-              </div>
-            )}
-          </div>
-        </section>
-      </div>
-      {exiting ? (
-        <div className="owner-skel-exit" aria-hidden="true" data-testid="skeleton-exit">
-          <SalesSkeleton />
+              <AnimatePresence initial={false} mode="popLayout">
+                {platform === "all" && data.platforms.length > 1 ? (
+                  <m.div
+                    key="platforms"
+                    layout={layout}
+                    variants={moduleIn}
+                    initial="hidden"
+                    animate="shown"
+                    exit="gone"
+                    data-testid="platforms-module"
+                  >
+                    <PlatformCompare
+                      title={t`Platform comparison`}
+                      byPlatform={splitValues}
+                      platforms={data.platforms}
+                      share={{ key: SALES_KEY, label: t`Sales` }}
+                      metrics={[
+                        { key: SALES_KEY, label: t`Sales` },
+                        { key: "delivered_orders", label: t`Orders` },
+                        { key: "ad_spend_paise", label: t`Ads` },
+                        { key: "net_payout_paise", label: t`Payout` },
+                        { key: "charges_pct", label: t`Charges %` },
+                        { key: "commission_pct", label: t`Commission %` },
+                        { key: "payout_pct", label: t`Payout %` },
+                      ]}
+                    />
+                  </m.div>
+                ) : null}
+              </AnimatePresence>
+              <m.section
+                layout={layout}
+                className="flex flex-col gap-3"
+                aria-label={t`By period`}
+                data-testid="period-module"
+              >
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <ViewSwitch value={view} onChange={setView} />
+                  <Button type="button" size="sm" variant="outline" onClick={exportExcel}>
+                    <Download aria-hidden="true" className="size-4" />
+                    {t`Download Excel`}
+                  </Button>
+                </div>
+                <div className="owner-stage">
+                  <AnimatePresence initial={false}>
+                    <m.div
+                      key={`${view}-${arrival}`}
+                      className="owner-stage-layer"
+                      variants={blockIn}
+                      initial="hidden"
+                      animate="shown"
+                      exit="gone"
+                      data-view={view}
+                    >
+                      {view === "table" ? (
+                        <WeekTable
+                          key={resets}
+                          rows={rows}
+                          series={series}
+                          platform={platform}
+                          platforms={data.platforms}
+                          split={splitSeries}
+                          today={data.today}
+                          hourIst={data.hourIst}
+                          grain={data.metrics.grain}
+                        />
+                      ) : (
+                        <div className="grid gap-3 lg:grid-cols-3">
+                          <TrendChart
+                            className="lg:col-span-2"
+                            title={t`Sales`}
+                            kind="area"
+                            labels={labels}
+                            shortLabels={shortLabels}
+                            lines={seriesLines(
+                              series,
+                              SALES_KEY,
+                              platform,
+                              data.platforms,
+                              splitSeries,
+                            )}
+                            unit="paise"
+                            missingLabel={t`No figure for`}
+                            partial={partial}
+                            partialWords={partialWords}
+                          />
+                          <TrendChart
+                            title={t`Orders`}
+                            width={360}
+                            partial={partial}
+                            partialWords={partialWords}
+                            kind="line"
+                            labels={labels}
+                            shortLabels={shortLabels}
+                            lines={seriesLines(
+                              series,
+                              "delivered_orders",
+                              platform,
+                              data.platforms,
+                              splitSeries,
+                            )}
+                            unit="count"
+                            missingLabel={t`No figure for`}
+                          />
+                        </div>
+                      )}
+                    </m.div>
+                  </AnimatePresence>
+                </div>
+              </m.section>
+            </LayoutGroup>
+          </m.div>
         </div>
-      ) : null}
-    </div>
+      </div>
+    </OwnerMotion>
   );
 }
 
-/** How long the skeleton takes to fade off the data (the CSS runs 300 ms; this is the clean-up). */
-export const SKELETON_EXIT_MS = 360;
+/** How long the skeleton takes to fade off the figures. */
+export const SKELETON_EXIT_MS = 320;
 
 /**
- * True for a moment after the data replaces the skeleton, so the skeleton can
- * fade off over the data. The data is already in the page underneath: nothing waits.
+ * True from the moment the figures replace the skeleton until the skeleton has
+ * faded off over them. The figures are already in the page underneath: nothing waits.
  */
-function useSkeletonExit(hasData: boolean): boolean {
+function useSkeletonExit(hasData: boolean) {
   const waited = useRef(!hasData);
   const [exiting, setExiting] = useState(false);
+  const [arrivedNow, setArrivedNow] = useState(false);
   if (!hasData) waited.current = true;
   useLayoutEffect(() => {
     if (!hasData || !waited.current) return;
     waited.current = false;
+    setArrivedNow(true);
+    if (!canEnter()) return;
     setExiting(true);
-    const timer = window.setTimeout(() => setExiting(false), SKELETON_EXIT_MS);
+    // A clean-up in case the fade never reports its end (a hidden tab).
+    const timer = window.setTimeout(() => setExiting(false), SKELETON_EXIT_MS + 400);
     return () => window.clearTimeout(timer);
   }, [hasData]);
-  return exiting;
+  return { exiting, setExiting, arrivedNow };
 }
 
 /**
- * Smooth module moves: when a filter adds or removes a module (Platform
- * comparison goes on a single platform), the modules that stay slide from their
- * old place to the new one with a transform (FLIP), so the page does not jump.
- * It reads offsets once per change and writes only `transform` through the Web
- * Animations API: no height animation and no layout thrash. Off under reduced motion.
+ * The page's one data note, on a line of its own that is always there (loading
+ * or not), so the filters and cards below never move. Long text is clamped; a
+ * tap or hover shows all of it.
  */
-function useFlip(deps: readonly unknown[]) {
-  const ref = useRef<HTMLDivElement>(null);
-  const last = useRef(new Map<string, number>());
-  useLayoutEffect(() => {
-    const root = ref.current;
-    if (!root) return;
-    const next = new Map<string, number>();
-    const moving: Array<[HTMLElement, number]> = [];
-    for (const element of root.querySelectorAll<HTMLElement>(":scope > [data-flip]")) {
-      const id = element.dataset.flip ?? "";
-      const top = element.offsetTop;
-      next.set(id, top);
-      const before = last.current.get(id);
-      if (before != null && Math.abs(before - top) > 1) moving.push([element, before - top]);
-    }
-    last.current = next;
-    if (!canAnimate() || typeof Element.prototype.animate !== "function") return;
-    for (const [element, shift] of moving) {
-      element.animate([{ transform: `translateY(${shift}px)` }, { transform: "none" }], {
-        duration: 320,
-        easing: "cubic-bezier(0.16, 1, 0.3, 1)",
-      });
-    }
-  }, deps);
-  return ref;
+function DataNote({
+  text,
+  loading = false,
+}: {
+  text: string | null | undefined;
+  loading?: boolean;
+}) {
+  return (
+    <div className="owner-note-slot" data-testid="data-note-slot">
+      {loading ? (
+        <span className="owner-skel owner-note-bone" aria-hidden="true" />
+      ) : text ? (
+        <p
+          className="owner-note flex items-center gap-2 text-body-sm text-muted-foreground"
+          role="status"
+          data-testid="data-note"
+        >
+          <span className="owner-note-dot" aria-hidden="true" />
+          <Tip text={text} className="owner-note-text">
+            {text}
+          </Tip>
+        </p>
+      ) : null}
+    </div>
+  );
 }

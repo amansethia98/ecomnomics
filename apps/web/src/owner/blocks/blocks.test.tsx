@@ -419,15 +419,15 @@ describe("week table, sparkline and chart", () => {
     // A platform with every figure has no dash at all.
     expect(host.querySelector("[data-line='orders_ratio_demo:zomato'] .owner-dash")).toBeNull();
     // Hover shows the reason as a tooltip; Escape closes it.
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
     act(() => {
       gap?.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
     });
-    expect(host.querySelector("[role='tooltip']")?.textContent).toContain("Swiggy 16 Jan");
+    expect(document.querySelector("[role='tooltip']")?.textContent).toContain("Swiggy 16 Jan");
     act(() => {
       gap?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
   });
 
   it("hides a metric row that has no figure in the range", () => {

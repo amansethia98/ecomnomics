@@ -1,8 +1,10 @@
 import type { PointerEvent as ReactPointerEvent } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
-/** Half the tooltip's widest size (16rem), so a clamped centre keeps it on screen. */
-const HALF_WIDTH = 136;
+/** Space kept between a tooltip and the screen's edge, and between it and its anchor. */
+const EDGE = 8;
+const GAP = 6;
 
 function pointerIsMouse(event: ReactPointerEvent): boolean {
   return event.pointerType !== "touch" && event.pointerType !== "pen";
@@ -25,18 +27,10 @@ function keyboardFocus(element: HTMLElement): boolean {
 export function Dash({ reason, label }: { reason?: string; label?: string }) {
   const id = useId();
   const ref = useRef<HTMLButtonElement>(null);
-  const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
   // `pinned` is a tap or click; hover and keyboard focus show it without pinning.
   const [pinned, setPinned] = useState(false);
   const [passing, setPassing] = useState(false);
   const visible = pinned || passing;
-  const locate = () => {
-    const box = ref.current?.getBoundingClientRect();
-    if (!box) return;
-    const centre = box.left + box.width / 2;
-    const max = Math.max(HALF_WIDTH, window.innerWidth - HALF_WIDTH);
-    setPlace({ x: Math.min(Math.max(centre, HALF_WIDTH), max), y: box.top });
-  };
   useEffect(() => {
     if (!pinned) return;
     const close = () => setPinned(false);
@@ -79,13 +73,11 @@ export function Dash({ reason, label }: { reason?: string; label?: string }) {
         aria-expanded={visible}
         onPointerEnter={(event) => {
           if (!pointerIsMouse(event)) return;
-          locate();
           setPassing(true);
         }}
         onPointerLeave={() => setPassing(false)}
         onFocus={(event) => {
           if (!keyboardFocus(event.currentTarget)) return;
-          locate();
           setPassing(true);
         }}
         onBlur={() => {
@@ -93,22 +85,128 @@ export function Dash({ reason, label }: { reason?: string; label?: string }) {
           setPinned(false);
         }}
         onClick={() => {
-          locate();
           setPinned((current) => !current);
         }}
       >
         {label ?? "—"}
       </button>
-      {visible && place ? (
-        <span
-          id={id}
-          role="tooltip"
-          className="owner-tooltip"
-          style={{ left: place.x, top: place.y }}
-        >
-          {reason}
-        </span>
-      ) : null}
+      {visible ? <FloatingTip id={id} anchor={ref} text={reason} /> : null}
+    </>
+  );
+}
+
+/**
+ * The tooltip itself: drawn in a layer at the page's root (so no card's
+ * transform, blur or overflow can squeeze or clip it), at a readable width, on
+ * a solid background, above its anchor or below it when there is no room, and
+ * always inside the screen.
+ */
+export function FloatingTip({
+  id,
+  anchor,
+  text,
+}: {
+  id: string;
+  anchor: React.RefObject<HTMLElement | null>;
+  text: string;
+}) {
+  const tip = useRef<HTMLSpanElement>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  useLayoutEffect(() => {
+    const box = anchor.current?.getBoundingClientRect();
+    const own = tip.current?.getBoundingClientRect();
+    if (!box || !own) return;
+    const width = window.innerWidth;
+    const left = Math.min(
+      Math.max(EDGE, box.left + box.width / 2 - own.width / 2),
+      Math.max(EDGE, width - own.width - EDGE),
+    );
+    const above = box.top - GAP - own.height;
+    const below = above < EDGE;
+    setPlace({ left, top: below ? box.bottom + GAP : above, below });
+  }, [anchor, text]);
+  if (typeof document === "undefined") return null;
+  const host = anchor.current?.closest<HTMLElement>(".ecomnomics") ?? document.body;
+  return createPortal(
+    <span
+      ref={tip}
+      id={id}
+      role="tooltip"
+      className="owner-tooltip"
+      data-testid="owner-tooltip"
+      data-side={place?.below ? "below" : "above"}
+      style={
+        place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }
+      }
+    >
+      {text}
+    </span>,
+    host,
+  );
+}
+
+/**
+ * Text that may be cut short (a clamped note, a footer): hover, keyboard focus
+ * or a tap shows all of it in the same tooltip.
+ */
+export function Tip({
+  text,
+  className = "",
+  children,
+}: {
+  text: string;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const id = useId();
+  const ref = useRef<HTMLButtonElement>(null);
+  const [pinned, setPinned] = useState(false);
+  const [passing, setPassing] = useState(false);
+  const visible = pinned || passing;
+  useEffect(() => {
+    if (!visible) return;
+    const close = () => {
+      setPinned(false);
+      setPassing(false);
+    };
+    const outside = (event: Event) => {
+      if (!ref.current?.contains(event.target as Node)) close();
+    };
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", onEscape);
+    window.addEventListener("scroll", close, { capture: true, passive: true });
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", onEscape);
+      window.removeEventListener("scroll", close, { capture: true });
+    };
+  }, [visible]);
+  return (
+    <>
+      <button
+        ref={ref}
+        type="button"
+        className={`owner-tip ${className}`}
+        aria-describedby={visible ? id : undefined}
+        onPointerEnter={(event) => {
+          if (pointerIsMouse(event)) setPassing(true);
+        }}
+        onPointerLeave={() => setPassing(false)}
+        onFocus={(event) => {
+          if (keyboardFocus(event.currentTarget)) setPassing(true);
+        }}
+        onBlur={() => {
+          setPassing(false);
+          setPinned(false);
+        }}
+        onClick={() => setPinned((current) => !current)}
+      >
+        {children}
+      </button>
+      {visible ? <FloatingTip id={id} anchor={ref} text={text} /> : null}
     </>
   );
 }

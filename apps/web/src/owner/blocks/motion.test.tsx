@@ -18,7 +18,7 @@ vi.mock("@lingui/react/macro", () => ({
 import { botPixels, EcomBot } from "../bot-mark";
 import { metricValue } from "./fixtures";
 import { KpiSkeleton, OwnerLoading, SalesSkeleton, useArrival, useWakeState } from "./loader";
-import { canAnimate, useCountUp } from "./motion";
+import { canAnimate, forgetShownFigures, useRollFrom } from "./motion";
 import { NumberCard } from "./number-card";
 
 const css = readFileSync("apps/web/src/owner/owner-motion.css", "utf8");
@@ -71,12 +71,8 @@ function stubBrowser({ reduce = false } = {}) {
 }
 
 function Count({ target }: { target: number | null }) {
-  const { value, rolling } = useCountUp(target, 400);
-  return (
-    <p data-testid="n" data-rolling={String(rolling)}>
-      {value == null ? "none" : Math.round(value)}
-    </p>
-  );
+  const value = useRollFrom(target, "probe");
+  return <p data-testid="n">{value == null ? "none" : value}</p>;
 }
 
 describe("motion · the CSS keeps to transform and opacity", () => {
@@ -121,9 +117,12 @@ describe("motion · reduced motion becomes fades, and the bot is still", () => {
   it("counts do not roll and the loader shows the bot working, still", () => {
     stubBrowser({ reduce: true });
     expect(canAnimate()).toBe(false);
+    forgetShownFigures();
     const host = render(<Count target={500} />);
     expect(host.querySelector("[data-testid='n']")?.textContent).toBe("500");
-    expect(host.querySelector("[data-testid='n']")?.getAttribute("data-rolling")).toBe("false");
+    // A new value is there at once: nothing rolls.
+    act(() => root?.render(<Count target={800} />));
+    expect(host.querySelector("[data-testid='n']")?.textContent).toBe("800");
     function Wake() {
       return <p data-testid="s">{useWakeState()}</p>;
     }
@@ -133,24 +132,25 @@ describe("motion · reduced motion becomes fades, and the bot is still", () => {
 });
 
 describe("motion · figures roll, and the data never waits for the roll", () => {
-  it("rolls from 0 to the real value, and restarts from where it is on a new value", () => {
+  it("rolls from the figure it showed to the new one, never from 0", () => {
     const clock = stubBrowser();
+    forgetShownFigures();
     const host = render(<Count target={1000} />);
     const read = () => Number(host.querySelector("[data-testid='n']")?.textContent);
-    expect(host.querySelector("[data-testid='n']")?.getAttribute("data-rolling")).toBe("true");
-    clock.advance(100);
-    expect(read()).toBeGreaterThan(0);
-    expect(read()).toBeLessThan(1000);
-    clock.advance(500);
+    // First sight: the real figure at once, not a roll up from 0.
     expect(read()).toBe(1000);
-    expect(host.querySelector("[data-testid='n']")?.getAttribute("data-rolling")).toBe("false");
     act(() => root?.render(<Count target={2000} />));
-    clock.advance(50);
-    expect(read()).toBeGreaterThan(1000);
-    expect(read()).toBeLessThan(2000);
-    // A new value mid-roll: it goes towards the new one at once.
+    // The roll starts where it was (NumberFlow animates between the two ends)...
+    expect(read()).toBe(1000);
+    clock.advance(16);
+    // ...and the target is set on the next frame.
+    expect(read()).toBe(2000);
+    // A fresh mount (a filter change remounts the card) starts from the last shown figure.
+    act(() => root?.unmount());
+    root = createRoot(host);
     act(() => root?.render(<Count target={10} />));
-    clock.advance(600);
+    expect(read()).toBe(2000);
+    clock.advance(16);
     expect(read()).toBe(10);
   });
   it("a missing figure stays missing, never 0", () => {
@@ -159,7 +159,9 @@ describe("motion · figures roll, and the data never waits for the roll", () => 
     expect(host.querySelector("[data-testid='n']")?.textContent).toBe("none");
   });
   it("gives a screen reader the final figure at once while the shown one rolls", () => {
-    const clock = stubBrowser();
+    stubBrowser();
+    const animate = vi.fn();
+    Element.prototype.animate = animate as unknown as Element["animate"];
     const host = render(
       <NumberCard
         label="Orders"
@@ -168,13 +170,11 @@ describe("motion · figures roll, and the data never waits for the roll", () => 
         values={[metricValue("delivered_orders", "all", "count", "sum", 1609)]}
       />,
     );
-    expect(host.querySelector("[data-testid='card-value-final']")?.textContent).toBe("1,609");
-    expect(host.querySelector("[data-testid='card-value']")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
-    clock.advance(600);
-    expect(host.querySelector("[data-testid='card-value-final']")).toBeNull();
-    expect(host.querySelector("[data-testid='card-value']")?.textContent).toBe("1,609");
+    const figure = host.querySelector("[data-testid='card-value']");
+    expect(figure?.getAttribute("data-value")).toBe("1,609");
+    expect(figure?.querySelector(".sr-only")?.textContent).toBe("1,609");
+    expect(figure?.querySelector(".owner-flow")?.getAttribute("aria-hidden")).toBe("true");
+    delete (Element.prototype as { animate?: unknown }).animate;
   });
 });
 

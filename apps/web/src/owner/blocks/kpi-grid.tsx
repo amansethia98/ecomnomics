@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
+import { m } from "motion/react";
 import { useState } from "react";
 import type { BlockPlatform, NamedPlatform } from "./format";
 import { okNumber } from "./format";
 import { NumberCard } from "./number-card";
+import { cardsIn } from "./owner-motion";
 
 /** Two rows of four on a wide screen; more cards wait behind "Show all (N)". */
 export const KPI_CAP = 8;
@@ -36,6 +38,7 @@ export function KpiGrid({
   compareName,
   label,
   cap = KPI_CAP,
+  stagger = false,
 }: {
   /** One array per row, left to right. */
   rows: ReadonlyArray<readonly KpiSpec[]>;
@@ -49,6 +52,8 @@ export function KpiGrid({
   label: string;
   /** Cards shown before "Show all (N)". */
   cap?: number;
+  /** The cards come in one after another (when the figures first arrive). */
+  stagger?: boolean;
 }) {
   const { t } = useLingui();
   const [all, setAll] = useState(false);
@@ -69,7 +74,14 @@ export function KpiGrid({
   const shown = all ? cards : cards.slice(0, cap);
   return (
     <div className="flex flex-col gap-2">
-      <section className="owner-kpi-grid" aria-label={label} data-testid="kpi-grid">
+      <m.section
+        className="owner-kpi-grid"
+        aria-label={label}
+        data-testid="kpi-grid"
+        variants={cardsIn}
+        initial={stagger ? "hidden" : false}
+        animate="shown"
+      >
         {shown.map((card) => (
           <NumberCard
             key={card.key}
@@ -86,7 +98,7 @@ export function KpiGrid({
             changeReason={card.changeReason}
           />
         ))}
-      </section>
+      </m.section>
       {cards.length > cap ? (
         <button
           type="button"

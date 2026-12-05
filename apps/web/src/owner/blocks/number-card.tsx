@@ -1,6 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Format } from "@number-flow/react";
+import NumberFlow from "@number-flow/react";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
+import { m } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   formatCompactValue,
@@ -10,10 +13,11 @@ import {
   okNumber,
   pickValue,
 } from "./format";
-import { useCountUp } from "./motion";
+import { roundForUnit, useRollFrom } from "./motion";
+import { canRoll, cardIn } from "./owner-motion";
 import type { BlockPlatform, NamedPlatform } from "./platforms";
 import { toneClass, usePlatformName } from "./platforms";
-import { Dash } from "./reason";
+import { Dash, Tip } from "./reason";
 
 /** Platform lines a ratio card shows before "Show all (N)". */
 const PAIR_LINES = 2;
@@ -139,8 +143,10 @@ export function NumberCard({
       )
     ) : null;
 
+  const footText = [note, only ? t`${nameOf(only)} only` : ""].filter(Boolean).join(" · ");
   return (
-    <article
+    <m.article
+      variants={cardIn}
       className="owner-kpi"
       data-metric={metricKey}
       data-pair={pair ? "" : undefined}
@@ -164,6 +170,9 @@ export function NumberCard({
                   aria-label={nameOf(value.platform)}
                 />
                 <Figure value={value} className="owner-kpi-line-figure" />
+                <span className="owner-kpi-line-change">
+                  {change(deltaFor(value.platform), value.unit, true)}
+                </span>
               </li>
             ))}
           </ul>
@@ -172,50 +181,19 @@ export function NumberCard({
         )}
       </div>
       <div className="owner-kpi-change">
-        {shownPair ? (
-          <ul className="owner-kpi-pair">
-            {shownPair.map((value) => (
-              <li key={value.platform}>{change(deltaFor(value.platform), value.unit, true)}</li>
-            ))}
-          </ul>
-        ) : single ? (
-          (change(delta, single.unit) ??
-          (changeNote && okNumber(single) != null ? (
-            <p className="owner-quiet flex items-center gap-1" data-testid="change-note">
-              {changeReason ? <Dash reason={changeReason} label={changeNote} /> : changeNote}
-            </p>
-          ) : null))
-        ) : null}
+        {shownPair
+          ? null
+          : single
+            ? (change(delta, single.unit) ??
+              (changeNote && okNumber(single) != null ? (
+                <p className="owner-quiet flex items-center gap-1" data-testid="change-note">
+                  {changeReason ? <Dash reason={changeReason} label={changeNote} /> : changeNote}
+                </p>
+              ) : null))
+            : null}
       </div>
       <div className="owner-kpi-bar">
-        {morePair ? (
-          <details className="owner-kpi-more" data-testid="card-more">
-            <summary className="text-body-sm font-medium text-primary">
-              {t`Show all (${morePair.length})`}
-            </summary>
-            <ul className="owner-kpi-more-list" aria-label={label}>
-              {morePair.map((value) => {
-                const item = deltaFor(value.platform);
-                return (
-                  <li key={value.platform} data-more-line={value.platform}>
-                    <span
-                      className="flex min-w-0 items-center gap-1.5"
-                      title={nameOf(value.platform)}
-                    >
-                      <span
-                        className={`owner-dot ${tone("owner-dot", value.platform)}`}
-                        aria-hidden="true"
-                      />
-                      <span className="owner-truncate">{nameOf(value.platform)}</span>
-                    </span>
-                    <span className="font-semibold tabular-nums">{formatValue(value)}</span>
-                    <span className="owner-kpi-more-change">{change(item, value.unit, true)}</span>
-                  </li>
-                );
-              })}
-            </ul>
-          </details>
-        ) : bar ? (
+        {bar && !shownPair ? (
           <>
             <div
               className="owner-share"
@@ -252,24 +230,54 @@ export function NumberCard({
           </>
         ) : null}
       </div>
-      {/* The footer row is always there, empty or not, so every card's footer sits on one line. */}
-      <p
-        className="owner-kpi-foot"
-        data-testid="card-foot"
-        title={[note, only ? t`${nameOf(only)} only` : ""].filter(Boolean).join(" · ") || undefined}
-      >
-        {note ? <span data-testid="card-note">{note}</span> : null}
-        {note && only ? " · " : null}
-        {only ? <span data-testid="only-note">{t`${nameOf(only)} only`}</span> : null}
-      </p>
-    </article>
+      {/* The footer is one line on every card at every width, empty or not; a long one is cut
+          short and a tap or hover shows all of it. */}
+      <div className="owner-kpi-foot" data-testid="card-foot">
+        {morePair ? (
+          <details className="owner-kpi-more" data-testid="card-more">
+            <summary className="text-body-sm font-medium text-primary">
+              {t`Show all (${morePair.length})`}
+            </summary>
+            <ul className="owner-kpi-more-list" aria-label={label}>
+              {morePair.map((value) => {
+                const item = deltaFor(value.platform);
+                return (
+                  <li key={value.platform} data-more-line={value.platform}>
+                    <span
+                      className="flex min-w-0 items-center gap-1.5"
+                      title={nameOf(value.platform)}
+                    >
+                      <span
+                        className={`owner-dot ${tone("owner-dot", value.platform)}`}
+                        aria-hidden="true"
+                      />
+                      <span className="owner-truncate">{nameOf(value.platform)}</span>
+                    </span>
+                    <span className="font-semibold tabular-nums">{formatValue(value)}</span>
+                    <span className="owner-kpi-more-change">{change(item, value.unit, true)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        ) : footText ? (
+          <Tip text={footText} className="owner-kpi-foot-text">
+            {note ? <span data-testid="card-note">{note}</span> : null}
+            {note && only ? " · " : null}
+            {only ? <span data-testid="only-note">{t`${nameOf(only)} only`}</span> : null}
+          </Tip>
+        ) : null}
+      </div>
+    </m.article>
   );
 }
 
 /**
  * A figure that fits its box: the full number, or the short form (₹4.8L) when the
- * full one would not fit, and never a smaller font. The hero and each value of a
- * two-value card use it.
+ * full one would not fit, and never a smaller font. The form is chosen once for
+ * the figure it starts from and the one it ends on, at this width, and kept for
+ * the whole roll, so a figure never switches between ₹8,38,425 and ₹10.9L on its
+ * way. The hero and each value of a two-value card use it.
  */
 function Figure({
   value,
@@ -280,7 +288,16 @@ function Figure({
   className: string;
   testId?: string;
 }) {
+  const target = okNumber(value);
+  const unit = value?.unit;
+  const from = useRollFrom(target, value ? `${value.key}:${value.platform}` : undefined);
   const full = formatValue(value);
+  const fromFull = value && from != null ? formatValue({ ...value, value: from }) : full;
+  // Where this roll started, kept until the target changes: the form is chosen once per
+  // roll (the wider of its two ends), so it never switches mid-roll or as the roll lands.
+  const start = useRef<{ target: number | null; text: string } | null>(null);
+  if (start.current?.target !== target) start.current = { target, text: fromFull };
+  const startText = start.current.text;
   const frame = useRef<HTMLSpanElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const [short, setShort] = useState(false);
@@ -294,42 +311,100 @@ function Figure({
     const watch = new ResizeObserver(check);
     watch.observe(box);
     return () => watch.disconnect();
-  }, [full]);
-  // The number rolls to the real value; the final figure is in the page from the first frame for
-  // anyone reading it by screen reader, and nothing waits for the roll.
-  const { value: rolled, rolling } = useCountUp(okNumber(value), 400, {
-    unit: value?.unit,
-    memo: value ? `${value.key}:${value.platform}` : undefined,
-  });
-  const shownValue = value && rolled != null ? { ...value, value: rolled } : value;
-  const text =
-    okNumber(value) == null
-      ? null
-      : short
-        ? formatCompactValue(shownValue)
-        : formatValue(shownValue);
+  }, [full, startText]);
+  const finalText = target == null ? null : short ? formatCompactValue(value) : full;
+  // The ruler holds the wider of the two ends, so the form chosen fits all the way.
+  const widest = startText.length > full.length ? startText : full;
   return (
     <span ref={frame} className="owner-kpi-hero-frame">
       <span
         className={`${className} tabular-nums`}
         data-testid={testId}
-        aria-hidden={rolling || undefined}
+        data-value={finalText ?? undefined}
+        data-form={short ? "short" : "full"}
       >
-        {text ?? <Dash />}
+        {finalText == null || from == null ? (
+          <Dash />
+        ) : canRoll() ? (
+          <>
+            <RollingFigure value={from} unit={unit} short={short} />
+            <span className="sr-only">{finalText}</span>
+          </>
+        ) : (
+          finalText
+        )}
       </span>
-      {rolling ? (
-        <span className="sr-only" data-testid="card-value-final">
-          {short ? formatCompactValue(value) : full}
-        </span>
-      ) : null}
       <span
         ref={measure}
         className={`owner-kpi-ruler ${className} tabular-nums`}
         aria-hidden="true"
       >
-        {full}
+        {widest}
       </span>
     </span>
+  );
+}
+
+/** NumberFlow's number and format for one figure, in the same form the card prints. */
+export function flowFormat(
+  value: number,
+  unit: string | undefined,
+  short: boolean,
+): {
+  value: number;
+  prefix?: string;
+  suffix?: string;
+  format: Format;
+} {
+  const rounded = roundForUnit(value, unit);
+  if (unit === "paise") {
+    const rupees = Math.round(Math.abs(rounded) / 100);
+    const prefix = rounded < 0 ? "−₹" : "₹";
+    return short && rupees >= 1e3
+      ? { value: rupees, prefix, format: { notation: "compact", maximumFractionDigits: 1 } }
+      : { value: rupees, prefix, format: { maximumFractionDigits: 0 } };
+  }
+  if (unit === "pct") {
+    return {
+      value: rounded,
+      suffix: "%",
+      format: { minimumFractionDigits: 1, maximumFractionDigits: 1 },
+    };
+  }
+  return { value: rounded, format: { maximumFractionDigits: 1 } };
+}
+
+/**
+ * The rolling digits (NumberFlow): each digit spins to its new value with
+ * transforms; the format is fixed for the whole roll. Under "reduce motion"
+ * NumberFlow shows the new figure at once. Screen readers get the final figure
+ * from the text beside it, so this is hidden from them.
+ */
+function RollingFigure({
+  value,
+  unit,
+  short,
+}: {
+  value: number;
+  unit: string | undefined;
+  short: boolean;
+}) {
+  const spec = flowFormat(value, unit, short);
+  return (
+    <NumberFlow
+      aria-hidden="true"
+      className="owner-flow"
+      value={spec.value}
+      locales="en-IN"
+      format={spec.format}
+      prefix={spec.prefix}
+      suffix={spec.suffix}
+      respectMotionPreference
+      willChange
+      transformTiming={{ duration: 520, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }}
+      spinTiming={{ duration: 520, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }}
+      opacityTiming={{ duration: 260, easing: "ease-out" }}
+    />
   );
 }
 

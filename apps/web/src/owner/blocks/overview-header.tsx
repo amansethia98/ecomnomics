@@ -17,6 +17,7 @@ export function OverviewHeader({
   compare,
   outlets,
   pickedOutlets = [],
+  loading = false,
 }: {
   /** Last day with complete figures. */
   dataUpTo?: string | null;
@@ -28,13 +29,20 @@ export function OverviewHeader({
   outlets?: readonly ScopeOutlet[];
   /** Picked outlet ids; empty is every outlet. */
   pickedOutlets?: readonly string[];
+  /** The numbers are still loading: the same lines, with placeholders for the dates. */
+  loading?: boolean;
 }) {
   const { t } = useLingui();
   const range = (start: string, end: string) =>
-    `${shortDay(start)} – ${shortDay(addIsoDays(end, -1))}`;
+    loading || !start || !end ? (
+      <span className="owner-skel owner-header-bone" aria-hidden="true" />
+    ) : (
+      `${shortDay(start)} – ${shortDay(addIsoDays(end, -1))}`
+    );
   return (
     <ul
-      className="owner-overview-line flex flex-wrap items-center gap-x-4 gap-y-1 pt-1 text-body-sm"
+      className="owner-overview-line pt-1 text-body-sm"
+      aria-busy={loading || undefined}
       aria-label={t`Period`}
       data-testid="overview-header"
     >
@@ -43,10 +51,14 @@ export function OverviewHeader({
           <OutletScope outlets={outlets} picked={pickedOutlets} />
         </li>
       ) : null}
-      {dataUpTo ? (
+      {dataUpTo || loading ? (
         <li data-part="updated">
           <span className="text-muted-foreground">{t`Data up to`}</span>{" "}
-          <span className="font-medium">{shortDay(dataUpTo)}</span>
+          {dataUpTo ? (
+            <span className="font-medium">{shortDay(dataUpTo)}</span>
+          ) : (
+            <span className="owner-skel owner-header-bone" aria-hidden="true" />
+          )}
         </li>
       ) : null}
       <li data-part="period">

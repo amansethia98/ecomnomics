@@ -337,38 +337,39 @@ describe("round 4 · 6. a dash's reason is reachable by touch", () => {
     if (!dash) return;
     // A touch emulates hover first; that must not open and then close it.
     touch("pointerover", dash);
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")?.textContent).toBe(
+    expect(document.querySelector("[role='tooltip']")?.textContent).toBe(
       "Settled payouts so far cover up to 21 Nov",
     );
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).not.toBeNull();
+    expect(document.querySelector("[role='tooltip']")).not.toBeNull();
     touch("pointerdown", host.querySelector("#elsewhere") as Element);
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
   });
 
   it("a mouse hover still shows it and leaving hides it", () => {
     const host = render(<Dash reason="Why" />);
     const dash = host.querySelector("button.owner-dash-reason") as Element;
     act(() => dash.dispatchEvent(new MouseEvent("pointerover", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).not.toBeNull();
+    expect(document.querySelector("[role='tooltip']")).not.toBeNull();
     act(() => dash.dispatchEvent(new MouseEvent("pointerout", { bubbles: true })));
-    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    expect(document.querySelector("[role='tooltip']")).toBeNull();
   });
 
   it("keeps the tooltip inside a narrow screen", () => {
     vi.stubGlobal("innerWidth", 390);
     const host = render(<Dash reason="Why" />);
     const dash = host.querySelector("button.owner-dash-reason") as HTMLElement;
-    dash.getBoundingClientRect = () => ({ left: 2, width: 10, top: 100 }) as DOMRect;
+    dash.getBoundingClientRect = () =>
+      ({ left: 2, width: 10, top: 100, bottom: 116, height: 16, right: 12 }) as DOMRect;
     act(() => dash.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    const left = Number.parseFloat(
-      (host.querySelector("[role='tooltip']") as HTMLElement).style.left,
-    );
-    expect(left).toBeGreaterThanOrEqual(136);
+    const tip = document.querySelector("[role='tooltip']") as HTMLElement;
+    // Drawn at the page's root, never inside the card that may squeeze it, and inside the screen.
+    expect(host.contains(tip)).toBe(false);
+    expect(Number.parseFloat(tip.style.left)).toBeGreaterThanOrEqual(8);
   });
 });
 

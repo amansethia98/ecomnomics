@@ -37,8 +37,16 @@ for (const width of [1280, 390]) {
           );
           if (exit && value && !seen.both) {
             seen.both = true;
-            seen.figure = value.textContent ?? "";
-            seen.fade = getComputedStyle(exit).animationName;
+            seen.figure = value.getAttribute("data-value") ?? "";
+            // Motion fades the skeleton layer: watch its opacity fall over the next frames.
+            const start = Number(getComputedStyle(exit).opacity);
+            const watch = () => {
+              if (!exit.isConnected) return;
+              const now = Number(getComputedStyle(exit).opacity);
+              if (now < start) seen.fade = "opacity";
+              else requestAnimationFrame(watch);
+            };
+            requestAnimationFrame(watch);
           }
         };
         new MutationObserver(look).observe(document, { childList: true, subtree: true });
@@ -52,7 +60,7 @@ for (const width of [1280, 390]) {
       );
       expect(both.both).toBe(true);
       expect(both.figure).toContain("₹");
-      expect(both.fade).toBe("owner-skel-out");
+      expect(both.fade).toBe("opacity");
       await expect(page.getByTestId("skeleton-exit")).toHaveCount(0, { timeout: 1500 });
     });
 
@@ -65,25 +73,21 @@ for (const width of [1280, 390]) {
         const zomato = [...document.querySelectorAll("button")].find(
           (button) => button.textContent?.trim() === "Zomato",
         );
+        const period = document.querySelector("[data-testid='period-module']") as HTMLElement;
         zomato?.click();
-        const period = document.querySelector("[data-flip='period']");
+        // Motion's layout animation writes only a transform on the block that moves.
+        const seen = new Set<string>();
         for (let i = 0; i < 60; i += 1) {
           await new Promise((resolve) => requestAnimationFrame(resolve));
-          const running = period?.getAnimations() ?? [];
-          if (running.length > 0) {
-            const effect = running[0]?.effect as KeyframeEffect | null | undefined;
-            const frames = effect?.getKeyframes() ?? [];
-            return frames.map((frame) =>
-              Object.keys(frame).filter(
-                (key) => !["offset", "easing", "composite", "computedOffset"].includes(key),
-              ),
-            );
+          for (const name of ["transform", "top", "height", "margin-top"]) {
+            const value = period.style.getPropertyValue(name);
+            if (value && value !== "none") seen.add(name);
           }
         }
-        return null;
+        return [...seen];
       });
-      expect(moved).not.toBeNull();
-      expect(moved?.flat().every((prop) => prop === "transform")).toBe(true);
+      expect(moved).toContain("transform");
+      expect(moved.every((prop) => prop === "transform")).toBe(true);
       await expect(page.getByTestId("platform-compare")).toHaveCount(0);
     });
 
@@ -182,16 +186,15 @@ for (const width of [1280, 390]) {
       }
     });
 
-    test("11 · Monthly charts mark the running month 'so far', with a dashed segment", async ({
-      page,
-    }) => {
+    test("11 · Monthly charts mark the running month 'so far', off the line", async ({ page }) => {
       await page.goto("/owner-sales");
       await page.getByRole("button", { name: "Monthly", exact: true }).click();
       await page.getByRole("button", { name: "Charts", exact: true }).click();
       await expect(
         page.getByTestId("chart-part-label").filter({ hasText: "so far" }).first(),
       ).toBeVisible();
-      await expect(page.locator(".owner-chart-line-part").first()).toBeAttached();
+      await expect(page.getByTestId("chart-part-marker").first()).toBeAttached();
+      await expect(page.locator(".owner-chart-line-part")).toHaveCount(0);
     });
 
     test("12 · every card's footer sits on one baseline, empty ones too", async ({ page }) => {

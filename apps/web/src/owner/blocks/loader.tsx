@@ -190,6 +190,21 @@ export function TableSkeleton({ rows = 6 }: { rows?: number }) {
   );
 }
 
+/**
+ * What sits under the Sales filters while the numbers load: the headline cards
+ * at their real size, the bot's panel where Platform comparison goes, and the
+ * table. The header and filters above are the real ones, so nothing moves.
+ */
+export function SalesStageSkeleton() {
+  return (
+    <div className="flex flex-col gap-5" aria-hidden="true" data-testid="sales-skeleton">
+      <KpiSkeleton />
+      <LoadingPanel />
+      <TableSkeleton />
+    </div>
+  );
+}
+
 /** The Sales screen's shape: header, the bot's panel where the filters go, headline cards, then the table. */
 export function SalesSkeleton() {
   return (
