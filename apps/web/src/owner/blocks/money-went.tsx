@@ -13,10 +13,13 @@ export function perHundred(paise: number, basePaise: number): number {
  */
 export function MoneyWent({
   title,
+  note,
   basePaise,
   lines,
 }: {
   title: string;
+  /** Why these dates, when they are not the filter's. */
+  note?: string;
   /** Sales the lines are measured against. */
   basePaise: number | null;
   lines: readonly MoneyWentLine[];
@@ -26,6 +29,7 @@ export function MoneyWent({
     return (
       <section className="owner-card">
         <h3 className="text-body-sm font-medium">{title}</h3>
+        {note ? <p className="text-body-sm text-muted-foreground">{note}</p> : null}
         <p className="text-body-sm text-muted-foreground">{t`Not available until a payout file is in.`}</p>
       </section>
     );
@@ -37,6 +41,7 @@ export function MoneyWent({
   return (
     <section className="owner-card flex flex-col gap-2" aria-label={title}>
       <h3 className="text-body-sm font-medium">{title}</h3>
+      {note ? <p className="text-body-sm text-muted-foreground">{note}</p> : null}
       <div className="owner-stack" aria-hidden="true">
         {known.map((line) => (
           <span

@@ -2,18 +2,23 @@ import { expect, test } from "@playwright/test";
 
 // Stage 5 shared blocks on the dev test page, with made-up fixtures, at desktop and phone widths.
 for (const width of [1280, 390]) {
-  test(`shared blocks fit and label missing days at ${width}px`, async ({ page }) => {
+  test(`shared blocks fit and explain missing days at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width > 600 ? 900 : 844 });
-    // The page needs no account; a signed-out session keeps it independent of the API.
-    await page.route("**/api/auth/get-session**", (route) => route.fulfill({ json: null }));
+    // No API is stubbed: the page needs no account and no service.
     await page.goto("/owner-blocks");
     await expect(page.getByRole("heading", { name: "Sample Kitchen" })).toBeVisible();
     await expect(page.getByRole("region", { name: "Filters" })).toBeVisible();
-    await expect(page.locator("[data-metric]")).toHaveCount(4);
-    await expect(
-      page.locator("[data-cell='gross_sales_paise:2026-01-15'] [data-label='missing']"),
-    ).toBeVisible();
-    await expect(page.getByRole("status")).toContainText("Swiggy");
+    await expect(page.getByTestId("kpi-grid")).toBeVisible();
+    await expect(page.getByTestId("platform-compare")).toBeVisible();
+    await expect(page.getByTestId("overview-header")).toContainText("Compared with");
+    // One quiet note says what is behind; cells carry no tags.
+    await expect(page.getByTestId("data-note")).toContainText("Swiggy 16–18 Jan not in yet");
+    await expect(page.getByTestId("data-note")).toContainText(
+      "Zomato 18 Jan arrives tomorrow morning",
+    );
+    await expect(page.locator("[data-label]")).toHaveCount(0);
+    await expect(page.getByText(/not available/i)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Apply" })).toHaveCount(0);
 
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -27,18 +32,13 @@ for (const width of [1280, 390]) {
     await expect(page.locator("[data-line='payout_pct:zomato']:visible").first()).toBeVisible();
     await expect(swiggyLine).toBeVisible();
 
-    // Missing is a quiet grey note that says what is missing.
-    const missing = page.locator("[data-label='missing']:visible").first();
-    await expect(missing).toContainText("Swiggy");
-    await expect(missing).toContainText("missing");
-    const colours = await missing.evaluate((el) => {
-      const style = getComputedStyle(el);
-      return { bg: style.backgroundColor, fg: style.color };
-    });
-    const channels = (value: string) => value.match(/\d+/g)?.slice(0, 3).map(Number) ?? [];
-    const [r = 0, g = 0, b = 0] = channels(colours.bg);
-    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThan(20);
-    expect(r).toBeGreaterThan(200);
+    // A missing figure is a light grey dash; hover or focus gives the reason.
+    await page.getByRole("button", { name: "Daily" }).click();
+    const gap = page.locator("button.owner-dash-reason:visible").first();
+    await gap.focus();
+    await expect(page.getByRole("tooltip")).toContainText(/not in yet|arrives/);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("tooltip")).toHaveCount(0);
 
     if (width > 600) {
       // The metric and trend columns stay put while the periods scroll, and the cue shows.
@@ -69,11 +69,10 @@ for (const width of [1280, 390]) {
     }
 
     await page.getByRole("button", { name: "Swiggy", exact: true }).click();
-    await page.getByRole("button", { name: "Apply" }).click();
     await expect(page.locator("[data-chip='platform']")).toContainText("Swiggy");
     await page.getByRole("button", { name: "Charts" }).click();
     await expect(page.locator("figure")).toHaveCount(2);
-    await expect(page.getByTestId("chart-missing").first()).toContainText("15 Jan");
+    await expect(page.getByTestId("chart-missing").first()).toContainText("Swiggy");
 
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download Excel" }).click();

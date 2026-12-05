@@ -1,9 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
+import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { PlatformDot } from "../marks";
 import type { BlockPlatform, NamedPlatform } from "./format";
-import { formatNumber, formatValue, gapDetail, pickValue, valueLabels } from "./format";
-import { HealthLabels } from "./labels";
+import { formatNumber, formatValue, okNumber, pickValue } from "./format";
+import { Dash } from "./reason";
 
 /** Keys where a fall is good news (costs and cuts). */
 const LOWER_IS_BETTER = new Set([
@@ -17,8 +18,11 @@ const LOWER_IS_BETTER = new Set([
 ]);
 
 /**
- * One figure with its label, change against the comparison, and status tags.
- * On an All read a ratio shows each platform; it is never added up.
+ * One headline figure: a quiet label, a large number, and its change against
+ * the comparison. On an All read a ratio shows each platform's own figure and
+ * is never added up. The card carries no tags; when only one platform has a
+ * figure it says so in small text ("Zomato only"). Gaps are explained once, in
+ * the page note.
  */
 export function NumberCard({
   label,
@@ -27,98 +31,169 @@ export function NumberCard({
   platform,
   deltas,
   split,
-  today,
+  compareName,
 }: {
   label: string;
   metricKey: string;
   values: readonly OwnerMetricValue[];
   platform: BlockPlatform;
   deltas?: readonly OwnerMetricDelta[] | null;
-  /** The same window read per platform; names which platform a combined gap is on. */
+  /** The same window read per platform; says when only one platform has a figure. */
   split?: Partial<Record<NamedPlatform, readonly OwnerMetricValue[] | undefined>>;
-  today?: string;
+  /** Words after the change, e.g. "vs last period". */
+  compareName?: string;
 }) {
   const { t } = useLingui();
   const picked = pickValue(values, metricKey, platform);
-  const splitValues = {
-    zomato: pickValue(split?.zomato ?? [], metricKey, "zomato").value,
-    swiggy: pickValue(split?.swiggy ?? [], metricKey, "swiggy").value,
-  };
-  const gap = (value: OwnerMetricValue | null) => gapDetail(value, { split: splitValues });
-  const delta = deltas?.find(
-    (item) => item.key === metricKey && item.platform === (picked.value?.platform ?? platform),
+  const deltaFor = (named: string) =>
+    deltas?.find((item) => item.key === metricKey && item.platform === named);
+  const names: Record<NamedPlatform, string> = { zomato: t`Zomato`, swiggy: t`Swiggy` };
+
+  // Platforms that have a real figure for this card, when the read is All.
+  const linked = (Object.keys(split ?? {}) as NamedPlatform[]).filter((name) => split?.[name]);
+  const present = linked.filter(
+    (name) => okNumber(pickValue(split?.[name] ?? [], metricKey, name).value) != null,
   );
+  const lines = picked.perPlatform?.filter((value) => okNumber(value) != null) ?? null;
+  const only: NamedPlatform | null =
+    platform !== "all"
+      ? null
+      : lines
+        ? lines.length === 1
+          ? ((lines[0]?.platform as NamedPlatform | undefined) ?? null)
+          : null
+        : picked.onlyPlatform && picked.value
+          ? picked.onlyPlatform
+          : linked.length > 1 && present.length === 1
+            ? (present[0] ?? null)
+            : null;
+
+  const single =
+    lines && lines.length === 1 ? (lines[0] ?? null) : picked.perPlatform ? null : picked.value;
+  const delta = single ? deltaFor(single.platform) : undefined;
+
   return (
-    <article className="owner-card flex min-w-0 flex-col gap-1" data-metric={metricKey}>
+    <article
+      className={`owner-kpi flex min-w-0 flex-col gap-2 ${lines && lines.length > 1 ? "col-span-2 lg:col-span-1" : ""}`}
+      data-metric={metricKey}
+    >
       <h3 className="text-body-sm text-muted-foreground">{label}</h3>
-      {picked.perPlatform ? (
-        <ul className="flex flex-col gap-0.5">
-          {picked.perPlatform.map((value) => (
-            <li key={value.platform} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      {lines && lines.length > 1 ? (
+        <ul className="grid grid-cols-2 gap-3 lg:grid-cols-1">
+          {lines.map((value) => (
+            <li
+              key={value.platform}
+              className="flex flex-col gap-0.5"
+              data-platform-line={value.platform}
+            >
               <PlatformDot platform={value.platform === "swiggy" ? "swiggy" : "zomato"} />
-              <span className="text-heading4 font-medium tabular-nums">{formatValue(value)}</span>
-              <HealthLabels kinds={valueLabels(value, { today })} {...gapProps(gap(value))} />
+              <span className="owner-kpi-line tabular-nums">{formatValue(value)}</span>
+              <PlatformDelta
+                delta={deltaFor(value.platform)}
+                unit={value.unit}
+                metricKey={metricKey}
+                compareName={compareName}
+              />
             </li>
           ))}
         </ul>
       ) : (
-        <p className="text-heading3 font-medium tabular-nums" data-testid="card-value">
-          {formatValue(picked.value)}
+        <>
+          <p className="owner-kpi-value tabular-nums" data-testid="card-value">
+            {okNumber(single) == null ? <Dash /> : formatValue(single)}
+          </p>
+          {delta && single ? (
+            delta.delta != null ? (
+              <DeltaLine
+                delta={delta}
+                unit={single.unit}
+                lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
+                compareName={compareName}
+              />
+            ) : (
+              <p className="text-body-sm text-muted-foreground">{t`No comparison figure`}</p>
+            )
+          ) : null}
+        </>
+      )}
+      {only ? (
+        <p className="text-label text-muted-foreground" data-testid="only-note">
+          {t`${names[only]} only`}
         </p>
-      )}
-      {picked.perPlatform ? null : (
-        <HealthLabels
-          kinds={valueLabels(picked.value, { onlyPlatform: picked.onlyPlatform, today })}
-          {...gapProps(gap(picked.value))}
-        />
-      )}
-      {delta && delta.delta != null && picked.value ? (
-        <DeltaLine
-          delta={delta}
-          unit={picked.value.unit}
-          lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
-        />
-      ) : delta && picked.value ? (
-        <p className="text-body-sm text-muted-foreground">{t`No comparison figure`}</p>
       ) : null}
     </article>
   );
 }
 
-function gapProps(detail: ReturnType<typeof gapDetail>) {
-  return { platforms: detail.platforms, dates: detail.dates };
+function PlatformDelta({
+  delta,
+  unit,
+  metricKey,
+  compareName,
+}: {
+  delta: OwnerMetricDelta | undefined;
+  unit: string;
+  metricKey: string;
+  compareName?: string;
+}) {
+  if (!delta || delta.delta == null) return null;
+  return (
+    <DeltaLine
+      delta={delta}
+      unit={unit}
+      lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
+      compareName={compareName}
+    />
+  );
 }
 
 function DeltaLine({
   delta,
   unit,
   lowerIsBetter,
+  compareName,
 }: {
   delta: OwnerMetricDelta;
   unit: string;
   lowerIsBetter: boolean;
+  compareName?: string;
 }) {
   const { t } = useLingui();
-  const change = delta.delta ?? 0;
+  const raw = delta.delta ?? 0;
+  // A change that rounds to nothing is shown as no change, not as a tiny up or down.
+  const tiny =
+    unit === "pct"
+      ? Math.abs(raw) < 0.05
+      : delta.deltaPct != null
+        ? Math.abs(delta.deltaPct) * 100 < 0.05
+        : raw === 0;
+  const change = tiny ? 0 : raw;
   const good = change === 0 ? null : lowerIsBetter ? change < 0 : change > 0;
   const sign = change > 0 ? "+" : change < 0 ? "−" : "";
+  // The service sends a fraction (-0.31 is -31%). Ratios change in points.
   const amount =
     unit === "pct"
       ? t`${formatNumber(Math.abs(change), "count")} pts`
-      : formatNumber(Math.abs(change), unit);
-  const pct =
-    unit !== "pct" && delta.deltaPct != null
-      ? ` (${sign}${formatNumber(Math.abs(delta.deltaPct) * 100, "pct")})`
-      : "";
+      : delta.deltaPct != null
+        ? formatNumber(Math.abs(delta.deltaPct) * 100, "pct")
+        : formatNumber(Math.abs(change), unit);
+  const text = change === 0 ? t`No change` : `${sign}${amount}`;
   return (
     <p
-      className={`text-body-sm tabular-nums ${good == null ? "text-muted-foreground" : good ? "owner-change-up" : "owner-change-down"}`}
+      className="flex flex-wrap items-center gap-x-1 text-body-sm tabular-nums whitespace-nowrap"
       data-testid="card-delta"
     >
-      {sign}
-      {amount}
-      {pct}{" "}
-      <span className="text-muted-foreground">{t`vs ${formatNumber(delta.comparison, unit)}`}</span>
+      <span
+        className={`flex items-center font-medium ${good == null ? "text-muted-foreground" : good ? "owner-change-up" : "owner-change-down"}`}
+      >
+        {change === 0 ? null : change > 0 ? (
+          <ArrowUpRight aria-hidden="true" className="size-3.5" />
+        ) : (
+          <ArrowDownRight aria-hidden="true" className="size-3.5" />
+        )}
+        {text}
+      </span>
+      <span className="text-muted-foreground">{compareName ?? t`vs last period`}</span>
     </p>
   );
 }

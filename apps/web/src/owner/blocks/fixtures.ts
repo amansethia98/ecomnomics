@@ -334,7 +334,9 @@ export const BLOCKS_FIXTURE: BlocksData = {
     swiggy: { values: s, series: sSeries, compare: null },
   },
   moneyWent: {
-    cycleLabel: "5–11 Jan",
+    platform: "zomato",
+    from: "2026-01-05",
+    to: "2026-01-12",
     basePaise: 1_000_000_00 / 10,
     lines: [
       { id: "commission", label: "Commission", paise: 1_900_000 },

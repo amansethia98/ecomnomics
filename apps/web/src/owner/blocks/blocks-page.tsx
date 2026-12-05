@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import { addIsoDays } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { Download } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { OwnerSidebarNav } from "../frame";
 import "../owner.css";
 import { TrendChart } from "./chart";
@@ -10,35 +11,125 @@ import { downloadXlsx, metricsSheet } from "./excel";
 import type { MetricsFilter } from "./filter";
 import { defaultFilter } from "./filter";
 import { FilterBar } from "./filter-bar";
-import { BLOCKS_FIXTURE } from "./fixtures";
-import { periodLabel, seriesValues } from "./format";
+import { fixtureSource } from "./fixture-source";
+import { periodLabel, seriesLines, shortDay } from "./format";
+import { useGapText } from "./gap-text";
+import { KpiGrid } from "./kpi-grid";
 import { MoneyWent } from "./money-went";
-import { NumberCard } from "./number-card";
+import { OverviewHeader } from "./overview-header";
+import { PlatformCompare } from "./platform-compare";
+import type { MetricsSource } from "./source";
+import { loadBlocksData, NotInSnapshotError, resolveSource } from "./source";
 import type { BlockView } from "./view-switch";
 import { ViewSwitch } from "./view-switch";
 import { WeekTable } from "./week-table";
 
+/** The numbers the blocks ask for; the real screens will ask for the same keys. */
+const BLOCK_KEYS = [
+  "gross_sales_paise",
+  "delivered_orders",
+  "gross_aov_paise",
+  "ad_spend_paise",
+  "effective_discount_pct",
+  "payout_pct",
+  "commission_pct",
+];
+
 /**
  * Dev-only page that shows every shared block together, at desktop and phone
- * widths. It draws made-up fixtures unless a local look test hands it a
- * snapshot through window.__OWNER_BLOCKS_DATA__.
+ * widths. Numbers come from made-up fixtures by default; `?snapshot=<url>`
+ * loads a saved bundle of real reads and `?api=<url>` reads a local copy of
+ * the numbers service. It needs no sign-in and no API of its own.
  */
 export default function OwnerBlocksPage() {
+  const [source, setSource] = useState<MetricsSource | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    resolveSource(window.location.search, fixtureSource).then(
+      (found) => live && setSource(found),
+      (error: unknown) =>
+        live && setFailure(error instanceof Error ? error.message : String(error)),
+    );
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (failure) {
+    return (
+      <p className="m-6 text-body" role="alert">
+        {failure}
+      </p>
+    );
+  }
+  if (!source) return <p className="m-6 text-body-sm text-muted-foreground">Loading…</p>;
+  return <BlocksScreen source={source} />;
+}
+
+export function BlocksScreen({ source }: { source: MetricsSource }) {
   const { t } = useLingui();
-  const data: BlocksData = window.__OWNER_BLOCKS_DATA__ ?? BLOCKS_FIXTURE;
-  const [filter, setFilter] = useState<MetricsFilter>(() => ({
-    ...defaultFilter(data.today),
-    period: data.metrics.grain === "day" ? "daily" : "weekly",
-    from: data.metrics.from,
-    to: data.metrics.to,
-  }));
+  const { today } = source.context;
+  const [filter, setFilter] = useState<MetricsFilter>(() => defaultFilter(today));
   const [view, setView] = useState<BlockView>("table");
+  const [resets, setResets] = useState(0);
+  const [data, setData] = useState<BlocksData | null>(null);
+  const [problem, setProblem] = useState<"snapshot" | "read" | null>(null);
+  // The last filter that read fine: a choice the source cannot answer goes back to it, with a note.
+  const good = useRef(filter);
+  const keepNotice = useRef(false);
+  useEffect(() => {
+    let live = true;
+    loadBlocksData(filter, BLOCK_KEYS, source).then(
+      (loaded) => {
+        if (!live) return;
+        setData(loaded);
+        good.current = filter;
+        if (keepNotice.current) keepNotice.current = false;
+        else setProblem(null);
+      },
+      (error: unknown) => {
+        if (!live) return;
+        setProblem(error instanceof NotInSnapshotError ? "snapshot" : "read");
+        if (good.current !== filter) {
+          keepNotice.current = true;
+          setFilter(good.current);
+        }
+      },
+    );
+    return () => {
+      live = false;
+    };
+  }, [filter, source]);
+  const notice =
+    problem === "snapshot"
+      ? t`This snapshot has no numbers for that choice. Pick a preset period, or read the local API instead.`
+      : problem === "read"
+        ? t`The numbers could not be read.`
+        : null;
+  const { note } = useGapText();
+  const reset = () => {
+    setFilter(defaultFilter(today));
+    setView("table");
+    setResets((count) => count + 1);
+  };
+  if (!data) {
+    return (
+      <p className="m-6 text-body-sm text-muted-foreground" role="status">
+        {notice ?? t`Loading numbers…`}
+      </p>
+    );
+  }
   const platform = filter.platform;
-  const source = platform === "all" ? data.metrics : data.split[platform];
-  const series = source?.series ?? [];
-  const values = source?.values ?? [];
-  const deltas = data.metrics.compare?.deltas ?? null;
+  const read = platform === "all" ? data.metrics : data.split[platform];
+  const series = read?.series ?? [];
+  const values = read?.values ?? [];
+  const deltas = read?.compare?.deltas ?? null;
+  const compare = read?.compare ?? null;
   const splitValues = { zomato: data.split.zomato?.values, swiggy: data.split.swiggy?.values };
+  const splitSeries = {
+    zomato: data.split.zomato?.series ?? undefined,
+    swiggy: data.split.swiggy?.series ?? undefined,
+  };
   const rows = [
     { key: "gross_sales_paise", label: t`Sales` },
     { key: "delivered_orders", label: t`Orders` },
@@ -48,17 +139,53 @@ export default function OwnerBlocksPage() {
     { key: "payout_pct", label: t`Payout %` },
     { key: "commission_pct", label: t`Commission %` },
   ];
+  // One quiet line about what is behind, from each platform's own read.
+  const behind = Object.fromEntries(
+    data.platforms
+      .filter((name) => platform === "all" || platform === name)
+      .map((name) => [
+        name,
+        data.split[name]?.values.find((value) => value.key === "delivered_orders")?.missingDates ??
+          [],
+      ]),
+  );
+  const dataNote = note(behind, { today: data.today, hourIst: data.hourIst });
+  const compareName = {
+    none: "",
+    previous_period: t`vs last period`,
+    same_weekday_last_week: t`vs same weekday last week`,
+    wow: t`vs week before`,
+    mom: t`vs month before`,
+  }[filter.compare];
+  const periodNames = {
+    daily: t`Daily`,
+    weekly: t`Weekly`,
+    monthly: t`Monthly`,
+    custom: t`Custom`,
+  };
   const labels = series.map((point) => periodLabel(point));
   const exportExcel = () =>
     downloadXlsx("ecomnomics-metrics.xlsx", [
-      metricsSheet(t`Metrics`, rows, series, platform, {
-        metric: t`Metric`,
-        notes: t`Notes`,
-        missing: t`Missing`,
-        late: t`Late`,
-        byPlatform: t`Shown per platform`,
-      }),
+      metricsSheet(
+        t`Metrics`,
+        rows,
+        series,
+        platform,
+        data.platforms,
+        splitSeries,
+        {
+          metric: t`Metric`,
+          notes: t`Notes`,
+          missing: t`Missing`,
+          late: t`Late`,
+          zomato: t`Zomato`,
+          swiggy: t`Swiggy`,
+        },
+        { today: data.today, hourIst: data.hourIst },
+      ),
     ]);
+  const cycle = data.moneyWent;
+  const cycleRange = cycle ? `${shortDay(cycle.from)}–${shortDay(addIsoDays(cycle.to, -1))}` : "";
 
   return (
     <div
@@ -74,14 +201,31 @@ export default function OwnerBlocksPage() {
           onNavigate={() => false}
         />
       </aside>
-      <main className="flex min-w-0 flex-1 flex-col gap-4 px-4 py-4 md:px-8">
+      <main className="flex min-w-0 flex-1 flex-col gap-5 px-4 py-5 md:px-10 md:py-8">
         <header className="flex flex-col gap-1">
-          <h1 className="text-heading3 font-medium">{data.restaurantName}</h1>
+          <h1 className="owner-title">{data.restaurantName}</h1>
           <p className="text-body-sm text-muted-foreground">{t`Shared blocks test page`}</p>
         </header>
-        {data.metrics.lagBanner ? (
-          <p className="owner-banner" role="status">
-            {t`Swiggy shares numbers about two days late. The latest days will fill in.`}
+        {notice ? (
+          <p className="owner-banner" role="alert">
+            {notice}
+          </p>
+        ) : null}
+        <OverviewHeader
+          dataUpTo={data.metrics.lastCompleteDay}
+          periodName={periodNames[filter.period]}
+          from={data.metrics.from}
+          to={data.metrics.to}
+          compare={compare ? { name: t`Compared with`, from: compare.from, to: compare.to } : null}
+        />
+        {dataNote ? (
+          <p
+            className="owner-note flex items-center gap-2 text-body-sm text-muted-foreground"
+            role="status"
+            data-testid="data-note"
+          >
+            <span className="owner-note-dot" aria-hidden="true" />
+            {dataNote}
           </p>
         ) : null}
         <FilterBar
@@ -89,46 +233,47 @@ export default function OwnerBlocksPage() {
           today={data.today}
           outlets={data.outlets}
           platforms={data.platforms}
-          onApply={setFilter}
+          onChange={setFilter}
+          onReset={reset}
         />
-        <section className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-label={t`Headline figures`}>
-          <NumberCard
-            label={t`Sales`}
-            metricKey="gross_sales_paise"
-            values={values}
-            platform={platform}
-            deltas={deltas}
-            split={splitValues}
-            today={data.today}
+        <KpiGrid
+          label={t`Headline figures`}
+          rows={[
+            [
+              { key: "gross_sales_paise", label: t`Sales` },
+              { key: "delivered_orders", label: t`Orders` },
+              { key: "gross_aov_paise", label: t`Average order value` },
+            ],
+            [
+              { key: "ad_spend_paise", label: t`Ad spend` },
+              { key: "charges_paise", label: t`Platform charges` },
+              { key: "discount_paise", label: t`Discounts` },
+              { key: "payout_pct", label: t`Payout %` },
+              { key: "commission_pct", label: t`Commission %` },
+            ],
+          ]}
+          values={values}
+          split={splitValues}
+          platform={platform}
+          deltas={deltas}
+          compareName={compareName}
+        />
+        {platform === "all" ? (
+          <PlatformCompare
+            title={t`Platform comparison`}
+            byPlatform={splitValues}
+            platforms={data.platforms}
+            share={{ key: "gross_sales_paise", label: t`Sales` }}
+            metrics={[
+              { key: "gross_sales_paise", label: t`Sales` },
+              { key: "delivered_orders", label: t`Orders` },
+              { key: "ad_spend_paise", label: t`Ads` },
+              { key: "charges_paise", label: t`Charges` },
+              { key: "discount_paise", label: t`Discounts` },
+              { key: "payout_pct", label: t`Payout %` },
+            ]}
           />
-          <NumberCard
-            label={t`Orders`}
-            metricKey="delivered_orders"
-            values={values}
-            platform={platform}
-            deltas={deltas}
-            split={splitValues}
-            today={data.today}
-          />
-          <NumberCard
-            label={t`Payout %`}
-            metricKey="payout_pct"
-            values={values}
-            platform={platform}
-            deltas={deltas}
-            split={splitValues}
-            today={data.today}
-          />
-          <NumberCard
-            label={t`Ad spend`}
-            metricKey="ad_spend_paise"
-            values={values}
-            platform={platform}
-            deltas={deltas}
-            split={splitValues}
-            today={data.today}
-          />
-        </section>
+        ) : null}
         <section className="flex flex-col gap-3" aria-label={t`By period`}>
           <div className="flex flex-wrap items-end justify-between gap-2">
             <ViewSwitch value={view} onChange={setView} />
@@ -139,22 +284,27 @@ export default function OwnerBlocksPage() {
           </div>
           {view === "table" ? (
             <WeekTable
+              key={resets}
               rows={rows}
               series={series}
               platform={platform}
               platforms={data.platforms}
+              split={splitSeries}
               today={data.today}
-              split={{
-                zomato: data.split.zomato?.series ?? undefined,
-                swiggy: data.split.swiggy?.series ?? undefined,
-              }}
+              hourIst={data.hourIst}
             />
           ) : (
             <div className="grid gap-3 lg:grid-cols-2">
               <TrendChart
                 title={t`Sales`}
                 labels={labels}
-                values={seriesValues(series, "gross_sales_paise", platform)}
+                lines={seriesLines(
+                  series,
+                  "gross_sales_paise",
+                  platform,
+                  data.platforms,
+                  splitSeries,
+                )}
                 unit="paise"
                 missingLabel={t`No figure for`}
               />
@@ -162,18 +312,25 @@ export default function OwnerBlocksPage() {
                 title={t`Orders`}
                 kind="line"
                 labels={labels}
-                values={seriesValues(series, "delivered_orders", platform)}
+                lines={seriesLines(
+                  series,
+                  "delivered_orders",
+                  platform,
+                  data.platforms,
+                  splitSeries,
+                )}
                 unit="count"
                 missingLabel={t`No figure for`}
               />
             </div>
           )}
         </section>
-        {data.moneyWent ? (
+        {cycle ? (
           <MoneyWent
-            title={t`Where each ₹100 went · ${data.moneyWent.cycleLabel}`}
-            basePaise={data.moneyWent.basePaise}
-            lines={data.moneyWent.lines}
+            title={t`Where each ₹100 went · Latest settled payout week (${cycleRange})`}
+            note={t`From the latest payout that has settled, so it does not follow the dates above.`}
+            basePaise={cycle.basePaise}
+            lines={cycle.lines}
           />
         ) : null}
       </main>

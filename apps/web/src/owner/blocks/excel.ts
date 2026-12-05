@@ -1,6 +1,7 @@
 import type { OwnerMetricsSeriesPoint } from "@rakazo/contracts";
-import type { BlockPlatform } from "./format";
-import { periodLabel, pickValue, plainNumber } from "./format";
+import { isAwaitingArrival } from "./arrival";
+import type { BlockPlatform, NamedPlatform, SplitSeries } from "./format";
+import { periodLabel, pickValue, plainNumber, platformFigure } from "./format";
 
 export type Cell = string | number | null;
 export interface Sheet {
@@ -9,32 +10,68 @@ export interface Sheet {
 }
 
 /**
- * Metric rows by period, as numbers (rupees for money). A missing figure is an
- * empty cell, and the Notes column names the missing or late days.
+ * Metric rows by period, as numbers (rupees for money), laid out like the
+ * table: on All, a figure that cannot be added across platforms gets one row
+ * per platform. A missing figure is an empty cell, and the Notes column names
+ * the missing or late days.
  */
 export function metricsSheet(
   name: string,
   rows: ReadonlyArray<{ key: string; label: string }>,
   series: readonly OwnerMetricsSeriesPoint[],
   platform: BlockPlatform,
-  words: { metric: string; notes: string; missing: string; late: string; byPlatform: string },
+  platforms: readonly NamedPlatform[],
+  split: SplitSeries | undefined,
+  words: {
+    metric: string;
+    notes: string;
+    missing: string;
+    late: string;
+    zomato: string;
+    swiggy: string;
+  },
+  clock: { today?: string; hourIst?: number } = {},
 ): Sheet {
   const header: Cell[] = [words.metric, ...series.map((point) => periodLabel(point)), words.notes];
-  const body = rows.map((row) => {
+  const platformName = (named: NamedPlatform) => (named === "zomato" ? words.zomato : words.swiggy);
+  const lines: Array<{ key: string; label: string; platform: BlockPlatform }> = rows.flatMap(
+    (row) => {
+      if (platform !== "all" || platforms.length < 2) return [{ ...row, platform }];
+      const combined = series.some((point) =>
+        point.values.some((value) => value.key === row.key && value.platform === "all"),
+      );
+      return combined
+        ? [{ ...row, platform }]
+        : platforms.map((named) => ({
+            key: row.key,
+            label: `${row.label} · ${platformName(named)}`,
+            platform: named as BlockPlatform,
+          }));
+    },
+  );
+  const body = lines.flatMap((line) => {
     const notes = new Set<string>();
     const cells = series.map((point) => {
-      const picked = pickValue(point.values, row.key, platform);
-      if (picked.perPlatform) {
-        notes.add(words.byPlatform);
-        return null;
+      const value =
+        line.platform === "zomato" || line.platform === "swiggy"
+          ? platformFigure(point, line.key, line.platform, split)
+          : pickValue(point.values, line.key, line.platform).value;
+      if (value?.missingDates.length) {
+        const awaiting = (day: string) =>
+          clock.today != null && isAwaitingArrival(value.platform, day, clock.today, clock.hourIst);
+        const gone = value.missingDates.filter((day) => !awaiting(day));
+        const coming = value.missingDates.filter(awaiting);
+        const who = value.platform === "all" ? "" : `${platformName(value.platform)} `;
+        if (gone.length) notes.add(`${who}${words.missing}: ${gone.join(", ")}`);
+        if (coming.length) notes.add(`${who}${words.late}: ${coming.join(", ")}`);
+      } else if (value?.health === "late") {
+        notes.add(`${words.late}: ${periodLabel(point)}`);
       }
-      const value = picked.value;
-      if (value?.missingDates.length)
-        notes.add(`${words.missing}: ${value.missingDates.join(", ")}`);
-      if (value?.health === "late") notes.add(`${words.late}: ${periodLabel(point)}`);
       return plainNumber(value);
     });
-    return [row.label, ...cells, [...notes].join("; ") || null];
+    // A row with no figure in the range is left out, as the table leaves it out.
+    if (cells.every((cell) => cell == null)) return [];
+    return [[line.label, ...cells, [...notes].join("; ") || null] as Cell[]];
   });
   return { name, rows: [header, ...body] };
 }

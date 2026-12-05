@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { addIsoDays } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
-import { X } from "lucide-react";
+import { RotateCcw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FilterCompare, FilterPeriod, MetricsFilter } from "./filter";
-import { defaultFilter, periodFilter, sameFilter } from "./filter";
+import { defaultFilter, periodFilter } from "./filter";
 import type { BlockPlatform } from "./format";
 import { shortDay } from "./format";
 
@@ -14,27 +14,34 @@ interface Outlet {
 }
 
 /**
- * Outlets, platform, period and compare-with. Changes wait for Apply; Reset
- * goes back to the defaults. Applied choices show as chips that can be removed.
+ * Outlets, platform, period and compare-with. Every pick applies at once; only
+ * a Custom date pair waits for its own confirm button, so a half-chosen range
+ * never reads the numbers. Applied choices show as chips that can be removed;
+ * Reset puts every filter back to its default.
  */
 export function FilterBar({
   value,
   today,
   outlets,
   platforms,
-  onApply,
+  onChange,
+  onReset,
 }: {
   value: MetricsFilter;
   today: string;
   outlets: readonly Outlet[];
   platforms: ReadonlyArray<"zomato" | "swiggy">;
-  onApply: (next: MetricsFilter) => void;
+  onChange: (next: MetricsFilter) => void;
+  onReset: () => void;
 }) {
   const { t } = useLingui();
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
+  const [customOpen, setCustomOpen] = useState(value.period === "custom");
+  const [dates, setDates] = useState({ from: value.from, to: value.to });
+  useEffect(() => {
+    setDates({ from: value.from, to: value.to });
+    if (value.period !== "custom") setCustomOpen(false);
+  }, [value.from, value.to, value.period]);
   const defaults = defaultFilter(today);
-  const dirty = !sameFilter(draft, value);
   const platformLabel: Record<BlockPlatform, string> = {
     all: t`All`,
     zomato: t`Zomato`,
@@ -54,14 +61,19 @@ export function FilterBar({
     mom: t`Month before`,
   };
   const choosePeriod = (period: FilterPeriod) => {
-    if (period === "custom") setDraft({ ...draft, period });
-    else setDraft(periodFilter(period, today, draft));
+    if (period === "custom") {
+      setCustomOpen(true);
+      return;
+    }
+    setCustomOpen(false);
+    onChange(periodFilter(period, today, value));
   };
   const toggleOutlet = (id: string) => {
-    const picked = draft.outletIds.includes(id)
-      ? draft.outletIds.filter((item) => item !== id)
-      : [...draft.outletIds, id];
-    setDraft({ ...draft, outletIds: picked.length === outlets.length ? [] : picked });
+    const shown = value.outletIds.length === 0 ? outlets.map((item) => item.id) : value.outletIds;
+    const picked = shown.includes(id) ? shown.filter((item) => item !== id) : [...shown, id];
+    // Nothing ticked is not a filter; keep at least one outlet.
+    if (picked.length === 0) return;
+    onChange({ ...value, outletIds: picked.length === outlets.length ? [] : picked });
   };
   const chips: Array<{ id: string; label: string; clear: () => MetricsFilter }> = [];
   if (value.outletIds.length > 0) {
@@ -99,11 +111,9 @@ export function FilterBar({
     });
   }
 
+  const customActive = customOpen || value.period === "custom";
   return (
-    <section
-      className="owner-filter flex flex-col gap-3 rounded-xl border border-border bg-background p-3"
-      aria-label={t`Filters`}
-    >
+    <section className="owner-filter flex flex-col" aria-label={t`Filters`}>
       <div className="flex flex-wrap items-end gap-3">
         {outlets.length > 1 ? (
           <fieldset className="flex flex-wrap items-center gap-2">
@@ -112,17 +122,8 @@ export function FilterBar({
               <label key={outlet.id} className="flex items-center gap-1 text-body-sm">
                 <input
                   type="checkbox"
-                  checked={draft.outletIds.length === 0 || draft.outletIds.includes(outlet.id)}
-                  onChange={() =>
-                    draft.outletIds.length === 0
-                      ? setDraft({
-                          ...draft,
-                          outletIds: outlets
-                            .filter((item) => item.id !== outlet.id)
-                            .map((item) => item.id),
-                        })
-                      : toggleOutlet(outlet.id)
-                  }
+                  checked={value.outletIds.length === 0 || value.outletIds.includes(outlet.id)}
+                  onChange={() => toggleOutlet(outlet.id)}
                 />
                 {outlet.name}
               </label>
@@ -136,8 +137,8 @@ export function FilterBar({
               id,
               label: platformLabel[id],
             }))}
-            value={draft.platform}
-            onChange={(platform) => setDraft({ ...draft, platform })}
+            value={value.platform}
+            onChange={(platform) => onChange({ ...value, platform })}
           />
         ) : null}
         <Segmented
@@ -146,20 +147,20 @@ export function FilterBar({
             id,
             label: periodLabel[id],
           }))}
-          value={draft.period}
+          value={customActive ? "custom" : value.period}
           onChange={choosePeriod}
         />
-        {draft.period === "custom" ? (
-          <div className="flex items-end gap-2">
+        {customActive ? (
+          <div className="flex items-end gap-2" data-testid="custom-dates">
             <label className="flex flex-col text-label text-muted-foreground">
               {t`From`}
               <input
                 type="date"
                 className="owner-input"
-                value={draft.from}
+                value={dates.from}
                 max={addIsoDays(today, -1)}
                 onChange={(event) =>
-                  event.target.value && setDraft({ ...draft, from: event.target.value })
+                  event.target.value && setDates({ ...dates, from: event.target.value })
                 }
               />
             </label>
@@ -168,23 +169,36 @@ export function FilterBar({
               <input
                 type="date"
                 className="owner-input"
-                value={addIsoDays(draft.to, -1)}
+                value={addIsoDays(dates.to, -1)}
                 max={addIsoDays(today, -1)}
                 onChange={(event) =>
                   event.target.value &&
-                  setDraft({ ...draft, to: addIsoDays(event.target.value, 1) })
+                  setDates({ ...dates, to: addIsoDays(event.target.value, 1) })
                 }
               />
             </label>
+            <Button
+              type="button"
+              size="sm"
+              disabled={
+                dates.from >= dates.to ||
+                (value.period === "custom" && dates.from === value.from && dates.to === value.to)
+              }
+              onClick={() =>
+                onChange({ ...value, period: "custom", from: dates.from, to: dates.to })
+              }
+            >
+              {t`Show these dates`}
+            </Button>
           </div>
         ) : null}
         <label className="flex flex-col text-label text-muted-foreground">
           {t`Compare with`}
           <select
             className="owner-input"
-            value={draft.compare}
+            value={value.compare}
             onChange={(event) =>
-              setDraft({ ...draft, compare: event.target.value as FilterCompare })
+              onChange({ ...value, compare: event.target.value as FilterCompare })
             }
           >
             {(Object.keys(compareLabel) as FilterCompare[]).map((id) => (
@@ -195,16 +209,9 @@ export function FilterBar({
           </select>
         </label>
         <div className="ml-auto flex gap-2">
-          <Button type="button" size="sm" variant="ghost" onClick={() => onApply(defaults)}>
+          <Button type="button" size="sm" variant="ghost" onClick={onReset}>
+            <RotateCcw aria-hidden="true" className="size-3.5" />
             {t`Reset`}
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            disabled={!dirty || draft.from >= draft.to}
-            onClick={() => onApply(draft)}
-          >
-            {t`Apply`}
           </Button>
         </div>
       </div>
@@ -215,7 +222,7 @@ export function FilterBar({
             <button
               type="button"
               aria-label={t`Remove ${chip.label}`}
-              onClick={() => onApply(chip.clear())}
+              onClick={() => onChange(chip.clear())}
             >
               <X aria-hidden="true" className="size-3" />
             </button>

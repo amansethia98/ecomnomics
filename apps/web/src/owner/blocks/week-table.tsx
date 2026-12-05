@@ -3,17 +3,16 @@ import type { OwnerMetricsSeriesPoint, OwnerMetricValue } from "@rakazo/contract
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PlatformDot } from "../marks";
-import type { BlockPlatform, NamedPlatform } from "./format";
-import { formatValue, gapDetail, periodLabel, pickValue, valueLabels } from "./format";
-import { HealthLabels } from "./labels";
+import type { BlockPlatform, GapGroup, NamedPlatform, SplitSeries } from "./format";
+import { formatValue, gapGroups, okNumber, periodLabel, pickValue, platformFigure } from "./format";
+import { useGapText } from "./gap-text";
+import { Dash } from "./reason";
 import { Sparkline } from "./sparkline";
 
 export interface TableRow {
   key: string;
   label: string;
 }
-
-type SplitSeries = Partial<Record<NamedPlatform, readonly OwnerMetricsSeriesPoint[] | undefined>>;
 
 interface Line {
   /** Row key for a plain row, `key:platform` for a platform line. */
@@ -41,18 +40,6 @@ function usePhone(): boolean {
     () => window.matchMedia?.(PHONE).matches ?? false,
     () => false,
   );
-}
-
-function platformOf(
-  point: OwnerMetricsSeriesPoint,
-  key: string,
-  name: NamedPlatform,
-  split?: SplitSeries,
-) {
-  const own = pickValue(point.values, key, name).value;
-  if (own) return own;
-  const match = split?.[name]?.find((item) => item.from === point.from);
-  return match ? pickValue(match.values, key, name).value : null;
 }
 
 /**
@@ -119,9 +106,9 @@ function buildLines(
 interface CellInfo {
   value: OwnerMetricValue | null;
   text: string;
-  kinds: ReturnType<typeof valueLabels>;
-  platforms: NamedPlatform[];
-  dates: string[];
+  /** Why part of the figure is not in, when some days are behind. */
+  groups: GapGroup[];
+  clock: { today?: string; hourIst?: number };
   perPlatform: boolean;
 }
 
@@ -130,10 +117,11 @@ function cellInfo(
   point: OwnerMetricsSeriesPoint,
   split?: SplitSeries,
   today?: string,
+  hourIst?: number,
 ): CellInfo {
   const name = line.platform === "zomato" || line.platform === "swiggy" ? line.platform : null;
   const picked = name
-    ? { value: platformOf(point, line.rowKey, name, split), onlyPlatform: undefined }
+    ? { value: platformFigure(point, line.rowKey, name, split), onlyPlatform: undefined }
     : pickValue(point.values, line.rowKey, line.platform);
   const perPlatform = "perPlatform" in picked && Boolean(picked.perPlatform);
   const value = picked.value;
@@ -141,29 +129,39 @@ function cellInfo(
   oneDay.setUTCDate(oneDay.getUTCDate() + 1);
   const day = oneDay.toISOString().slice(0, 10) === point.to ? point.from : undefined;
   const splitValues = {
-    zomato: platformOf(point, line.rowKey, "zomato", split),
-    swiggy: platformOf(point, line.rowKey, "swiggy", split),
+    zomato: platformFigure(point, line.rowKey, "zomato", split),
+    swiggy: platformFigure(point, line.rowKey, "swiggy", split),
   };
-  const gap = gapDetail(value, { split: splitValues, day });
-  const kinds = valueLabels(value, {
-    onlyPlatform: "onlyPlatform" in picked ? picked.onlyPlatform : undefined,
-    today,
-  }).filter((kind) => value != null || kind !== "not_available");
   return {
     value,
     text: formatValue(value),
-    kinds,
-    platforms: gap.platforms,
-    dates: gap.dates,
+    groups: gapGroups(value, { split: splitValues, day, today, hourIst }),
+    clock: { today, hourIst },
     perPlatform,
   };
 }
 
 function lineValues(line: Line, series: readonly OwnerMetricsSeriesPoint[], split?: SplitSeries) {
-  return series.map((point) => {
-    const { value } = cellInfo(line, point, split);
-    return value && value.status === "ok" ? value.value : null;
-  });
+  return series.map((point) => okNumber(cellInfo(line, point, split).value));
+}
+
+/**
+ * Drops rows that have no figure anywhere in the range: no empty rows, and no
+ * "not available" text. A platform line with nothing goes too, and a heading
+ * with no platform lines left.
+ */
+function visibleLines(
+  lines: readonly Line[],
+  series: readonly OwnerMetricsSeriesPoint[],
+  split?: SplitSeries,
+): Line[] {
+  const has = (line: Line) => lineValues(line, series, split).some((value) => value != null);
+  const kept = lines.filter((line) => line.kind === "head" || has(line));
+  return kept.filter(
+    (line) =>
+      line.kind !== "head" ||
+      kept.some((other) => other.kind === "sub" && other.rowKey === line.rowKey),
+  );
 }
 
 /**
@@ -178,6 +176,7 @@ export function WeekTable({
   split,
   platforms = ["zomato", "swiggy"],
   today,
+  hourIst,
 }: {
   rows: readonly TableRow[];
   series: readonly OwnerMetricsSeriesPoint[];
@@ -188,15 +187,24 @@ export function WeekTable({
   platforms?: readonly NamedPlatform[];
   /** Civil today, for telling a late day from a missing one. */
   today?: string;
+  /** Clock hour (IST) when read; before a platform's morning run its latest day is Late. */
+  hourIst?: number;
 }) {
   const phone = usePhone();
   const [open, setOpen] = useState<string | null>(null);
-  const lines = buildLines(rows, series, platform, platforms, open);
+  const lines = visibleLines(buildLines(rows, series, platform, platforms, open), series, split);
   const toggle = (key: string) => setOpen((current) => (current === key ? null : key));
   return phone ? (
-    <MetricCards lines={lines} series={series} split={split} today={today} />
+    <MetricCards lines={lines} series={series} split={split} today={today} hourIst={hourIst} />
   ) : (
-    <DesktopTable lines={lines} series={series} split={split} today={today} onToggle={toggle} />
+    <DesktopTable
+      lines={lines}
+      series={series}
+      split={split}
+      today={today}
+      hourIst={hourIst}
+      onToggle={toggle}
+    />
   );
 }
 
@@ -206,18 +214,17 @@ function PlatformName({ name }: { name: NamedPlatform }) {
 
 function Cell({ info }: { info: CellInfo }) {
   const { t } = useLingui();
+  const { reason } = useGapText();
   if (info.perPlatform) return <span className="text-muted-foreground">{t`By platform`}</span>;
-  return (
-    <>
-      {info.text}
-      {info.kinds.length > 0 ? (
-        <>
-          <br />
-          <HealthLabels kinds={info.kinds} platforms={info.platforms} dates={info.dates} />
-        </>
-      ) : null}
-    </>
-  );
+  if (okNumber(info.value) == null) {
+    // Nothing to show: a light dash; hover or tap says why, when we know.
+    const why =
+      info.groups.length > 0 ? reason(info.groups, info.clock) : t`Not reported for this day`;
+    return <Dash reason={why} />;
+  }
+  // Part of the figure is still to come: the figure stands, its tooltip says what is behind.
+  const behind = info.groups.length > 0 ? reason(info.groups, info.clock) : undefined;
+  return behind ? <span title={behind}>{info.text}</span> : info.text;
 }
 
 function ScrollArea({ children, deps }: { children: React.ReactNode; deps: number }) {
@@ -263,12 +270,14 @@ function DesktopTable({
   series,
   split,
   today,
+  hourIst,
   onToggle,
 }: {
   lines: readonly Line[];
   series: readonly OwnerMetricsSeriesPoint[];
   split?: SplitSeries;
   today?: string;
+  hourIst?: number;
   onToggle: (key: string) => void;
 }) {
   const { t } = useLingui();
@@ -287,10 +296,7 @@ function DesktopTable({
               <th key={point.from} scope="col" className="owner-col-period text-right">
                 {periodLabel(point)}
                 {point.isPartialWeek ? (
-                  <>
-                    <br />
-                    <HealthLabels kinds={["partial_week"]} />
-                  </>
+                  <span className="owner-part-week block text-label font-normal">{t`part week`}</span>
                 ) : null}
               </th>
             ))}
@@ -307,7 +313,10 @@ function DesktopTable({
               }
               className={line.kind === "sub" ? "owner-split-row" : undefined}
             >
-              <th scope="row" className="owner-sticky owner-col-metric text-left font-normal">
+              <th
+                scope="row"
+                className={`owner-sticky owner-col-metric text-left ${line.kind === "sub" ? "font-normal" : "owner-row-label"}`}
+              >
                 {line.kind === "sub" ? (
                   <span className="pl-4">
                     <PlatformName name={line.platform as NamedPlatform} />
@@ -347,7 +356,7 @@ function DesktopTable({
                     className="owner-col-period text-right tabular-nums"
                     data-cell={`${line.rowKey}:${point.from}`}
                   >
-                    <Cell info={cellInfo(line, point, split, today)} />
+                    <Cell info={cellInfo(line, point, split, today, hourIst)} />
                   </td>
                 ),
               )}
@@ -366,10 +375,12 @@ function MetricCards({
   series,
   split,
   today,
+  hourIst,
 }: {
   lines: readonly Line[];
   series: readonly OwnerMetricsSeriesPoint[];
   split?: SplitSeries;
+  hourIst?: number;
   today?: string;
 }) {
   const { t } = useLingui();
@@ -417,14 +428,11 @@ function MetricCards({
                       <span className="text-muted-foreground">
                         {periodLabel(point)}
                         {point.isPartialWeek ? (
-                          <>
-                            {" "}
-                            <HealthLabels kinds={["partial_week"]} />
-                          </>
+                          <span className="owner-part-week text-label"> · {t`part week`}</span>
                         ) : null}
                       </span>
                       <span className="flex flex-col items-end text-right tabular-nums">
-                        <CardCell info={cellInfo(line, point, split, today)} />
+                        <CardCell info={cellInfo(line, point, split, today, hourIst)} />
                       </span>
                     </li>
                   ))}
@@ -460,12 +468,5 @@ function MetricCards({
 function CardCell({ info }: { info: CellInfo }) {
   const { t } = useLingui();
   if (info.perPlatform) return <span className="text-muted-foreground">{t`By platform`}</span>;
-  return (
-    <>
-      <span>{info.text}</span>
-      {info.kinds.length > 0 ? (
-        <HealthLabels kinds={info.kinds} platforms={info.platforms} dates={info.dates} />
-      ) : null}
-    </>
-  );
+  return <Cell info={info} />;
 }

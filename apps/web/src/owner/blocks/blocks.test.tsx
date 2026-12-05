@@ -16,19 +16,20 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 
-import OwnerBlocksPage from "./blocks-page";
+import { BlocksScreen } from "./blocks-page";
 import { TrendChart } from "./chart";
 import { buildXlsx, crc32, metricsSheet } from "./excel";
 import { defaultFilter, metricsSearch } from "./filter";
 import { FilterBar } from "./filter-bar";
+import { fixtureSource } from "./fixture-source";
 import { BLOCKS_FIXTURE, metricValue } from "./fixtures";
 import {
   formatRupees,
   formatValue,
+  gapGroups,
   periodLabel,
   pickValue,
   seriesValues,
-  valueLabels,
 } from "./format";
 import { MoneyWent, perHundred } from "./money-went";
 import { NumberCard } from "./number-card";
@@ -51,6 +52,34 @@ function click(element: Element | null | undefined) {
   });
 }
 
+/** Types into a React-controlled input or select. */
+function type(element: Element | null | undefined, value: string) {
+  if (!(element instanceof HTMLInputElement || element instanceof HTMLSelectElement)) return;
+  const proto = element instanceof HTMLInputElement ? HTMLInputElement : HTMLSelectElement;
+  act(() => {
+    Object.getOwnPropertyDescriptor(proto.prototype, "value")?.set?.call(element, value);
+    element.dispatchEvent(
+      new Event(element instanceof HTMLInputElement ? "input" : "change", { bubbles: true }),
+    );
+  });
+}
+
+/** Renders the dev page on the made-up numbers and lets its reads settle. */
+async function renderPage(source = fixtureSource()) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(
+      <MemoryRouter>
+        <BlocksScreen source={source} />
+      </MemoryRouter>,
+    );
+  });
+  await act(async () => {});
+  return host;
+}
+
 function button(host: HTMLElement, text: string) {
   return [...host.querySelectorAll("button")].find((item) => item.textContent === text);
 }
@@ -69,43 +98,29 @@ describe("format", () => {
     expect(formatValue(metricValue("payout_pct", "zomato", "pct", "ratio", 67.25))).toBe("67.3%");
   });
 
-  it("labels missing, late and partial figures", () => {
-    const missing = metricValue("gross_sales_paise", "swiggy", "paise", "sum", null, {
-      health: "missing",
-      missingDates: ["2026-01-15"],
-    });
-    expect(valueLabels(missing)).toEqual(["missing"]);
-    expect(valueLabels(metricValue("x", "swiggy", "paise", "sum", 1, { health: "late" }))).toEqual([
-      "late",
-    ]);
-    expect(
-      valueLabels(metricValue("x", "all", "paise", "sum", 1), {
-        onlyPlatform: "zomato",
-        partialWeek: true,
-      }),
-    ).toEqual(["zomato_only", "partial_week"]);
-  });
-
-  it("labels a day with nothing stored as Missing, or Late inside Swiggy's two-day lag", () => {
-    const blank = (
-      platform: "zomato" | "swiggy",
-      day: string,
-      health: "empty" | "fresh" = "empty",
-    ) =>
+  it("groups a gap by platform: late inside the arrival window, missing after it", () => {
+    const blank = (platform: "zomato" | "swiggy", day: string) =>
       metricValue("delivered_orders", platform, "count", "sum", null, {
         status: "not_available",
-        health,
-        missingDates: health === "empty" ? [day] : [],
+        health: "empty",
+        missingDates: [day],
       });
     const today = "2026-12-05";
-    expect(valueLabels(blank("swiggy", "2026-12-02"), { today })).toEqual(["missing"]);
-    expect(valueLabels(blank("swiggy", "2026-12-03"), { today })).toEqual(["missing"]);
-    expect(valueLabels(blank("swiggy", "2026-12-04"), { today })).toEqual(["late"]);
-    expect(valueLabels(blank("zomato", "2026-12-04"), { today })).toEqual(["missing"]);
-    // The day exists but the figure is not out yet (payout files settle later).
-    expect(valueLabels(blank("zomato", "2026-12-01", "fresh"), { today })).toEqual([
-      "not_available",
-    ]);
+    const kind = (platform: "zomato" | "swiggy", day: string) =>
+      gapGroups(blank(platform, day), { today }).map((group) => group.kind);
+    expect(kind("swiggy", "2026-12-02")).toEqual(["missing"]);
+    expect(kind("swiggy", "2026-12-03")).toEqual(["missing"]);
+    expect(kind("swiggy", "2026-12-04")).toEqual(["late"]);
+    // Zomato's 4 Dec is expected in tomorrow's morning run, so it is late, not missing.
+    expect(kind("zomato", "2026-12-04")).toEqual(["late"]);
+    expect(kind("zomato", "2026-12-03")).toEqual(["missing"]);
+    // The day exists but the figure is not out yet: nothing is called missing.
+    const fresh = metricValue("delivered_orders", "zomato", "count", "sum", null, {
+      status: "not_available",
+      health: "fresh",
+      missingDates: [],
+    });
+    expect(gapGroups(fresh, { today })).toEqual([]);
   });
 
   it("never adds ratios across platforms", () => {
@@ -154,8 +169,9 @@ describe("filter bar", () => {
     );
   });
 
-  it("waits for Apply, resets to defaults and removes a chip", () => {
-    const onApply = vi.fn();
+  it("applies each pick at once, with no Apply button, and removes a chip", () => {
+    const onChange = vi.fn();
+    const onReset = vi.fn();
     const value = defaultFilter("2026-01-19");
     const host = render(
       <FilterBar
@@ -163,44 +179,39 @@ describe("filter bar", () => {
         today="2026-01-19"
         outlets={outlets}
         platforms={["zomato", "swiggy"]}
-        onApply={onApply}
+        onChange={onChange}
+        onReset={onReset}
       />,
     );
-    expect(button(host, "Apply")?.disabled).toBe(true);
+    expect(button(host, "Apply")).toBeUndefined();
     click(button(host, "Swiggy"));
+    expect(onChange).toHaveBeenLastCalledWith({ ...value, platform: "swiggy" });
     click(button(host, "Daily"));
-    expect(onApply).not.toHaveBeenCalled();
-    click(button(host, "Apply"));
-    expect(onApply).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        platform: "swiggy",
-        period: "daily",
-        from: "2026-01-05",
-        to: "2026-01-19",
-      }),
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ period: "daily", from: "2026-01-05", to: "2026-01-19" }),
     );
     click(button(host, "Reset"));
-    expect(onApply).toHaveBeenLastCalledWith(value);
+    expect(onReset).toHaveBeenCalledTimes(1);
     click(host.querySelector("[data-chip='compare'] button"));
-    expect(onApply).toHaveBeenLastCalledWith({ ...value, compare: "none" });
+    expect(onChange).toHaveBeenLastCalledWith({ ...value, compare: "none" });
   });
 
-  it("ticks outlets and hides pickers that have one choice", () => {
-    const onApply = vi.fn();
+  it("ticks outlets at once and hides pickers that have one choice", () => {
+    const onChange = vi.fn();
     const host = render(
       <FilterBar
         value={defaultFilter("2026-01-19")}
         today="2026-01-19"
         outlets={outlets}
         platforms={["zomato", "swiggy"]}
-        onApply={onApply}
+        onChange={onChange}
+        onReset={vi.fn()}
       />,
     );
     const boxes = host.querySelectorAll<HTMLInputElement>("input[type='checkbox']");
     expect(boxes).toHaveLength(2);
     click(boxes[1]);
-    click(button(host, "Apply"));
-    expect(onApply).toHaveBeenLastCalledWith(expect.objectContaining({ outletIds: ["outlet-a"] }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ outletIds: ["outlet-a"] }));
     act(() => root?.unmount());
     const single = render(
       <FilterBar
@@ -208,25 +219,39 @@ describe("filter bar", () => {
         today="2026-01-19"
         outlets={outlets.slice(0, 1)}
         platforms={["zomato"]}
-        onApply={onApply}
+        onChange={onChange}
+        onReset={vi.fn()}
       />,
     );
     expect(single.querySelectorAll("input[type='checkbox']")).toHaveLength(0);
     expect(button(single, "Swiggy")).toBeUndefined();
   });
 
-  it("offers custom dates", () => {
+  it("keeps a confirm only for custom dates", () => {
+    const onChange = vi.fn();
     const host = render(
       <FilterBar
         value={defaultFilter("2026-01-19")}
         today="2026-01-19"
         outlets={outlets}
         platforms={["zomato", "swiggy"]}
-        onApply={vi.fn()}
+        onChange={onChange}
+        onReset={vi.fn()}
       />,
     );
     click(button(host, "Custom"));
-    expect(host.querySelectorAll("input[type='date']")).toHaveLength(2);
+    // Opening Custom reads nothing yet.
+    expect(onChange).not.toHaveBeenCalled();
+    const dates = host.querySelectorAll<HTMLInputElement>("input[type='date']");
+    expect(dates).toHaveLength(2);
+    type(dates[0], "2026-01-02");
+    type(dates[1], "2026-01-10");
+    expect(onChange).not.toHaveBeenCalled();
+    click(button(host, "Show these dates"));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ period: "custom", from: "2026-01-02", to: "2026-01-11" }),
+    );
   });
 });
 
@@ -257,12 +282,12 @@ describe("number card", () => {
     );
     const sales = host.querySelector("[data-metric='gross_sales_paise']");
     expect(sales?.querySelector("[data-testid='card-value']")?.textContent).toMatch(/^₹/);
-    expect(sales?.querySelector("[data-label='missing']")?.textContent).toBe(
-      "Swiggy 15 Jan, 16 Jan missing",
-    );
-    expect(sales?.querySelector("[data-testid='card-delta']")?.textContent).toContain("vs ₹");
+    // No tag chips on a card, whatever is missing.
+    expect(host.querySelector("[data-label]")).toBeNull();
+    const delta = sales?.querySelector("[data-testid='card-delta']")?.textContent ?? "";
     // The service sends a fraction: 0.144 is shown as 14.4%, not 0.1%.
-    expect(sales?.querySelector("[data-testid='card-delta']")?.textContent).toMatch(/\(\+14\.4%\)/);
+    expect(delta).toMatch(/\+14\.4%/);
+    expect(delta).toContain("vs last period");
     const payout = host.querySelector("[data-metric='payout_pct']");
     expect(payout?.textContent).toContain("Zomato");
     expect(payout?.textContent).toContain("Swiggy");
@@ -280,7 +305,8 @@ describe("number card", () => {
       />,
     );
     expect(host.querySelector("[data-testid='card-value']")?.textContent).toBe("—");
-    expect(host.querySelector("[data-label='not_available']")).not.toBeNull();
+    expect(host.querySelector("[data-label]")).toBeNull();
+    expect(host.textContent).not.toMatch(/not available/i);
   });
 });
 
@@ -317,8 +343,8 @@ describe("week table, sparkline and chart", () => {
     const zomato = host.querySelector("[data-line='payout_pct:zomato']");
     const swiggy = host.querySelector("[data-line='payout_pct:swiggy']");
     expect(zomato?.textContent).toContain("Zomato");
-    expect(zomato?.querySelector("[data-cell='payout_pct:2026-01-05']")?.textContent).toBe("68%");
-    expect(swiggy?.querySelector("[data-cell='payout_pct:2026-01-05']")?.textContent).toBe("68%");
+    expect(zomato?.querySelector("[data-cell='payout_pct:2026-01-05']")?.textContent).toBe("68.0%");
+    expect(swiggy?.querySelector("[data-cell='payout_pct:2026-01-05']")?.textContent).toBe("68.0%");
     expect(host.textContent).not.toContain("By platform");
   });
 
@@ -335,7 +361,7 @@ describe("week table, sparkline and chart", () => {
     expect(
       host.querySelector("[data-line='payout_pct'] [data-cell='payout_pct:2026-01-05']")
         ?.textContent,
-    ).toBe("68%");
+    ).toBe("68.0%");
   });
 
   it("keeps a summable row as one line with a tap-to-split", () => {
@@ -348,28 +374,60 @@ describe("week table, sparkline and chart", () => {
     expect(host.querySelector("[data-line='gross_sales_paise:swiggy']")).not.toBeNull();
   });
 
-  it("says what is missing in a quiet grey tag, and names late days", () => {
+  it("shows a light dash with the reason on hover, and no tags", () => {
     const host = render(
       <WeekTable rows={rows} series={metrics.series ?? []} platform="all" split={splitSeries} />,
     );
-    const combined = host.querySelector(
-      "[data-line='gross_sales_paise'] [data-cell='gross_sales_paise:2026-01-15']",
+    expect(host.querySelector("[data-label]")).toBeNull();
+    expect(host.textContent).not.toMatch(/not available/i);
+    const reasonIn = (cell: string, line: string) =>
+      host.querySelector(`[data-line='${line}'] [data-cell='${cell}'] button.owner-dash-reason`);
+    const gap = reasonIn("payout_pct:2026-01-16", "payout_pct:swiggy");
+    expect(gap?.textContent).toBe("—");
+    expect(gap?.getAttribute("aria-label")).toContain("Swiggy 16 Jan is not in yet");
+    const late = reasonIn("payout_pct:2026-01-18", "payout_pct:swiggy");
+    expect(late?.getAttribute("aria-label")).toContain("arrives");
+    // A platform with every figure has no dash at all.
+    expect(host.querySelector("[data-line='payout_pct:zomato'] .owner-dash")).toBeNull();
+    // Hover shows the reason as a tooltip; Escape closes it.
+    expect(host.querySelector("[role='tooltip']")).toBeNull();
+    act(() => {
+      gap?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(host.querySelector("[role='tooltip']")?.textContent).toContain("Swiggy 16 Jan");
+    act(() => {
+      gap?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector("[role='tooltip']")).toBeNull();
+  });
+
+  it("hides a metric row that has no figure in the range", () => {
+    const empty = {
+      from: "2026-01-01",
+      to: "2026-01-02",
+      restated: false,
+      provisional: false,
+      values: [
+        metricValue("gross_sales_paise", "zomato", "paise", "sum", 100),
+        metricValue("net_payout_paise", "zomato", "paise", "sum", null, {
+          status: "not_available",
+        }),
+      ],
+      adjustments: { amountPaise: 0, byDate: [] },
+    };
+    const host = render(
+      <WeekTable
+        rows={[
+          { key: "gross_sales_paise", label: "Sales" },
+          { key: "net_payout_paise", label: "Payout" },
+        ]}
+        series={[empty]}
+        platform="zomato"
+      />,
     );
-    const tag = combined?.querySelector("[data-label='missing']");
-    expect(tag?.textContent).toBe("Swiggy 15 Jan missing");
-    const swiggy = host.querySelector(
-      "[data-line='payout_pct:swiggy'] [data-cell='payout_pct:2026-01-16']",
-    );
-    expect(swiggy?.textContent).toContain("—");
-    expect(swiggy?.querySelector("[data-label='missing']")?.textContent).toBe(
-      "Swiggy 16 Jan missing",
-    );
-    const late = host.querySelector(
-      "[data-line='payout_pct:swiggy'] [data-cell='payout_pct:2026-01-18']",
-    );
-    expect(late?.querySelector("[data-label='late']")?.textContent).toBe("Swiggy late");
-    expect(late?.querySelector("[data-label='updating']")).toBeNull();
-    expect(host.querySelector("[data-line='payout_pct:zomato'] [data-label]")).toBeNull();
+    expect(host.textContent).toContain("Sales");
+    expect(host.textContent).not.toContain("Payout");
+    expect(host.textContent).not.toMatch(/not available/i);
   });
 
   it("marks a part week in the header", () => {
@@ -383,7 +441,8 @@ describe("week table, sparkline and chart", () => {
       isPartialWeek: true,
     };
     const host = render(<WeekTable rows={rows.slice(0, 1)} series={[point]} platform="zomato" />);
-    expect(host.querySelector("thead [data-label='partial_week']")).not.toBeNull();
+    expect(host.querySelector("thead .owner-part-week")).not.toBeNull();
+    expect(host.querySelector("[data-label]")).toBeNull();
   });
 
   it("keeps the metric and trend columns in place and shows a scroll cue", () => {
@@ -433,11 +492,13 @@ describe("week table, sparkline and chart", () => {
     const swiggyLate = payout?.querySelector(
       "[data-line='payout_pct:swiggy'] [data-cell='payout_pct:2026-01-18']",
     );
-    expect(swiggyLate?.textContent).toContain("Swiggy late");
+    expect(swiggyLate?.querySelector("button")?.getAttribute("aria-label")).toContain("arrives");
     const swiggyGap = payout?.querySelector(
       "[data-line='payout_pct:swiggy'] [data-cell='payout_pct:2026-01-16']",
     );
-    expect(swiggyGap?.textContent).toContain("Swiggy 16 Jan missing");
+    expect(swiggyGap?.querySelector("button")?.getAttribute("aria-label")).toContain(
+      "Swiggy 16 Jan is not in yet",
+    );
     expect(payout?.querySelector("[data-cell='payout_pct:2026-01-05']")).toBeNull();
     click(
       [...(payout?.querySelectorAll("button") ?? [])].find((item) =>
@@ -453,8 +514,12 @@ describe("week table, sparkline and chart", () => {
     const withStray = render(<Sparkline label="trend" points={[1, 2, 3, null, null, 6, null]} />);
     expect(withStray.querySelectorAll("circle")).toHaveLength(0);
     expect(withStray.querySelectorAll("polyline")).toHaveLength(1);
+    // Fewer than two figures is not a trend: no dot, no line.
     const lone = render(<Sparkline label="trend" points={[null, 6, null]} />);
-    expect(lone.querySelectorAll("circle")).toHaveLength(1);
+    expect(lone.querySelectorAll("circle")).toHaveLength(0);
+    expect(lone.querySelectorAll("polyline")).toHaveLength(0);
+    const two = render(<Sparkline label="trend" points={[null, 6, 7]} />);
+    expect(two.querySelectorAll("polyline")).toHaveLength(1);
     const flat = render(<Sparkline label="trend" points={[5, 5, 5]} height={24} />);
     expect(flat.querySelector("polyline")?.getAttribute("points")).toContain(",12.0");
   });
@@ -470,7 +535,7 @@ describe("week table, sparkline and chart", () => {
       <TrendChart
         title="Sales"
         labels={["5 Jan", "6 Jan", "7 Jan"]}
-        values={[100, null, 300]}
+        lines={[{ id: "all", values: [100, null, 300] }]}
         unit="paise"
         missingLabel="No figure for"
       />,
@@ -482,6 +547,15 @@ describe("week table, sparkline and chart", () => {
   });
 });
 
+const WORDS = {
+  metric: "Metric",
+  notes: "Notes",
+  missing: "Missing",
+  late: "Late",
+  zomato: "Zomato",
+  swiggy: "Swiggy",
+};
+
 describe("excel", () => {
   it("writes the same numbers as the payload, with empty missing cells", () => {
     const series = BLOCKS_FIXTURE.split.swiggy?.series ?? [];
@@ -490,19 +564,15 @@ describe("excel", () => {
       [{ key: "gross_sales_paise", label: "Sales" }],
       series,
       "swiggy",
-      {
-        metric: "Metric",
-        notes: "Notes",
-        missing: "Missing",
-        late: "Late",
-        byPlatform: "Shown per platform",
-      },
+      ["zomato", "swiggy"],
+      undefined,
+      WORDS,
     );
     const first = series[0]?.values.find((value) => value.key === "gross_sales_paise")?.value ?? 0;
     expect(sheet.rows[0]?.[0]).toBe("Metric");
     expect(sheet.rows[1]?.[1]).toBe(first / 100);
     expect(sheet.rows[1]?.[11]).toBeNull();
-    expect(String(sheet.rows[1]?.at(-1))).toContain("Missing: 2026-01-15");
+    expect(String(sheet.rows[1]?.at(-1))).toContain("Swiggy Missing: 2026-01-15");
     expect(String(sheet.rows[1]?.at(-1))).toContain("Late: 18 Jan");
     const bytes = buildXlsx([sheet]);
     expect([...bytes.slice(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04]);
@@ -539,24 +609,23 @@ describe("money went", () => {
 });
 
 describe("blocks test page", () => {
-  it("draws every block from the made-up fixture and switches to charts", () => {
-    const host = render(<OwnerBlocksPage />);
+  it("draws every block from the made-up numbers and switches to charts", async () => {
+    const host = await renderPage();
     expect(host.textContent).toContain("Sample Kitchen");
     expect(host.textContent).toContain("Customers & funnel");
     expect(host.querySelector("[aria-label='Filters']")).not.toBeNull();
-    expect(host.querySelectorAll("[data-metric]")).toHaveLength(4);
+    expect(host.querySelector("[data-testid='kpi-grid']")).not.toBeNull();
+    expect(host.querySelector("[data-testid='platform-compare']")).not.toBeNull();
     expect(host.querySelector("table")).not.toBeNull();
-    expect(host.querySelector("[role='status']")?.textContent).toContain("Swiggy");
+    // One page-level note replaces per-cell tags.
+    const note = host.querySelector("[data-testid='data-note']")?.textContent ?? "";
+    expect(note).toContain("Swiggy 16–18 Jan not in yet");
+    expect(note).toContain("Zomato 18 Jan arrives tomorrow morning");
+    expect(host.querySelector("[data-label]")).toBeNull();
+    expect(host.textContent).not.toMatch(/not available/i);
     click(button(host, "Charts"));
     expect(host.querySelector("table")).toBeNull();
     expect(host.querySelectorAll("figure")).toHaveLength(2);
     expect(host.textContent).not.toMatch(/Mynt|Pyvot/);
-  });
-
-  it("uses a local snapshot when one is handed to it", () => {
-    window.__OWNER_BLOCKS_DATA__ = { ...BLOCKS_FIXTURE, restaurantName: "Local Snapshot" };
-    const host = render(<OwnerBlocksPage />);
-    expect(host.textContent).toContain("Local Snapshot");
-    delete window.__OWNER_BLOCKS_DATA__;
   });
 });

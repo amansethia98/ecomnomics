@@ -1,10 +1,16 @@
 import type { OwnerMetricsSeriesPoint, OwnerMetricValue } from "@rakazo/contracts";
 import { addIsoDays } from "@rakazo/contracts";
+import { isAwaitingArrival } from "./arrival";
 
 export type BlockPlatform = "all" | "zomato" | "swiggy";
 
 const rupees = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 const decimals = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
+/** Percentages always show one decimal so a column lines up: 18.0%, 17.2%. */
+const oneDecimal = new Intl.NumberFormat("en-IN", {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
 
 /** Paise to "₹1,23,456" with Indian grouping. Null stays a dash, never ₹0. */
 export function formatRupees(paise: number | null | undefined): string {
@@ -16,7 +22,7 @@ export function formatRupees(paise: number | null | undefined): string {
 export function formatNumber(value: number | null | undefined, unit: string): string {
   if (value == null) return "—";
   if (unit === "paise") return formatRupees(value);
-  if (unit === "pct") return `${decimals.format(value)}%`;
+  if (unit === "pct") return `${oneDecimal.format(value)}%`;
   return decimals.format(value);
 }
 
@@ -31,62 +37,12 @@ export function plainNumber(value: OwnerMetricValue | null | undefined): number 
   return value.unit === "paise" ? Math.round(value.value) / 100 : value.value;
 }
 
-export type LabelKind =
-  | "missing"
-  | "late"
-  | "updating"
-  | "not_available"
-  | "zomato_only"
-  | "swiggy_only"
-  | "partial_week";
-
-/**
- * Labels a value carries. A missing day is labelled; it is never shown as zero.
- * A day with nothing stored is Late while Swiggy's two-day lag still covers it
- * (data-health.ts swiggyFirstUnclosedDay: the day before today onward), and Missing after that.
- */
-export function valueLabels(
-  value: OwnerMetricValue | null | undefined,
-  options: { onlyPlatform?: "zomato" | "swiggy"; partialWeek?: boolean; today?: string } = {},
-): LabelKind[] {
-  const labels: LabelKind[] = [];
-  if (!value) return ["not_available"];
-  const noDay = value.health === "missing" || value.health === "empty";
-  if (value.status === "not_available") {
-    if (noDay) {
-      const days = value.missingDates;
-      const lag =
-        value.platform === "swiggy" &&
-        options.today != null &&
-        days.length > 0 &&
-        days.every((day) => day >= addIsoDays(options.today ?? "", -1));
-      labels.push(lag ? "late" : "missing");
-    } else {
-      labels.push("not_available");
-    }
-  }
-  if (value.status === "updating" || value.updatingDates.length > 0) labels.push("updating");
-  if (value.health === "late") labels.push("late");
-  if (
-    value.status !== "not_available" &&
-    (value.health === "missing" || value.missingDates.length > 0)
-  ) {
-    labels.push("missing");
-  }
-  if (options.onlyPlatform === "zomato") labels.push("zomato_only");
-  if (options.onlyPlatform === "swiggy") labels.push("swiggy_only");
-  if (options.partialWeek) labels.push("partial_week");
-  // A late day is also still updating; one quiet tag is enough.
-  const unique = [...new Set(labels)];
-  return unique.includes("late") ? unique.filter((kind) => kind !== "updating") : unique;
-}
-
 export type NamedPlatform = "zomato" | "swiggy";
 
-export interface GapDetail {
-  /** Which platform has the gap, when it is known. */
+/** One quiet tag's worth of gap: who, and which days. */
+export interface GapGroup {
+  kind: "missing" | "late";
   platforms: NamedPlatform[];
-  /** Days that are missing, when they are known. */
   dates: string[];
 }
 
@@ -95,6 +51,7 @@ function hasGap(value: OwnerMetricValue | null | undefined): boolean {
     value != null &&
     (value.health === "missing" ||
       value.health === "late" ||
+      value.health === "empty" ||
       value.health === "mixed" ||
       value.missingDates.length > 0)
   );
@@ -102,27 +59,54 @@ function hasGap(value: OwnerMetricValue | null | undefined): boolean {
 
 /**
  * Who and when for a Missing or Late tag. A per-platform value knows its own
- * platform; a combined value looks at the per-platform reads of the same window.
+ * platform; a combined value looks at the per-platform reads of the same
+ * window, so Zomato being late is never blamed on Swiggy's missing days. Each
+ * platform's days split into Late (its run has not landed) and Missing, by its
+ * own arrival rule; platforms with the same days share a tag.
  */
-export function gapDetail(
+export function gapGroups(
   value: OwnerMetricValue | null | undefined,
   options: {
     split?: Partial<Record<NamedPlatform, OwnerMetricValue | null | undefined>>;
     /** Day of a one-day bucket, used when the value does not list its missing days. */
     day?: string;
+    today?: string;
+    hourIst?: number;
   } = {},
-): GapDetail {
-  if (!value) return { platforms: [], dates: [] };
-  const dates =
-    value.missingDates.length > 0 ? value.missingDates : options.day ? [options.day] : [];
+): GapGroup[] {
+  if (!value || !hasGap(value)) return [];
+  const own = (item: OwnerMetricValue): string[] =>
+    item.missingDates.length > 0 ? item.missingDates : options.day ? [options.day] : [];
+  const sources: Array<{ platform: NamedPlatform; dates: string[]; late: boolean }> = [];
   if (value.platform === "zomato" || value.platform === "swiggy") {
-    return {
-      platforms: [value.platform],
-      dates: value.health === "missing" || value.missingDates.length ? dates : [],
-    };
+    sources.push({ platform: value.platform, dates: own(value), late: value.health === "late" });
+  } else {
+    for (const name of ["zomato", "swiggy"] as const) {
+      const item = options.split?.[name];
+      if (item && hasGap(item)) {
+        sources.push({ platform: name, dates: own(item), late: item.health === "late" });
+      }
+    }
   }
-  const platforms = (["zomato", "swiggy"] as const).filter((name) => hasGap(options.split?.[name]));
-  return { platforms, dates: value.health === "missing" || value.missingDates.length ? dates : [] };
+  const groups: GapGroup[] = [];
+  const add = (kind: GapGroup["kind"], platform: NamedPlatform, dates: string[]) => {
+    const same = groups.find((group) => group.kind === kind && group.dates.join() === dates.join());
+    if (same) same.platforms.push(platform);
+    else groups.push({ kind, platforms: [platform], dates });
+  };
+  for (const source of sources) {
+    // The service itself calls a day late: believe it, whatever the clock says.
+    const awaiting = (day: string) =>
+      source.late ||
+      (options.today != null &&
+        isAwaitingArrival(source.platform, day, options.today, options.hourIst));
+    const late = source.dates.filter(awaiting);
+    const missing = source.dates.filter((day) => !awaiting(day));
+    if (late.length > 0) add("late", source.platform, late);
+    if (missing.length > 0) add("missing", source.platform, missing);
+    if (source.dates.length === 0) add(source.late ? "late" : "missing", source.platform, []);
+  }
+  return groups;
 }
 
 export interface PickedValue {
@@ -172,6 +156,55 @@ export function seriesValues(
   });
 }
 
+export type SplitSeries = Partial<
+  Record<NamedPlatform, readonly OwnerMetricsSeriesPoint[] | undefined>
+>;
+
+/** One platform's figure in a bucket: from the bucket itself, else from that platform's own read. */
+export function platformFigure(
+  point: OwnerMetricsSeriesPoint,
+  key: string,
+  name: NamedPlatform,
+  split?: SplitSeries,
+): OwnerMetricValue | null {
+  const own = pickValue(point.values, key, name).value;
+  if (own) return own;
+  const match = split?.[name]?.find((item) => item.from === point.from);
+  return match ? pickValue(match.values, key, name).value : null;
+}
+
+/**
+ * The lines a chart draws for one key. A figure that can be added across
+ * platforms is one combined line on All; one that cannot (it has no combined
+ * figure) is one line per platform, from the buckets or each platform's read.
+ */
+export function seriesLines(
+  series: readonly OwnerMetricsSeriesPoint[],
+  key: string,
+  platform: BlockPlatform,
+  platforms: readonly NamedPlatform[],
+  split?: SplitSeries,
+): Array<{ id: string; platform?: NamedPlatform; values: Array<number | null> }> {
+  const figure = (point: OwnerMetricsSeriesPoint, name: NamedPlatform) => {
+    const value = platformFigure(point, key, name, split);
+    return value && value.status === "ok" ? value.value : null;
+  };
+  if (platform !== "all") {
+    return [{ id: platform, platform, values: series.map((point) => figure(point, platform)) }];
+  }
+  const combined = series.some((point) =>
+    point.values.some((value) => value.key === key && value.platform === "all"),
+  );
+  if (combined || platforms.length < 2) {
+    return [{ id: "all", values: seriesValues(series, key, "all") }];
+  }
+  return platforms.map((name) => ({
+    id: name,
+    platform: name,
+    values: series.map((point) => figure(point, name)),
+  }));
+}
+
 const SHORT_MONTHS = [
   "Jan",
   "Feb",
@@ -201,4 +234,32 @@ export function periodLabel(point: Pick<OwnerMetricsSeriesPoint, "from" | "to">)
   return through === point.from
     ? shortDay(point.from)
     : `${shortDay(point.from)}–${shortDay(through)}`;
+}
+
+/** "2–4 Dec", "28 Dec–2 Jan" or "4 Dec" for sorted ISO days; separate runs are joined with a comma. */
+export function dayRange(days: readonly string[]): string {
+  const sorted = [...new Set(days)].sort();
+  const runs: string[][] = [];
+  for (const day of sorted) {
+    const run = runs.at(-1);
+    if (run && addIsoDays(run.at(-1) ?? "", 1) === day) run.push(day);
+    else runs.push([day]);
+  }
+  return runs
+    .map((run) => {
+      const first = run[0] ?? "";
+      const last = run.at(-1) ?? first;
+      if (first === last) return shortDay(first);
+      const [, firstMonth] = first.split("-");
+      const [, lastMonth] = last.split("-");
+      return firstMonth === lastMonth
+        ? `${Number(first.split("-")[2])}–${shortDay(last)}`
+        : `${shortDay(first)}–${shortDay(last)}`;
+    })
+    .join(", ");
+}
+
+/** The figure to draw: only an ok value with a number counts. */
+export function okNumber(value: OwnerMetricValue | null | undefined): number | null {
+  return value && value.status === "ok" && value.value != null ? value.value : null;
 }

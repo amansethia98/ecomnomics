@@ -8,6 +8,8 @@ import type {
 export interface BlocksData {
   restaurantName: string;
   today: string;
+  /** Clock hour in India when the numbers were read; before a platform's morning run its latest day is Late. */
+  hourIst?: number;
   outlets: Array<{ id: string; name: string }>;
   platforms: Array<"zomato" | "swiggy">;
   metrics: Pick<
@@ -32,12 +34,12 @@ export interface BlocksData {
       }
     >
   >;
-  moneyWent: { cycleLabel: string; basePaise: number | null; lines: MoneyWentLine[] } | null;
-}
-
-declare global {
-  interface Window {
-    /** Local look tests can hand the page a snapshot; it is never fetched or stored. */
-    __OWNER_BLOCKS_DATA__?: BlocksData;
-  }
+  /** The latest settled payout, whatever dates the filter shows. `to` is the exclusive end. */
+  moneyWent: {
+    platform?: "zomato" | "swiggy";
+    from: string;
+    to: string;
+    basePaise: number | null;
+    lines: MoneyWentLine[];
+  } | null;
 }

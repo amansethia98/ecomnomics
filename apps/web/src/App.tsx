@@ -55,11 +55,15 @@ import { SharedPagePage } from "./pages/SharedPage";
 import { ShellPage } from "./pages/Shell";
 import { SlackInstallCallbackPage } from "./pages/SlackInstallCallback";
 
-/** Dev-only shared-blocks test page; left out of normal production builds. */
-const OWNER_BLOCKS_PAGE = import.meta.env.DEV || import.meta.env.VITE_OWNER_BLOCKS === "1";
-const OwnerBlocksPage = lazyComponent(() =>
-  import("./owner/blocks/blocks-page").then((module) => module.default),
-);
+/**
+ * Dev-only shared-blocks test page. `import.meta.env.DEV` is false in a
+ * production build, so the import below is dropped there and the route and its
+ * loader are not in the output.
+ */
+const OwnerBlocksPage = import.meta.env.DEV
+  ? lazyComponent(() => import("./owner/blocks/blocks-page").then((module) => module.default))
+  : null;
+const OWNER_BLOCKS_PATH = "/owner-blocks";
 
 const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
@@ -110,6 +114,11 @@ export function App() {
             <SsoCallbackPage />
           ) : window.location.pathname === "/integrations/callback" ? (
             <IntegrationCallbackPage />
+          ) : OwnerBlocksPage && window.location.pathname === OWNER_BLOCKS_PATH ? (
+            // The test page needs no account and no API, so it skips the session gate.
+            <Suspense fallback={<PageLoading />}>
+              <OwnerBlocksPage />
+            </Suspense>
           ) : (
             <SessionApp />
           )}
@@ -208,9 +217,6 @@ function SessionApp() {
                   )
                 }
               />
-              {OWNER_BLOCKS_PAGE ? (
-                <Route path="/owner-blocks" element={<OwnerBlocksPage />} />
-              ) : null}
               <Route
                 path="/sign-up"
                 element={
