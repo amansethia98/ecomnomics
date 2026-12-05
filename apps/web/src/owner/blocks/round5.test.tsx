@@ -56,7 +56,7 @@ async function table(grain: string, from?: string) {
 }
 
 describe("round 5 · settled rows end with one quiet label", () => {
-  it("desktop: the cells after the cut-off become one spanning label", async () => {
+  it("desktop: the cells after the cut-off are the table's one empty-cell dash, with the reason", async () => {
     phone(false);
     const { all, split } = await table("day");
     const host = render(
@@ -70,11 +70,12 @@ describe("round 5 · settled rows end with one quiet label", () => {
         grain="day"
       />,
     );
-    const note = host.querySelector("[data-line='payout_pct:swiggy'] [data-trailing-gap]");
-    expect(note?.textContent).toBe("Settled up to 9 Jan");
-    expect(Number(note?.getAttribute("colspan"))).toBeGreaterThan(1);
-    // No run of dashes after it.
-    expect(host.querySelectorAll("[data-line='payout_pct:swiggy'] .owner-dash")).toHaveLength(0);
+    // Round 7: one empty-cell style everywhere, so the settled tail is dashes too (no blank band).
+    expect(host.querySelector("[data-line='payout_pct:swiggy'] [data-trailing-gap]")).toBeNull();
+    const dashes = [
+      ...host.querySelectorAll("[data-line='payout_pct:swiggy'] .owner-dash-reason"),
+    ].filter((dash) => dash.getAttribute("aria-label")?.includes("Settled up to 9 Jan"));
+    expect(dashes.length).toBeGreaterThan(1);
   });
 
   it("phone: the card has the same single line", async () => {

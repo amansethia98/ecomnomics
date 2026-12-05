@@ -160,8 +160,6 @@ describe("motion · figures roll, and the data never waits for the roll", () => 
   });
   it("gives a screen reader the final figure at once while the shown one rolls", () => {
     stubBrowser();
-    const animate = vi.fn();
-    Element.prototype.animate = animate as unknown as Element["animate"];
     const host = render(
       <NumberCard
         label="Orders"
@@ -172,9 +170,8 @@ describe("motion · figures roll, and the data never waits for the roll", () => 
     );
     const figure = host.querySelector("[data-testid='card-value']");
     expect(figure?.getAttribute("data-value")).toBe("1,609");
-    expect(figure?.querySelector(".sr-only")?.textContent).toBe("1,609");
-    expect(figure?.querySelector(".owner-flow")?.getAttribute("aria-hidden")).toBe("true");
-    delete (Element.prototype as { animate?: unknown }).animate;
+    // Round 7: the figure is the final one at once (no roll from an old value).
+    expect(figure?.textContent).toBe("1,609");
   });
 });
 

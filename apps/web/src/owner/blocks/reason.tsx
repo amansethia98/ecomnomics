@@ -121,9 +121,10 @@ export function FloatingTip({
       Math.max(EDGE, box.left + box.width / 2 - own.width / 2),
       Math.max(EDGE, width - own.width - EDGE),
     );
-    const above = box.top - GAP - own.height;
-    const below = above < EDGE;
-    setPlace({ left, top: below ? box.bottom + GAP : above, below });
+    const room = window.innerHeight || document.documentElement.clientHeight || 0;
+    const fitsBelow = !room || box.bottom + GAP + own.height <= room - EDGE;
+    const below = fitsBelow || box.top - GAP - own.height < EDGE;
+    setPlace({ left, top: below ? box.bottom + GAP : box.top - GAP - own.height, below });
   }, [anchor, text]);
   if (typeof document === "undefined") return null;
   const host = anchor.current?.closest<HTMLElement>(".ecomnomics") ?? document.body;

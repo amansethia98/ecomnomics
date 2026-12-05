@@ -158,7 +158,9 @@ describe("2 · skeleton to data is a crossfade, and the data never waits for it"
         const keys = Object.keys(state as object).filter(
           (key) => key !== "transition" && key !== "transitionEnd",
         );
-        for (const key of keys) expect(["opacity", "x", "y", "scale"]).toContain(key);
+        // Round 7: a module that comes or goes folds in the flow (height), so nothing overlaps.
+        for (const key of keys)
+          expect(["opacity", "x", "y", "scale", "height", "marginTop"]).toContain(key);
       }
     }
     expect(CARD_STAGGER).toBeGreaterThan(0);
@@ -179,12 +181,10 @@ describe("3 · a module that comes or goes on a filter change moves, it does not
     expect(compare?.querySelector("[data-testid='platform-compare']")).not.toBeNull();
     expect(host.querySelector("[data-testid='period-module']")).not.toBeNull();
     const source = read("apps/web/src/owner/sales/sales-screen.tsx");
-    // Motion moves the blocks below with a transform (layout="position"), and the
-    // comparison leaves and comes back with a fade while the rest moves up or down.
-    expect(source).toMatch(/<AnimatePresence initial=\{false\} mode="popLayout">/);
-    expect(source.match(/layout=\{layout\}/g)?.length).toBeGreaterThanOrEqual(2);
-    expect(source).toMatch(/const layout = still \? undefined : \("position" as const\)/);
-    expect(source).toContain("<LayoutGroup>");
+    // Round 7: the comparison folds in the page flow while it fades, so the block below
+    // follows it at every frame and never overlaps it (no pop-out layer, no transform).
+    expect(source).not.toContain('mode="popLayout"');
+    expect(source).toContain('className="owner-module"');
     expect(source).not.toMatch(/style\.height/);
   });
 });

@@ -354,6 +354,7 @@ function DesktopTable({
   onToggle: (key: string) => void;
 }) {
   const { t } = useLingui();
+  const settledWords = (through: string) => t`Settled up to ${shortDay(through)}`;
   const { series } = context;
   const partLabel = usePartLabel(context);
   const trend = series.length >= MIN_POINTS;
@@ -437,7 +438,7 @@ function DesktopTable({
               ) : null}
               {(() => {
                 const gap = trailingGap(line, series, context);
-                const cells = gap ? series.slice(0, gap.start) : series;
+                const cells = series;
                 return (
                   <>
                     {cells.map((point) =>
@@ -449,19 +450,14 @@ function DesktopTable({
                           className="owner-col-period text-right tabular-nums"
                           data-cell={`${line.rowKey}:${point.from}`}
                         >
-                          <Cell info={cellInfo(line, point, context)} />
+                          {gap && series.indexOf(point) >= gap.start ? (
+                            <Dash reason={settledWords(gap.through)} />
+                          ) : (
+                            <Cell info={cellInfo(line, point, context)} />
+                          )}
                         </td>
                       ),
                     )}
-                    {gap ? (
-                      <td
-                        colSpan={series.length - gap.start}
-                        className="text-right"
-                        data-trailing-gap={line.rowKey}
-                      >
-                        <TrailingNote through={gap.through} />
-                      </td>
-                    ) : null}
                   </>
                 );
               })()}

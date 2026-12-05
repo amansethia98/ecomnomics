@@ -1,6 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Format } from "@number-flow/react";
-import NumberFlow from "@number-flow/react";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { m } from "motion/react";
@@ -13,8 +11,8 @@ import {
   okNumber,
   pickValue,
 } from "./format";
-import { roundForUnit, useRollFrom } from "./motion";
-import { canRoll, cardIn } from "./owner-motion";
+
+import { canEnter, cardIn } from "./owner-motion";
 import type { BlockPlatform, NamedPlatform } from "./platforms";
 import { toneClass, usePlatformName } from "./platforms";
 import { Dash, Tip } from "./reason";
@@ -214,15 +212,12 @@ export function NumberCard({
             </div>
             <p className="owner-share-labels tabular-nums" aria-hidden="true">
               {/* The biggest shares are named; the rest are counted, so the line never wraps. */}
-              {[...bar]
-                .sort((a, b) => b.pct - a.pct)
-                .slice(0, SHARE_LABELS)
-                .map((part) => (
-                  <span key={part.name}>
-                    <span className={`owner-dot ${tone("owner-dot", part.name)}`} />
-                    {Math.round(part.pct)}%
-                  </span>
-                ))}
+              {bar.slice(0, SHARE_LABELS).map((part) => (
+                <span key={part.name}>
+                  <span className={`owner-dot ${tone("owner-dot", part.name)}`} />
+                  {Math.round(part.pct)}%
+                </span>
+              ))}
               {bar.length > SHARE_LABELS ? (
                 <span data-testid="share-more">{t`+${bar.length - SHARE_LABELS} more`}</span>
               ) : null}
@@ -290,14 +285,7 @@ function Figure({
 }) {
   const target = okNumber(value);
   const unit = value?.unit;
-  const from = useRollFrom(target, value ? `${value.key}:${value.platform}` : undefined);
   const full = formatValue(value);
-  const fromFull = value && from != null ? formatValue({ ...value, value: from }) : full;
-  // Where this roll started, kept until the target changes: the form is chosen once per
-  // roll (the wider of its two ends), so it never switches mid-roll or as the roll lands.
-  const start = useRef<{ target: number | null; text: string } | null>(null);
-  if (start.current?.target !== target) start.current = { target, text: fromFull };
-  const startText = start.current.text;
   const frame = useRef<HTMLSpanElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const [short, setShort] = useState(false);
@@ -311,10 +299,8 @@ function Figure({
     const watch = new ResizeObserver(check);
     watch.observe(box);
     return () => watch.disconnect();
-  }, [full, startText]);
+  }, [full]);
   const finalText = target == null ? null : short ? formatCompactValue(value) : full;
-  // The ruler holds the wider of the two ends, so the form chosen fits all the way.
-  const widest = startText.length > full.length ? startText : full;
   return (
     <span ref={frame} className="owner-kpi-hero-frame">
       <span
@@ -323,13 +309,19 @@ function Figure({
         data-value={finalText ?? undefined}
         data-form={short ? "short" : "full"}
       >
-        {finalText == null || from == null ? (
+        {finalText == null ? (
           <Dash />
-        ) : canRoll() ? (
-          <>
-            <RollingFigure value={from} unit={unit} short={short} />
-            <span className="sr-only">{finalText}</span>
-          </>
+        ) : canEnter() ? (
+          // The new figure is there at once; a short fade marks that it changed.
+          <m.span
+            key={finalText}
+            className="owner-figure"
+            initial={{ opacity: 0.35 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.18 }}
+          >
+            {finalText}
+          </m.span>
         ) : (
           finalText
         )}
@@ -339,72 +331,9 @@ function Figure({
         className={`owner-kpi-ruler ${className} tabular-nums`}
         aria-hidden="true"
       >
-        {widest}
+        {full}
       </span>
     </span>
-  );
-}
-
-/** NumberFlow's number and format for one figure, in the same form the card prints. */
-export function flowFormat(
-  value: number,
-  unit: string | undefined,
-  short: boolean,
-): {
-  value: number;
-  prefix?: string;
-  suffix?: string;
-  format: Format;
-} {
-  const rounded = roundForUnit(value, unit);
-  if (unit === "paise") {
-    const rupees = Math.round(Math.abs(rounded) / 100);
-    const prefix = rounded < 0 ? "−₹" : "₹";
-    return short && rupees >= 1e3
-      ? { value: rupees, prefix, format: { notation: "compact", maximumFractionDigits: 1 } }
-      : { value: rupees, prefix, format: { maximumFractionDigits: 0 } };
-  }
-  if (unit === "pct") {
-    return {
-      value: rounded,
-      suffix: "%",
-      format: { minimumFractionDigits: 1, maximumFractionDigits: 1 },
-    };
-  }
-  return { value: rounded, format: { maximumFractionDigits: 1 } };
-}
-
-/**
- * The rolling digits (NumberFlow): each digit spins to its new value with
- * transforms; the format is fixed for the whole roll. Under "reduce motion"
- * NumberFlow shows the new figure at once. Screen readers get the final figure
- * from the text beside it, so this is hidden from them.
- */
-function RollingFigure({
-  value,
-  unit,
-  short,
-}: {
-  value: number;
-  unit: string | undefined;
-  short: boolean;
-}) {
-  const spec = flowFormat(value, unit, short);
-  return (
-    <NumberFlow
-      aria-hidden="true"
-      className="owner-flow"
-      value={spec.value}
-      locales="en-IN"
-      format={spec.format}
-      prefix={spec.prefix}
-      suffix={spec.suffix}
-      respectMotionPreference
-      willChange
-      transformTiming={{ duration: 520, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }}
-      spinTiming={{ duration: 520, easing: "cubic-bezier(0.16, 1, 0.3, 1)" }}
-      opacityTiming={{ duration: 260, easing: "ease-out" }}
-    />
   );
 }
 

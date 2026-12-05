@@ -35,16 +35,6 @@ export function canEnter(): boolean {
   );
 }
 
-/**
- * Whether figures roll (NumberFlow): a real browser that can run its digit
- * animation. Anywhere else the figure is plain text, already final.
- */
-export function canRoll(): boolean {
-  if (!canEnter()) return false;
-  // NumberFlow animates with the Web Animations API; without it the figure is plain text.
-  return typeof Element !== "undefined" && typeof Element.prototype.animate === "function";
-}
-
 /** A block that comes in: fades and rises a few pixels (transform and opacity only). */
 export const blockIn: Variants = {
   hidden: { opacity: 0, y: 8 },
@@ -64,8 +54,18 @@ export const cardIn: Variants = {
 };
 
 /** A module that a filter adds or removes (Platform comparison). */
+/**
+ * A module that comes or goes on a filter change (Platform comparison): it fades
+ * and folds in the page flow, so the block below follows it at every frame and
+ * never overlaps it. The margin cancels the column gap as it folds.
+ */
 export const moduleIn: Variants = {
-  hidden: { opacity: 0, scale: 0.98, y: -6 },
-  shown: { opacity: 1, scale: 1, y: 0 },
-  gone: { opacity: 0, scale: 0.98, transition: { duration: 0.2 } },
+  hidden: { opacity: 0, height: 0, marginTop: "-1.25rem" },
+  shown: { opacity: 1, height: "auto", marginTop: 0 },
+  gone: {
+    opacity: 0,
+    height: 0,
+    marginTop: "-1.25rem",
+    transition: { opacity: { duration: 0.12 }, default: { duration: 0.24 } },
+  },
 };

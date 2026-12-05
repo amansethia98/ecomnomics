@@ -273,7 +273,7 @@ export function TrendChart({
   // Room on the left for the longest tick label at its real size, not a fixed guess.
   const longestTick = Math.max(...ticks.map((tick) => formatNumber(tick, unit).length));
   const pad = {
-    top: 22,
+    top: partialWords && (partial ?? []).some(Boolean) ? 30 : 22,
     right: 14,
     bottom: 30,
     left: Math.max(36, Math.round(longestTick * 7) + 12),
@@ -532,7 +532,7 @@ export function TrendChart({
                 <text
                   key={`part-label:${labels[label.index] ?? label.index}`}
                   x={label.x}
-                  y={pad.top - 8}
+                  y={pad.top - 12}
                   textAnchor={label.anchor}
                   className="owner-chart-tick owner-chart-part-label"
                   data-testid="chart-part-label"

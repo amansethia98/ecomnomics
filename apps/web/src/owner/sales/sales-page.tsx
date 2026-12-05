@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 import { BrandLockup, PhoneBrand } from "../brand";
 import { OwnerFrame, OwnerSidebarNav } from "../frame";
 import "../owner.css";
-import { OwnerLoading, SalesSkeleton } from "../blocks/loader";
 import type { MetricsSource } from "../blocks/source";
 import { resolveSource } from "../blocks/source";
 import { salesFixtureSource } from "./sales-fixture";
@@ -66,6 +65,22 @@ function slowed(source: MetricsSource, delay: number): MetricsSource {
     context: source.context,
     read: (params) =>
       new Promise((resolve) => window.setTimeout(resolve, delay)).then(() => source.read(params)),
+  };
+}
+
+/** A source whose figures never come: the screen's loading state, before the real source is known. */
+function pendingSource(): MetricsSource {
+  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  return {
+    context: {
+      restaurantName: "",
+      today,
+      hourIst: 12,
+      outlets: [],
+      platforms: ["zomato", "swiggy"],
+      moneyWent: null,
+    } as unknown as MetricsSource["context"],
+    read: () => new Promise(() => undefined),
   };
 }
 
@@ -132,7 +147,9 @@ function SalesDev({ source }: { source: MetricsSource | null }) {
           <h1 className="text-heading3 font-medium">{t`Sales`}</h1>
         </header>
         <main className="min-w-0 flex-1 px-4 pb-24 md:px-8 md:pb-10">
-          {source ? <SalesScreen source={source} /> : <OwnerLoading skeleton={<SalesSkeleton />} />}
+          {/* While a snapshot or the service is still on its way, the screen's own loading
+              state shows (same header, filter and skeleton boxes), so nothing moves when it lands. */}
+          <SalesScreen key={source ? "ready" : "pending"} source={source ?? pendingSource()} />
         </main>
       </div>
     </div>

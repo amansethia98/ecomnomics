@@ -263,10 +263,10 @@ describe("round 4 · 4. settled-payout rows say how far the settled data reaches
       host.querySelector(`[data-line='payout_pct:swiggy'] [data-cell='payout_pct:${day}']`);
     expect(swiggy("2026-01-09")?.textContent).toMatch(/%$/);
     // The run of empty cells after the cut-off is one quiet label, not a row of dashes.
-    expect(swiggy("2026-01-12")).toBeNull();
-    const note = host.querySelector("[data-line='payout_pct:swiggy'] [data-trailing-gap]");
-    expect(note?.textContent).toBe("Settled up to 9 Jan");
-    expect(note?.getAttribute("colspan")).toBe("9");
+    // Round 7: the cells after the cut-off are dashes that say how far the settled data reaches.
+    expect(
+      swiggy("2026-01-12")?.querySelector(".owner-dash-reason")?.getAttribute("aria-label"),
+    ).toContain("Settled up to 9 Jan");
     expect(host.textContent).not.toContain("not in yet");
   });
 

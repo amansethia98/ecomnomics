@@ -58,7 +58,7 @@ export function FilterBar({
     previous_period: t`Previous period`,
     same_weekday_last_week: t`Same weekday last week`,
     wow: t`Week before`,
-    mom: t`Month before`,
+    mom: t`Same days, a month earlier`,
   };
   const choosePeriod = (period: FilterPeriod) => {
     if (period === "custom") {

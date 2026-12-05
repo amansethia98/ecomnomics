@@ -153,8 +153,9 @@ describe("Sales screen · the figures", () => {
     expect(css).toMatch(/repeat\(2, minmax\(0, 1fr\)\)/);
     // Every row has a fixed height, the footer one line: every card is the same size at
     // every width, with no empty bottom, and every footer sits on one line.
-    expect(css).toMatch(/grid-template-rows: 1\.25rem 2\.25rem 1\.25rem 1\.5rem 1rem;/);
-    expect(css).toMatch(/\.owner-kpi-foot \{[^}]*align-self: end/);
+    // Round 7: the card's rows are the grid's rows (subgrid), shared across a row of cards.
+    expect(css).toMatch(/\.owner-kpi \{[^}]*grid-template-rows: subgrid/);
+    expect(css).toMatch(/\.owner-kpi-foot \{[^}]*align-self: start/);
     expect(css.match(/\.owner-kpi-value \{[^}]*font-size: 1\.75rem/)).not.toBeNull();
   });
 

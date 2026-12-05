@@ -23,9 +23,8 @@ vi.mock("@lingui/react/macro", () => ({
 
 import { axisLabels, partLabels, TrendChart } from "../blocks/chart";
 import { metricValue } from "../blocks/fixtures";
-import { periodShortLabel } from "../blocks/format";
+import { formatCompactValue, formatValue, periodShortLabel } from "../blocks/format";
 import { forgetShownFigures } from "../blocks/motion";
-import { flowFormat } from "../blocks/number-card";
 import { PlatformCompare } from "../blocks/platform-compare";
 import { Dash } from "../blocks/reason";
 import { WeekTable } from "../blocks/week-table";
@@ -186,10 +185,12 @@ describe("r6 · 4. every card is one size with one footer, at any width", () => 
       }
     });
   }
-  it("fixed rows, a one-line footer, and narrow two-value cards stack the change under the figure", () => {
+  it("shared rows (subgrid), a footer that wraps and is never cut, and spaced two-value lines", () => {
     const body = css();
-    expect(body).toMatch(/grid-template-rows: 1\.25rem 2\.25rem 1\.25rem 1\.5rem 1rem;/);
-    expect(body).toMatch(/\.owner-kpi-foot \{[^}]*height: 1rem/);
+    expect(body).toMatch(/\.owner-kpi \{[^}]*grid-row: span 5;[^}]*grid-template-rows: subgrid/);
+    const foot = body.match(/\.ecomnomics \.owner-kpi-foot \{[^}]*\}/)?.[0] ?? "";
+    expect(foot).not.toMatch(/nowrap|ellipsis|[^-]height:/);
+    expect(body).toMatch(/\.owner-kpi-foot-text \{[^}]*white-space: normal/);
     expect(body).toMatch(
       /@container \(max-width: 11\.5rem\) \{[\s\S]*?\.owner-kpi-line-change \{\s*grid-column: 2/,
     );
@@ -278,17 +279,15 @@ describe("r6 · 6. platform comparison rows line up across platforms", () => {
   });
 });
 
-describe("r6 · 7. one number format per figure for the whole roll", () => {
-  it("the format is fixed by the form, never by the value", () => {
-    const short = [8_38_425_00, 10_90_000_00, 23_12_630_00].map((value) =>
-      flowFormat(value, "paise", true),
-    );
-    for (const one of short)
-      expect(one.format).toEqual({ notation: "compact", maximumFractionDigits: 1 });
-    const full = [8_38_425_00, 23_12_630_00].map((value) => flowFormat(value, "paise", false));
-    for (const one of full) expect(one.format).toEqual({ maximumFractionDigits: 0 });
-    expect(flowFormat(-5_000, "paise", false).prefix).toBe("−₹");
-    expect(flowFormat(23.456, "pct", false)).toMatchObject({ suffix: "%" });
+describe("r6 · 7 / r7 · 11. one formatter for every figure, ₹ with no space", () => {
+  it("prints rupees the same way everywhere, short or full", () => {
+    const money = (value: number) => metricValue("x", "all", "paise", "sum", value);
+    expect(formatValue(money(28_00))).toBe("₹28");
+    expect(formatValue(money(6_17_205_00))).toBe("₹6,17,205");
+    expect(formatCompactValue(money(10_90_000_00))).toMatch(/^₹\d/);
+    for (const text of [formatValue(money(28_00)), formatCompactValue(money(10_90_000_00))]) {
+      expect(text).not.toMatch(/₹\s/);
+    }
   });
 });
 

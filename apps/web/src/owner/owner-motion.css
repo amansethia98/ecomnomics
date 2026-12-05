@@ -125,10 +125,9 @@
     transform: scaleY(1);
   }
 }
+/* Charts are drawn at once: no wipe, so a chart is never blank while it comes in. */
 .ecomnomics .owner-chart-reveal {
   transform-box: fill-box;
-  transform-origin: left center;
-  animation: owner-wipe var(--owner-dur-draw) var(--owner-ease-out) both;
 }
 .ecomnomics .owner-chart-bar {
   transform-box: fill-box;

@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import { addIsoDays } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { Download } from "lucide-react";
-import { AnimatePresence, LayoutGroup, m, useReducedMotion } from "motion/react";
+import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { PartialMark } from "../blocks/chart";
 import { TrendChart } from "../blocks/chart";
@@ -74,9 +75,19 @@ function SalesBody({ source }: { source: MetricsSource }) {
         ? t`The numbers could not be read.`
         : null;
   const arrival = useArrival(data);
-  // Reduced motion: blocks take their new place at once (fades only, no moves).
-  const still = useReducedMotion() === true;
-  const layout = still ? undefined : ("position" as const);
+  // Charts/Table keeps the page still: the stage never gets shorter than the screen
+  // below its top while switching, so the page cannot shrink under the reader.
+  const periodRef = useRef<HTMLElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [stageMin, setStageMin] = useState(0);
+  const switchView = (next: BlockView) => {
+    const stage = stageRef.current;
+    if (stage && typeof window !== "undefined") {
+      const top = stage.getBoundingClientRect().top;
+      setStageMin(Math.max(stage.offsetHeight, Math.round(window.innerHeight - top)));
+    }
+    setView(next);
+  };
   const { exiting, setExiting, arrivedNow } = useSkeletonExit(data != null);
   const nameOf = usePlatformName();
   const enter = canEnter();
@@ -226,6 +237,15 @@ function SalesBody({ source }: { source: MetricsSource }) {
     ]),
   );
   const dataNote = note(behind, { today: data.today, hourIst: data.hourIst });
+  /** The header says plainly what the figures are compared with ("Previous 90 days"). */
+  const compareHeading = (kind: string, from: string, to: string) => {
+    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+    if (kind === "previous_period") return t`Previous ${days} days`;
+    if (kind === "mom") return t`Same ${days} days, a month earlier`;
+    if (kind === "wow") return t`Same ${days} days, a week earlier`;
+    if (kind === "same_weekday_last_week") return t`Same weekday last week`;
+    return t`Compared with`;
+  };
   const compareName = {
     none: "",
     previous_period: t`vs last period`,
@@ -242,7 +262,11 @@ function SalesBody({ source }: { source: MetricsSource }) {
       partialKind(point, data.metrics.grain, {
         newest: index === series.length - 1,
         today: data.today,
-      }) ?? (point.isPartialWeek ? "part" : null),
+      }) ??
+      (index === series.length - 1 && endsEarly(point, data.metrics.lastCompleteDay)
+        ? "so_far"
+        : null) ??
+      (point.isPartialWeek ? "part" : null),
   );
   const partialWords = {
     soFar: t`so far`,
@@ -289,7 +313,15 @@ function SalesBody({ source }: { source: MetricsSource }) {
           periodName={periodNames[filter.period]}
           from={data.metrics.from}
           to={data.metrics.to}
-          compare={compare ? { name: t`Compared with`, from: compare.from, to: compare.to } : null}
+          compare={
+            compare
+              ? {
+                  name: compareHeading(filter.compare, compare.from, compare.to),
+                  from: compare.from,
+                  to: compare.to,
+                }
+              : null
+          }
           outlets={data.outlets}
           pickedOutlets={filter.outletIds}
         />
@@ -352,11 +384,11 @@ function SalesBody({ source }: { source: MetricsSource }) {
                 compareName={compareName}
                 stagger={enter && arrivedNow}
               />
-              <AnimatePresence initial={false} mode="popLayout">
+              <AnimatePresence initial={false}>
                 {platform === "all" && data.platforms.length > 1 ? (
                   <m.div
                     key="platforms"
-                    layout={layout}
+                    className="owner-module"
                     variants={moduleIn}
                     initial="hidden"
                     animate="shown"
@@ -381,20 +413,24 @@ function SalesBody({ source }: { source: MetricsSource }) {
                   </m.div>
                 ) : null}
               </AnimatePresence>
-              <m.section
-                layout={layout}
+              <section
+                ref={periodRef}
                 className="flex flex-col gap-3"
                 aria-label={t`By period`}
                 data-testid="period-module"
               >
                 <div className="flex flex-wrap items-end justify-between gap-2">
-                  <ViewSwitch value={view} onChange={setView} />
+                  <ViewSwitch value={view} onChange={switchView} />
                   <Button type="button" size="sm" variant="outline" onClick={exportExcel}>
                     <Download aria-hidden="true" className="size-4" />
                     {t`Download Excel`}
                   </Button>
                 </div>
-                <div className="owner-stage">
+                <div
+                  className="owner-stage"
+                  ref={stageRef}
+                  style={stageMin ? { minHeight: stageMin } : undefined}
+                >
                   <AnimatePresence initial={false}>
                     <m.div
                       key={`${view}-${arrival}`}
@@ -460,7 +496,7 @@ function SalesBody({ source }: { source: MetricsSource }) {
                     </m.div>
                   </AnimatePresence>
                 </div>
-              </m.section>
+              </section>
             </LayoutGroup>
           </m.div>
         </div>
@@ -524,4 +560,13 @@ function DataNote({
       ) : null}
     </div>
   );
+}
+
+/** The newest bucket's figures stop before its end (the data is in up to an earlier day). */
+export function endsEarly(
+  point: { from: string; to: string },
+  lastCompleteDay: string | null | undefined,
+): boolean {
+  if (!lastCompleteDay || lastCompleteDay < point.from) return false;
+  return addIsoDays(lastCompleteDay, 1) < point.to;
 }

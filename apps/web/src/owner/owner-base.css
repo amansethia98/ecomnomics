@@ -371,29 +371,38 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-auto-rows: auto;
-  gap: 0.75rem;
+  /* Rows of cards are spaced by the cards' own margin: each card's five rows are the
+     grid's rows (subgrid), so a row of cards shares one height and one footer line. */
+  column-gap: 0.75rem;
+  row-gap: 0;
+  --owner-kpi-space: 0.75rem;
 }
 @media (min-width: 1024px) {
   .ecomnomics .owner-kpi-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1rem;
+    column-gap: 1rem;
+    --owner-kpi-space: 1rem;
   }
 }
 .ecomnomics .owner-kpi {
   container-type: inline-size;
   display: grid;
-  /* Five rows of fixed height, the footer one line: every card is the same size at every
-     width, and every footer (an empty one too) sits on the same line. */
+  /* Five rows shared with the other cards in its row (subgrid): label, number, change,
+     share bar, footer. A row with no share bar has no empty band, a footer wraps to a
+     second line instead of being cut, and every card in a row is the same height with
+     its footer on the same line. */
+  grid-row: span 5;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: 1.25rem 2.25rem 1.25rem 1.5rem 1rem;
-  align-content: start;
+  grid-template-rows: subgrid;
   row-gap: 0.25rem;
+  margin-bottom: var(--owner-kpi-space, 0.75rem);
   min-width: 0;
   padding: 1rem;
   border-radius: 1.25rem;
   background: var(--background);
 }
 .ecomnomics .owner-kpi-label {
+  min-height: 1.25rem;
   font-size: 0.8125rem;
   line-height: 1.25rem;
   font-weight: 500;
@@ -403,6 +412,7 @@
   text-overflow: ellipsis;
 }
 .ecomnomics .owner-kpi-hero {
+  min-height: 2.25rem;
   display: flex;
   align-items: flex-end;
   min-width: 0;
@@ -466,6 +476,7 @@
   flex: 1;
 }
 .ecomnomics .owner-kpi-change {
+  min-height: 1.25rem;
   font-size: 0.8125rem;
   line-height: 1.25rem;
   min-width: 0;
@@ -500,7 +511,7 @@
 }
 .ecomnomics .owner-kpi[data-pair] .owner-kpi-pair {
   grid-template-columns: minmax(0, 1fr);
-  gap: 0;
+  gap: 0.25rem;
 }
 .ecomnomics .owner-kpi[data-pair] .owner-kpi-pair > li {
   height: 1.875rem;
@@ -525,12 +536,16 @@
 }
 /* A narrow card puts each change under its figure, in the same rows, so "pts" always shows. */
 @container (max-width: 11.5rem) {
+  .ecomnomics .owner-kpi[data-pair] .owner-kpi-pair {
+    gap: 0.5rem;
+  }
   .ecomnomics .owner-kpi[data-pair] .owner-kpi-pair > li {
-    height: 2.5rem;
+    height: 2.625rem;
   }
   .ecomnomics .owner-kpi[data-pair] .owner-kpi-line {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: 1.5rem 1rem;
+    row-gap: 0.125rem;
     line-height: 1.5rem;
   }
   .ecomnomics .owner-kpi-line-change {
@@ -583,15 +598,14 @@
   gap: 0.25rem;
 }
 .ecomnomics .owner-kpi-foot {
-  /* One line on every card: a long footer is cut short and a tap shows all of it. */
-  align-self: end;
+  /* Never cut: a long footer wraps to a second line, and the row's footers share one line. */
+  align-self: start;
   display: block;
-  height: 1rem;
   margin: 0;
+  padding-top: 0.25rem;
   font-size: 0.75rem;
   line-height: 1rem;
   color: var(--muted-foreground);
-  white-space: nowrap;
 }
 .ecomnomics .owner-title {
   font-size: 1.75rem;
@@ -917,9 +931,8 @@
 }
 .ecomnomics .owner-kpi-foot-text {
   width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  text-align: left;
   color: var(--muted-foreground);
 }
 .ecomnomics .owner-kpi-foot .owner-kpi-more > summary {
@@ -1010,4 +1023,13 @@
 .ecomnomics .owner-platform-cell .owner-dash-reason {
   padding: 0;
   line-height: inherit;
+}
+
+/* A module that folds in and out of the flow (Platform comparison) clips while it folds. */
+.ecomnomics .owner-module {
+  overflow: hidden;
+}
+/* The metric and trend headings sit on the card's glass, never on a white band. */
+.ecomnomics .owner-table thead .owner-sticky {
+  background: transparent;
 }
