@@ -38,6 +38,7 @@ export default function OwnerBlocksPage() {
   const series = source?.series ?? [];
   const values = source?.values ?? [];
   const deltas = data.metrics.compare?.deltas ?? null;
+  const splitValues = { zomato: data.split.zomato?.values, swiggy: data.split.swiggy?.values };
   const rows = [
     { key: "gross_sales_paise", label: t`Sales` },
     { key: "delivered_orders", label: t`Orders` },
@@ -97,6 +98,7 @@ export default function OwnerBlocksPage() {
             values={values}
             platform={platform}
             deltas={deltas}
+            split={splitValues}
           />
           <NumberCard
             label={t`Orders`}
@@ -104,6 +106,7 @@ export default function OwnerBlocksPage() {
             values={values}
             platform={platform}
             deltas={deltas}
+            split={splitValues}
           />
           <NumberCard
             label={t`Payout %`}
@@ -111,6 +114,7 @@ export default function OwnerBlocksPage() {
             values={values}
             platform={platform}
             deltas={deltas}
+            split={splitValues}
           />
           <NumberCard
             label={t`Ad spend`}
@@ -118,6 +122,7 @@ export default function OwnerBlocksPage() {
             values={values}
             platform={platform}
             deltas={deltas}
+            split={splitValues}
           />
         </section>
         <section className="flex flex-col gap-3" aria-label={t`By period`}>
@@ -133,6 +138,7 @@ export default function OwnerBlocksPage() {
               rows={rows}
               series={series}
               platform={platform}
+              platforms={data.platforms}
               split={{
                 zomato: data.split.zomato?.series ?? undefined,
                 swiggy: data.split.swiggy?.series ?? undefined,

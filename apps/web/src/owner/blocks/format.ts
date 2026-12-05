@@ -59,7 +59,53 @@ export function valueLabels(
   if (options.onlyPlatform === "zomato") labels.push("zomato_only");
   if (options.onlyPlatform === "swiggy") labels.push("swiggy_only");
   if (options.partialWeek) labels.push("partial_week");
-  return [...new Set(labels)];
+  // A late day is also still updating; one quiet tag is enough.
+  const unique = [...new Set(labels)];
+  return unique.includes("late") ? unique.filter((kind) => kind !== "updating") : unique;
+}
+
+export type NamedPlatform = "zomato" | "swiggy";
+
+export interface GapDetail {
+  /** Which platform has the gap, when it is known. */
+  platforms: NamedPlatform[];
+  /** Days that are missing, when they are known. */
+  dates: string[];
+}
+
+function hasGap(value: OwnerMetricValue | null | undefined): boolean {
+  return (
+    value != null &&
+    (value.health === "missing" ||
+      value.health === "late" ||
+      value.health === "mixed" ||
+      value.missingDates.length > 0)
+  );
+}
+
+/**
+ * Who and when for a Missing or Late tag. A per-platform value knows its own
+ * platform; a combined value looks at the per-platform reads of the same window.
+ */
+export function gapDetail(
+  value: OwnerMetricValue | null | undefined,
+  options: {
+    split?: Partial<Record<NamedPlatform, OwnerMetricValue | null | undefined>>;
+    /** Day of a one-day bucket, used when the value does not list its missing days. */
+    day?: string;
+  } = {},
+): GapDetail {
+  if (!value) return { platforms: [], dates: [] };
+  const dates =
+    value.missingDates.length > 0 ? value.missingDates : options.day ? [options.day] : [];
+  if (value.platform === "zomato" || value.platform === "swiggy") {
+    return {
+      platforms: [value.platform],
+      dates: value.health === "missing" || value.missingDates.length ? dates : [],
+    };
+  }
+  const platforms = (["zomato", "swiggy"] as const).filter((name) => hasGap(options.split?.[name]));
+  return { platforms, dates: value.health === "missing" || value.missingDates.length ? dates : [] };
 }
 
 export interface PickedValue {

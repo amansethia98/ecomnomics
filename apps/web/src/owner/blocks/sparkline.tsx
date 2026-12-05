@@ -15,6 +15,7 @@ export function Sparkline({
     return <svg role="img" aria-label={label} width={width} height={height} />;
   const min = Math.min(...known);
   const max = Math.max(...known);
+  const flat = max === min;
   const span = max - min || 1;
   const step = points.length > 1 ? width / (points.length - 1) : 0;
   const segments: string[][] = [];
@@ -26,10 +27,13 @@ export function Sparkline({
       return;
     }
     const x = points.length > 1 ? index * step : width / 2;
-    const y = height - 2 - ((value - min) / span) * (height - 4);
+    const y = flat ? height / 2 : height - 2 - ((value - min) / span) * (height - 4);
     current.push(`${x.toFixed(1)},${y.toFixed(1)}`);
   });
   if (current.length) segments.push(current);
+  // A point cut off from the rest by gaps is not a trend: leave it out. A lone
+  // point is only drawn, as a small marker, when it is all there is.
+  const drawn = segments.filter((segment) => segment.length > 1 || segments.length === 1);
   return (
     <svg
       role="img"
@@ -39,13 +43,13 @@ export function Sparkline({
       viewBox={`0 0 ${width} ${height}`}
       className="owner-spark"
     >
-      {segments.map((segment) =>
+      {drawn.map((segment) =>
         segment.length === 1 ? (
           <circle
             key={segment[0]}
             cx={segment[0]?.split(",")[0]}
             cy={segment[0]?.split(",")[1]}
-            r={1.5}
+            r={2}
           />
         ) : (
           <polyline

@@ -111,8 +111,15 @@
   color: var(--muted-foreground);
 }
 .ecomnomics .owner-tag-missing {
-  background: var(--owner-act-now);
-  color: var(--owner-act-now-foreground);
+  /* Missing is not an error: a light grey note, wrapped so it fits a narrow cell. */
+  background: var(--muted);
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+  white-space: normal;
+  text-align: left;
+  border-radius: 0.5rem;
+  max-width: 7rem;
+  padding: 0.0625rem 0.4rem;
 }
 .ecomnomics .owner-tag-late,
 .ecomnomics .owner-tag-updating {
@@ -180,6 +187,52 @@
   left: 0;
   z-index: 1;
   background: var(--background);
+}
+.ecomnomics .owner-col-metric {
+  width: 9rem;
+  min-width: 9rem;
+  max-width: 9rem;
+  white-space: normal;
+}
+.ecomnomics .owner-col-trend {
+  left: 9rem;
+  width: 7rem;
+  min-width: 7rem;
+  border-right: 1px solid var(--border);
+}
+.ecomnomics .owner-col-period {
+  min-width: 5.5rem;
+  scroll-snap-align: start;
+}
+.ecomnomics .owner-scroll {
+  scroll-snap-type: x proximity;
+  scroll-padding-left: 16rem;
+  overscroll-behavior-x: contain;
+}
+.ecomnomics .owner-fade {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2rem;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.ecomnomics .owner-fade[data-visible="true"] {
+  opacity: 1;
+}
+.ecomnomics .owner-fade-right {
+  right: 0;
+  background: linear-gradient(to left, var(--background), transparent);
+}
+.ecomnomics .owner-fade-left {
+  left: 16rem;
+  background: linear-gradient(to right, var(--background), transparent);
+}
+@media (max-width: 767px) {
+  .ecomnomics .owner-fade-left {
+    left: 0;
+  }
 }
 .ecomnomics .owner-split-row {
   background: var(--muted);

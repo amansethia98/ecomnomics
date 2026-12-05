@@ -1,8 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
 import { PlatformDot } from "../marks";
-import type { BlockPlatform } from "./format";
-import { formatNumber, formatValue, pickValue, valueLabels } from "./format";
+import type { BlockPlatform, NamedPlatform } from "./format";
+import { formatNumber, formatValue, gapDetail, pickValue, valueLabels } from "./format";
 import { HealthLabels } from "./labels";
 
 /** Keys where a fall is good news (costs and cuts). */
@@ -26,15 +26,23 @@ export function NumberCard({
   values,
   platform,
   deltas,
+  split,
 }: {
   label: string;
   metricKey: string;
   values: readonly OwnerMetricValue[];
   platform: BlockPlatform;
   deltas?: readonly OwnerMetricDelta[] | null;
+  /** The same window read per platform; names which platform a combined gap is on. */
+  split?: Partial<Record<NamedPlatform, readonly OwnerMetricValue[] | undefined>>;
 }) {
   const { t } = useLingui();
   const picked = pickValue(values, metricKey, platform);
+  const splitValues = {
+    zomato: pickValue(split?.zomato ?? [], metricKey, "zomato").value,
+    swiggy: pickValue(split?.swiggy ?? [], metricKey, "swiggy").value,
+  };
+  const gap = (value: OwnerMetricValue | null) => gapDetail(value, { split: splitValues });
   const delta = deltas?.find(
     (item) => item.key === metricKey && item.platform === (picked.value?.platform ?? platform),
   );
@@ -44,10 +52,10 @@ export function NumberCard({
       {picked.perPlatform ? (
         <ul className="flex flex-col gap-0.5">
           {picked.perPlatform.map((value) => (
-            <li key={value.platform} className="flex items-center gap-2">
+            <li key={value.platform} className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <PlatformDot platform={value.platform === "swiggy" ? "swiggy" : "zomato"} />
               <span className="text-heading4 font-medium tabular-nums">{formatValue(value)}</span>
-              <HealthLabels kinds={valueLabels(value)} />
+              <HealthLabels kinds={valueLabels(value)} {...gapProps(gap(value))} />
             </li>
           ))}
         </ul>
@@ -57,7 +65,10 @@ export function NumberCard({
         </p>
       )}
       {picked.perPlatform ? null : (
-        <HealthLabels kinds={valueLabels(picked.value, { onlyPlatform: picked.onlyPlatform })} />
+        <HealthLabels
+          kinds={valueLabels(picked.value, { onlyPlatform: picked.onlyPlatform })}
+          {...gapProps(gap(picked.value))}
+        />
       )}
       {delta && delta.delta != null && picked.value ? (
         <DeltaLine
@@ -70,6 +81,10 @@ export function NumberCard({
       ) : null}
     </article>
   );
+}
+
+function gapProps(detail: ReturnType<typeof gapDetail>) {
+  return { platforms: detail.platforms, dates: detail.dates };
 }
 
 function DeltaLine({

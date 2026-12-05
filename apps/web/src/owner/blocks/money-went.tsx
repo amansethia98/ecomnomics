@@ -59,9 +59,9 @@ export function MoneyWent({
         ))}
         <li
           className="flex justify-between gap-3 border-t border-border pt-1 font-medium"
-          data-line="kept"
+          data-line="paid"
         >
-          <span>{t`You kept`}</span>
+          <span>{t`Paid to you (payout, not profit)`}</span>
           <span className="tabular-nums">₹{kept.toFixed(1)}</span>
         </li>
       </ul>
