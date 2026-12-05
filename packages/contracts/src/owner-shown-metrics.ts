@@ -4,7 +4,7 @@
  */
 
 import type { DataHealthStatus } from "./data-health.js";
-import { addIsoDays, daysBetween, nextMonth } from "./metric-dates.js";
+import { addIsoDays, daysBetween, isoWeekday, nextMonth } from "./metric-dates.js";
 import type { AggregationKind } from "./metric-dictionary.js";
 import { isHiddenOnOwnerScreen, metricDefinition } from "./metric-dictionary.js";
 
@@ -83,15 +83,75 @@ export function canSumAcrossDays(key: string): boolean {
   return metricAddability(key) === "sum";
 }
 
+export const OWNER_DATE_PRESETS = [
+  "latest_day",
+  "last_7",
+  "last_30",
+  "last_week",
+  "last_month",
+  "this_month",
+  "last_90",
+  "custom",
+] as const;
+export type OwnerDatePreset = (typeof OWNER_DATE_PRESETS)[number];
+
+export type ComparisonRangeInput = {
+  preset: OwnerDatePreset;
+  /** Last complete IST civil day the window may end on. */
+  asOf: string;
+  custom?: { from: string; toInclusive: string };
+  compare?: "on" | "off";
+  availableDays?: readonly string[];
+  firstDataDay?: string;
+};
+
+export type ComparisonRangeResult = {
+  current: { from: string; to: string };
+  compare: { from: string; to: string } | null;
+  currentLabel: string;
+  compareLabel: string;
+  clamped: boolean;
+  droppedDays: string[];
+  note: string;
+  compareOff: boolean;
+};
+
 /**
  * Previous period for a comparison. `to` is exclusive, same as /metrics.
+ *
+ * Legacy form (from, to, compare, custom?):
  * previous_period: the equally long period that ends where this one starts.
  * wow / same_weekday / same_weekday_last_week: the same civil dates shifted back seven days.
  * mom: the previous calendar month when the range is exactly one month; otherwise the same
  * dates one calendar month earlier (a day past the end of that month clamps to its last day).
  * custom: `custom.from` / `custom.to` (both required by the query schema).
+ *
+ * Preset form: one function used by every owner page. Dates are IST civil days.
+ * Chips and cards must use `currentLabel` and `compareLabel` (plain dates, never ISO).
  */
 export function comparisonRange(
+  from: string,
+  to: string,
+  compare: OwnerCompare,
+  custom?: { from: string; to: string },
+): { from: string; to: string };
+export function comparisonRange(input: ComparisonRangeInput): ComparisonRangeResult;
+export function comparisonRange(
+  fromOrInput: string | ComparisonRangeInput,
+  to?: string,
+  compare?: OwnerCompare,
+  custom?: { from: string; to: string },
+): { from: string; to: string } | ComparisonRangeResult {
+  if (typeof fromOrInput === "object") return resolvePresetRange(fromOrInput);
+  return legacyComparisonRange(
+    fromOrInput,
+    to ?? fromOrInput,
+    compare ?? "previous_period",
+    custom,
+  );
+}
+
+function legacyComparisonRange(
   from: string,
   to: string,
   compare: OwnerCompare,
@@ -113,6 +173,262 @@ export function comparisonRange(
   }
   const length = daysBetween(from, to).length;
   return { from: addIsoDays(from, -length), to: from };
+}
+
+const MONTH_LABELS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+] as const;
+
+function parts(iso: string): { year: number; month: number; day: number } {
+  const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
+  return { year, month, day };
+}
+
+function dayLabel(iso: string, withYear: boolean, withMonth = true): string {
+  const { year, month, day } = parts(iso);
+  const monthName = MONTH_LABELS[month - 1] ?? "";
+  const core = withMonth ? `${day} ${monthName}` : `${day}`;
+  return withYear ? `${core} ${year}` : core;
+}
+
+/** Plain inclusive dates for chips, e.g. "25 Nov – 1 Dec 2026". Never ISO. */
+export function formatOwnerDateRange(
+  fromInclusive: string,
+  toInclusive: string,
+  year: "always" | "never" = "always",
+): string {
+  const start = parts(fromInclusive);
+  const end = parts(toInclusive);
+  const withYear = year === "always";
+  if (fromInclusive === toInclusive) return dayLabel(fromInclusive, withYear);
+  if (start.year !== end.year) {
+    return `${dayLabel(fromInclusive, withYear)} – ${dayLabel(toInclusive, withYear)}`;
+  }
+  if (start.month === end.month) {
+    const month = MONTH_LABELS[end.month - 1] ?? "";
+    return withYear
+      ? `${start.day} – ${end.day} ${month} ${end.year}`
+      : `${start.day} – ${end.day} ${month}`;
+  }
+  return `${dayLabel(fromInclusive, false)} – ${dayLabel(toInclusive, withYear)}`;
+}
+
+function inclusiveEnd(exclusiveTo: string): string {
+  return addIsoDays(exclusiveTo, -1);
+}
+
+function previousEqualLength(from: string, to: string): { from: string; to: string } {
+  const length = daysBetween(from, to).length;
+  return { from: addIsoDays(from, -length), to: from };
+}
+
+function lastCompletedMondaySunday(asOf: string): { from: string; to: string } {
+  // Sunday is 0. Walk back to the Sunday on or before asOf.
+  let sunday = asOf;
+  while (isoWeekday(sunday) !== 0) sunday = addIsoDays(sunday, -1);
+  const monday = addIsoDays(sunday, -6);
+  return { from: monday, to: addIsoDays(sunday, 1) };
+}
+
+function monthStart(iso: string): string {
+  const { year, month } = parts(iso);
+  return `${year}-${String(month).padStart(2, "0")}-01`;
+}
+
+function currentForPreset(input: ComparisonRangeInput): { from: string; to: string } {
+  const asOf = input.asOf;
+  const end = addIsoDays(asOf, 1);
+  switch (input.preset) {
+    case "latest_day":
+      return { from: asOf, to: end };
+    case "last_7":
+      return { from: addIsoDays(asOf, -6), to: end };
+    case "last_30":
+      return { from: addIsoDays(asOf, -29), to: end };
+    case "last_90":
+      return { from: addIsoDays(asOf, -89), to: end };
+    case "last_week":
+      return lastCompletedMondaySunday(asOf);
+    case "last_month": {
+      const start = monthStart(asOf);
+      const from = previousMonthStart(start);
+      return { from, to: start };
+    }
+    case "this_month":
+      return { from: monthStart(asOf), to: end };
+    case "custom": {
+      const custom = input.custom;
+      if (!custom) return { from: asOf, to: end };
+      return { from: custom.from, to: addIsoDays(custom.toInclusive, 1) };
+    }
+    default: {
+      const _never: never = input.preset;
+      return _never;
+    }
+  }
+}
+
+function sameDayNumbersLastMonth(
+  from: string,
+  to: string,
+): { range: { from: string; to: string }; clamped: boolean } {
+  const toInc = inclusiveEnd(to);
+  const fromPrev = sameDayLastMonth(from);
+  const toIncPrev = sameDayLastMonth(toInc);
+  const clamped =
+    parts(toInc).day !== parts(toIncPrev).day || parts(from).day !== parts(fromPrev).day;
+  return { range: { from: fromPrev, to: addIsoDays(toIncPrev, 1) }, clamped };
+}
+
+function dayOk(day: string, available?: ReadonlySet<string>, firstDataDay?: string): boolean {
+  if (firstDataDay && day < firstDataDay) return false;
+  if (available && !available.has(day)) return false;
+  return true;
+}
+
+function spanOf(days: readonly string[]): { from: string; to: string } | null {
+  if (days.length === 0) return null;
+  const first = days[0];
+  const last = days[days.length - 1];
+  if (!first || !last) return null;
+  return { from: first, to: addIsoDays(last, 1) };
+}
+
+function applyLikeForLike(
+  current: { from: string; to: string },
+  compare: { from: string; to: string } | null,
+  availableDays?: readonly string[],
+  firstDataDay?: string,
+): {
+  current: { from: string; to: string };
+  compare: { from: string; to: string } | null;
+  droppedDays: string[];
+  noEarlier: boolean;
+} {
+  if (!availableDays && !firstDataDay) {
+    return { current, compare, droppedDays: [], noEarlier: false };
+  }
+  const available = availableDays ? new Set(availableDays) : undefined;
+  const curDays = daysBetween(current.from, current.to);
+  const cmpDays = compare ? daysBetween(compare.from, compare.to) : [];
+
+  if (compare && cmpDays.length > 0 && firstDataDay && cmpDays.every((day) => day < firstDataDay)) {
+    const keptCurrent = curDays.filter((day) => dayOk(day, available, firstDataDay));
+    return {
+      current: spanOf(keptCurrent) ?? current,
+      compare: null,
+      droppedDays: curDays.filter((day) => !keptCurrent.includes(day)),
+      noEarlier: true,
+    };
+  }
+
+  const keptCurrent: string[] = [];
+  const keptCompare: string[] = [];
+  const droppedDays: string[] = [];
+  const limit = Math.max(curDays.length, cmpDays.length);
+  for (let i = 0; i < limit; i++) {
+    const cur = curDays[i];
+    const cmp = cmpDays[i];
+    if (cur && cmp) {
+      const ok = dayOk(cur, available, firstDataDay) && dayOk(cmp, available, firstDataDay);
+      if (ok) {
+        keptCurrent.push(cur);
+        keptCompare.push(cmp);
+      } else {
+        droppedDays.push(cur, cmp);
+      }
+    } else if (cur) {
+      if (dayOk(cur, available, firstDataDay)) keptCurrent.push(cur);
+      else droppedDays.push(cur);
+    }
+  }
+  return {
+    current: spanOf(keptCurrent) ?? current,
+    compare: compare ? spanOf(keptCompare) : null,
+    droppedDays,
+    noEarlier: Boolean(compare && keptCompare.length === 0),
+  };
+}
+
+function resolvePresetRange(input: ComparisonRangeInput): ComparisonRangeResult {
+  const compareOff = input.compare === "off";
+  const current = currentForPreset(input);
+  let compare: { from: string; to: string } | null = null;
+  let clamped = false;
+  if (!compareOff) {
+    if (input.preset === "latest_day") {
+      compare = { from: addIsoDays(current.from, -7), to: addIsoDays(current.to, -7) };
+    } else if (input.preset === "last_month" || input.preset === "this_month") {
+      const mapped = sameDayNumbersLastMonth(current.from, current.to);
+      compare = mapped.range;
+      clamped = mapped.clamped;
+    } else {
+      compare = previousEqualLength(current.from, current.to);
+    }
+  }
+
+  const adjusted = applyLikeForLike(current, compare, input.availableDays, input.firstDataDay);
+  const currentIncFrom = adjusted.current.from;
+  const currentIncTo = inclusiveEnd(adjusted.current.to);
+  const currentLabel = formatOwnerDateRange(currentIncFrom, currentIncTo, "always");
+
+  if (compareOff) {
+    return {
+      current: adjusted.current,
+      compare: null,
+      currentLabel,
+      compareLabel: "",
+      clamped: false,
+      droppedDays: [],
+      note: "",
+      compareOff: true,
+    };
+  }
+  if (adjusted.noEarlier || !adjusted.compare) {
+    return {
+      current: adjusted.current,
+      compare: null,
+      currentLabel,
+      compareLabel: "No earlier data to compare",
+      clamped,
+      droppedDays: adjusted.droppedDays,
+      note: "No earlier data to compare",
+      compareOff: false,
+    };
+  }
+
+  const compareLabel = `vs ${formatOwnerDateRange(adjusted.compare.from, inclusiveEnd(adjusted.compare.to), "never")}`;
+  const yearNeeded = parts(adjusted.current.from).year !== parts(adjusted.compare.from).year;
+  const compareLabelWithYear = yearNeeded
+    ? `vs ${formatOwnerDateRange(adjusted.compare.from, inclusiveEnd(adjusted.compare.to), "always")}`
+    : compareLabel;
+  const clampNote = clamped ? "The earlier month is shorter, so the last day is clamped." : "";
+  const dropNote =
+    adjusted.droppedDays.length > 0
+      ? "Some days are missing on one side, so those days were dropped from both."
+      : "";
+  const note = [dropNote, clampNote].filter(Boolean).join(" ");
+  return {
+    current: adjusted.current,
+    compare: adjusted.compare,
+    currentLabel,
+    compareLabel: compareLabelWithYear,
+    clamped,
+    droppedDays: adjusted.droppedDays,
+    note,
+    compareOff: false,
+  };
 }
 
 export function ownerCompareRange(query: {

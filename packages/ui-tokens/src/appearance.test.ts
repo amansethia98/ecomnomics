@@ -226,6 +226,9 @@ describe("tokens.css", () => {
     expect(shell).toContain("--owner-watch: #fef0c7;");
     expect(shell).toContain("--owner-zomato: #e23744;");
     expect(shell).toContain("--owner-swiggy: #fc8019;");
+    expect(shell).toContain("--owner-bg: #e7f3f0;");
+    expect(shell).toContain("--owner-ink: #0b1b1a;");
+    expect(shell).toContain("--owner-accent: #0a7a72;");
     expect(shell).toContain("--primary: #4f46e5;");
     expect(css.slice(0, css.indexOf(".ecomnomics"))).not.toContain("--owner-act-now");
   });

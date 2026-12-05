@@ -74,6 +74,7 @@ afterEach(() => {
 it("lists the owner screens with a Metrics group", () => {
   expect(OWNER_SCREENS.map((screen) => screen.id)).toEqual([
     "home",
+    "overview",
     "sales",
     "customers",
     "ads-offers",

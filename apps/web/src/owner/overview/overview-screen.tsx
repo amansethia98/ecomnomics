@@ -1,0 +1,460 @@
+import type { OwnerDatePreset } from "@rakazo/contracts";
+import { comparisonRange } from "@rakazo/contracts";
+import { useEffect, useMemo, useState } from "react";
+import { OverviewChart } from "./overview-chart";
+import { overviewFixture } from "./overview-fixture";
+import type {
+  OverviewCard,
+  OverviewCardKey,
+  OverviewData,
+  TrendGrain,
+  TrendMetric,
+} from "./overview-model";
+import {
+  changeArrow,
+  changePct,
+  changeTone,
+  compareWords,
+  formatCardValue,
+  formatChangePct,
+  formatCount,
+  formatPctCard,
+  formatRupeeCard,
+  lastUpdatedLabel,
+  OVERVIEW_PRESET_LABELS,
+  salesShare,
+  TOP_ROW,
+} from "./overview-model";
+
+const PRESETS: OwnerDatePreset[] = [
+  "latest_day",
+  "last_7",
+  "last_30",
+  "last_week",
+  "last_month",
+  "this_month",
+  "last_90",
+  "custom",
+];
+
+const MAIN_NAV = [
+  "Briefing",
+  "Overview",
+  "Topline",
+  "Payouts",
+  "Advertisements",
+  "Discounts",
+  "Charges",
+  "Refunds",
+  "P&L",
+  "Accounting Summary",
+  "Compare",
+];
+
+function presetDates(preset: OwnerDatePreset, asOf: string): string {
+  const range = comparisonRange({ preset, asOf, compare: "off" });
+  return range.currentLabel;
+}
+
+export function OverviewScreen({
+  data,
+  showSidebar = false,
+  compareDefault = "on",
+}: {
+  data: OverviewData;
+  showSidebar?: boolean;
+  compareDefault?: "on" | "off";
+}) {
+  const [preset, setPreset] = useState<OwnerDatePreset>("last_7");
+  const [compare, setCompare] = useState<"on" | "off">(compareDefault);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [selected, setSelected] = useState<OverviewCardKey>("sales");
+  const [grain, setGrain] = useState<TrendGrain>("day");
+  const [metric, setMetric] = useState<TrendMetric>("sales");
+  const [tip, setTip] = useState<{ key: string; text: string } | null>(null);
+  const [narrow, setNarrow] = useState(false);
+
+  useEffect(() => {
+    const update = () => setNarrow(window.innerWidth <= 700);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  useEffect(() => {
+    if (selected === "sales" || selected === "orders" || selected === "aov") {
+      setMetric(selected);
+    }
+  }, [selected]);
+
+  const range = useMemo(
+    () => comparisonRange({ preset, asOf: data.asOf, compare }),
+    [preset, data.asOf, compare],
+  );
+
+  const share = salesShare(data.platforms);
+  const shareLabel = `${Math.round(share.zomato)}/${Math.round(share.swiggy)}`;
+  const outletCount = data.outlets.length;
+  const trendSubtitle =
+    metric === "platform"
+      ? "Platform · Daily view"
+      : metric === "outlet"
+        ? "Outlet · Daily view"
+        : `${metric === "aov" ? "AOV" : metric[0]?.toUpperCase()}${metric.slice(1)} · ${grain === "day" ? "Daily" : grain === "week" ? "Weekly" : "Monthly"} view`;
+
+  const onCard = (card: OverviewCard) => {
+    setSelected(card.key);
+    if (card.key === "sales" || card.key === "orders" || card.key === "aov") setMetric(card.key);
+  };
+
+  return (
+    <div className="owner-dash ecomnomics" data-theme="light" data-testid="owner-overview">
+      <div className="app">
+        {showSidebar ? <OverviewSidebar current="Overview" /> : null}
+        <main>
+          <div className="wrap">
+            <div className="hd">
+              <div>
+                <h1>Overview</h1>
+                <div className="subt">Business performance overview · {data.outletLabel}</div>
+              </div>
+              <div className="filters">
+                <button
+                  type="button"
+                  className="btn"
+                  aria-expanded={filtersOpen}
+                  onClick={() => setFiltersOpen((open) => !open)}
+                >
+                  ⚲ Filters
+                </button>
+                {filtersOpen ? (
+                  <div className="filter-panel" role="dialog" aria-label="Filters">
+                    <h2>Date range</h2>
+                    {PRESETS.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        className="filter-choice"
+                        aria-pressed={preset === item}
+                        onClick={() => {
+                          setPreset(item);
+                          setFiltersOpen(false);
+                        }}
+                      >
+                        {OVERVIEW_PRESET_LABELS[item]}
+                        <span className="dates">{presetDates(item, data.asOf)}</span>
+                      </button>
+                    ))}
+                    <label className="filter-toggle">
+                      <input
+                        type="checkbox"
+                        checked={compare === "on"}
+                        onChange={(event) => setCompare(event.target.checked ? "on" : "off")}
+                      />{" "}
+                      Compare with last period
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+            <div className="chipsrow">
+              <span className="c">
+                <i className="live" />
+                Last updated <b>{data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}</b>
+              </span>
+              <span className="c">
+                <CalendarIcon />
+                <b>{OVERVIEW_PRESET_LABELS[preset]}</b>
+                <span className="dates">· {range.currentLabel}</span>
+              </span>
+              {compare === "off" || !range.compareLabel ? null : (
+                <span className="c">
+                  <CompareIcon />
+                  Last Period ·{" "}
+                  <span className="dates">{range.compareLabel.replace(/^vs\s/, "")}</span>
+                </span>
+              )}
+            </div>
+            {data.note ? (
+              <div className="gap">
+                <span className="note-i">i</span>
+                <span>{data.note}</span>
+              </div>
+            ) : null}
+            <div className="grid g4">
+              {data.cards
+                .filter((card) => TOP_ROW.includes(card.key))
+                .map((card) => (
+                  <OverviewCardView
+                    key={card.key}
+                    card={card}
+                    selected={selected === card.key}
+                    compareOff={compare === "off" || range.compareOff}
+                    noEarlier={range.compareLabel === "No earlier data to compare"}
+                    onSelect={() => onCard(card)}
+                    onTip={(text) => setTip(text ? { key: card.key, text } : null)}
+                    tipOpen={tip?.key === card.key}
+                  />
+                ))}
+            </div>
+            <div className="grid g6">
+              {data.cards
+                .filter((card) => !TOP_ROW.includes(card.key))
+                .map((card) => (
+                  <OverviewCardView
+                    key={card.key}
+                    card={card}
+                    selected={selected === card.key}
+                    compareOff={compare === "off" || range.compareOff}
+                    noEarlier={range.compareLabel === "No earlier data to compare"}
+                    onSelect={() => onCard(card)}
+                    onTip={(text) => setTip(text ? { key: card.key, text } : null)}
+                    tipOpen={tip?.key === card.key}
+                  />
+                ))}
+            </div>
+            {data.platforms.length > 0 ? (
+              <div className="panel">
+                <div className="ph">
+                  <div>
+                    <div className="pt">Platform Comparison</div>
+                  </div>
+                  {data.platforms.length === 2 ? (
+                    <div className="share">
+                      <span className="bar">
+                        <i
+                          style={{ width: `${share.zomato}%`, background: "var(--owner-zomato)" }}
+                        />
+                        <i
+                          style={{ width: `${share.swiggy}%`, background: "var(--owner-swiggy)" }}
+                        />
+                      </span>
+                      {shareLabel}
+                    </div>
+                  ) : null}
+                </div>
+                <div className="plats">
+                  {data.platforms.map((block) => (
+                    <div key={block.platform} className="plat">
+                      <div className="top">
+                        <span className={block.platform === "zomato" ? "pill pz" : "pill ps2"}>
+                          <span className="lg">{block.platform === "zomato" ? "Z" : "S"}</span>
+                          {block.platform === "zomato" ? "Zomato" : "Swiggy"}
+                        </span>
+                        <span className="sh">
+                          {Math.round(block.platform === "zomato" ? share.zomato : share.swiggy)}%
+                          share
+                        </span>
+                      </div>
+                      <div className="mg">
+                        <Metric label="Sales" value={formatRupeeCard(block.salesPaise)} />
+                        <Metric label="Orders" value={formatCount(block.orders)} />
+                        <Metric
+                          label={block.adsWeekly ? "Ads (weekly)" : "Ads"}
+                          value={formatRupeeCard(block.adsPaise)}
+                        />
+                        <Metric
+                          label="Platform charges"
+                          value={formatRupeeCard(block.chargesPaise)}
+                        />
+                        <Metric label="Discounts" value={formatRupeeCard(block.discountsPaise)} />
+                        <Metric label="Refunds" value={formatRupeeCard(block.refundsPaise)} />
+                        <Metric
+                          label="Net payout"
+                          value={formatRupeeCard(block.netPayoutPaise)}
+                          emphasis
+                        />
+                        <Metric label="Payout %" value={formatPctCard(block.payoutPct)} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className="panel">
+              <div className="ph">
+                <div>
+                  <div className="pt">Trends</div>
+                  <div className="ps">{trendSubtitle}</div>
+                </div>
+                <div className="tools">
+                  <div className="seg">
+                    {(["day", "week", "month"] as const).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        className={grain === item ? "on" : ""}
+                        onClick={() => setGrain(item)}
+                      >
+                        {item === "day" ? "Daily" : item === "week" ? "Weekly" : "Monthly"}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="seg big">
+                    {(["sales", "orders", "aov", "platform", "outlet"] as const).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        className={metric === item ? "on" : ""}
+                        disabled={item === "outlet" && outletCount < 2}
+                        title={
+                          item === "outlet" && outletCount < 2 ? "You have 1 outlet" : undefined
+                        }
+                        onClick={() => {
+                          setMetric(item);
+                          if (item === "sales" || item === "orders" || item === "aov")
+                            setSelected(item);
+                        }}
+                      >
+                        {item === "aov" ? "AOV" : item[0]?.toUpperCase() + item.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <OverviewChart daily={data.daily} metric={metric} grain={grain} narrow={narrow} />
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function OverviewCardView({
+  card,
+  selected,
+  compareOff,
+  noEarlier,
+  onSelect,
+  onTip,
+  tipOpen,
+}: {
+  card: OverviewCard;
+  selected: boolean;
+  compareOff: boolean;
+  noEarlier: boolean;
+  onSelect: () => void;
+  onTip: (text: string | null) => void;
+  tipOpen: boolean;
+}) {
+  const tone = changeTone(card);
+  const pct = formatChangePct(changePct(card.value, card.previous));
+  const vs = compareWords(card.basis, compareOff, noEarlier);
+  const empty = card.empty === "no-payout" || card.empty === "add-in-settings";
+  return (
+    <div className={`card${selected ? " sel" : ""}`} data-card={card.key}>
+      <button type="button" className="card-hit" aria-pressed={selected} onClick={onSelect}>
+        <div className="t">
+          {card.label}
+          {card.waiting && !empty ? (
+            <i className="odot" style={{ marginLeft: 9 }} title="Latest week not in yet" />
+          ) : null}
+        </div>
+        {empty ? (
+          <div className="empty">
+            {card.empty === "add-in-settings" ? "Add in settings" : "First payout not in yet"}
+            <i className="odot" />
+          </div>
+        ) : (
+          <>
+            <div className="v">{formatCardValue(card)}</div>
+            {!compareOff && !noEarlier && pct && vs ? (
+              <div className="ch">
+                <span className={tone === "bad" ? "dn" : "up"}>
+                  {changeArrow(tone)} {pct}
+                </span>{" "}
+                {vs}
+              </div>
+            ) : noEarlier && !compareOff ? (
+              <div className="ch">No earlier data to compare</div>
+            ) : null}
+          </>
+        )}
+      </button>
+      <button
+        type="button"
+        className="i"
+        aria-label={`About ${card.label}`}
+        onClick={(event) => {
+          event.stopPropagation();
+          onTip(tipOpen ? null : card.tooltip);
+        }}
+      >
+        i
+      </button>
+      {tipOpen ? <div className="tip">{card.tooltip}</div> : null}
+    </div>
+  );
+}
+
+function Metric({ label, value, emphasis }: { label: string; value: string; emphasis?: boolean }) {
+  return (
+    <div>
+      <div className="l">{label}</div>
+      <div className={emphasis ? "n g" : "n"}>{value}</div>
+    </div>
+  );
+}
+
+function OverviewSidebar({ current }: { current: string }) {
+  return (
+    <div className="side">
+      <div className="brand">
+        <i />
+        Ecomnomics
+      </div>
+      <div className="cap">MAIN</div>
+      {MAIN_NAV.map((item) => (
+        <div key={item} className={item === current ? "it on" : "it"}>
+          {item}
+        </div>
+      ))}
+      <div className="cap">ACCOUNT</div>
+      <div className="it">Settings</div>
+    </div>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="2" y="3" width="12" height="11" rx="2" />
+      <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
+    </svg>
+  );
+}
+
+function CompareIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.6h2.6M8 5v3.2l2 1.3" />
+    </svg>
+  );
+}
+
+/** Used so later pages can reuse the empty state without inventing a number. */
+export function AddInSettings({ input }: { input: string }) {
+  return (
+    <div className="empty" title={`Needs your ${input}. Add it in Settings and this fills in.`}>
+      Add in settings
+      <i className="odot" />
+    </div>
+  );
+}
+
+export function overviewDataFromSearch(search: string): OverviewData {
+  const params = new URLSearchParams(search);
+  const outlets = Number(params.get("outlets") ?? "1");
+  const platforms = params.get("platforms");
+  const named = platforms
+    ? (platforms.split(",").filter((item) => item === "zomato" || item === "swiggy") as Array<
+        "zomato" | "swiggy"
+      >)
+    : undefined;
+  return overviewFixture({
+    outlets: Number.isFinite(outlets) && outlets > 0 ? outlets : 1,
+    platforms: named,
+    emptyPayout: params.get("empty") === "payout",
+  });
+}

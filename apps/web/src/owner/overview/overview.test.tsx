@@ -1,0 +1,97 @@
+// @vitest-environment jsdom
+import type { ReactNode } from "react";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it } from "vitest";
+import { overviewFixture } from "./overview-fixture";
+import { OverviewScreen } from "./overview-screen";
+
+let root: Root | null = null;
+
+function render(node: ReactNode) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => {
+    root?.render(<MemoryRouter>{node}</MemoryRouter>);
+  });
+  return host;
+}
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.replaceChildren();
+});
+
+it("renders the Overview copy, figures, and mixed-basis note", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} showSidebar />);
+  expect(host.querySelector("h1")?.textContent).toBe("Overview");
+  expect(host.textContent).toContain("Business performance overview · Salt Lake (1 outlet)");
+  expect(host.textContent).toContain("₹1,77,713");
+  expect(host.textContent).toContain("₹1,06,373");
+  expect(host.textContent).toContain("₹390");
+  expect(host.textContent).toContain(
+    "Payout figures are for 16–22 Nov, the latest week both apps have paid (Swiggy 15–21 Nov). Swiggy's daily data runs to 1 Dec.",
+  );
+  expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
+  expect(host.textContent).toContain("18 – 24 Nov");
+  expect(host.querySelector("[data-card=sales]")?.className).toContain("sel");
+});
+
+it("tapping a top-row card selects it and switches Trends, and so does the switcher", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const orders = host.querySelector("[data-card=orders]");
+  const ordersHit = host.querySelector("[data-card=orders] .card-hit");
+  expect(orders).toBeTruthy();
+  act(() => {
+    ordersHit?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(orders?.className).toContain("sel");
+  expect(host.querySelector(".ps")?.textContent).toMatch(/Orders/i);
+  const aov = [...host.querySelectorAll(".seg.big button")].find(
+    (item) => item.textContent === "AOV",
+  );
+  act(() => {
+    aov?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector("[data-card=aov]")?.className).toContain("sel");
+  expect(host.querySelector(".ps")?.textContent).toMatch(/AOV/i);
+});
+
+it("hides every change line when comparison is off", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} compareDefault="off" />);
+  expect(host.textContent).not.toContain("vs last period");
+  expect(host.textContent).not.toContain("vs last week");
+  expect(host.querySelector(".ch")).toBeNull();
+});
+
+it("omits an unlinked app and disables Outlet at one outlet", () => {
+  const host = render(<OverviewScreen data={overviewFixture({ platforms: ["zomato"] })} />);
+  expect(host.querySelector(".pz")?.textContent).toContain("Zomato");
+  expect(host.querySelector(".ps2")).toBeNull();
+  const outlet = [...host.querySelectorAll(".seg.big button")].find(
+    (item) => item.textContent === "Outlet",
+  );
+  expect(outlet).toHaveProperty("disabled", true);
+  expect(outlet?.getAttribute("title")).toBe("You have 1 outlet");
+});
+
+it("rebuilds the Trends chart on the Weekly grain without throwing", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const weekly = [...host.querySelectorAll(".tools .seg button")].find(
+    (item) => item.textContent === "Weekly",
+  );
+  act(() => {
+    weekly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".ps")?.textContent).toMatch(/Weekly/i);
+  expect(host.querySelector(".plot svg")).toBeTruthy();
+});
+
+it("shows the first-payout empty state", () => {
+  const host = render(<OverviewScreen data={overviewFixture({ emptyPayout: true })} />);
+  expect(host.textContent).toContain("First payout not in yet");
+});
