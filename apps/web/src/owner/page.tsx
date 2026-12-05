@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerProfile, OwnerView } from "@rakazo/contracts";
 import { indiaCivilDate, parseOwnerView } from "@rakazo/contracts";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { setUiLocale } from "../lib/i18n";
 import { useDiscardGuard } from "./discard-guard";
@@ -9,6 +9,8 @@ import type { OwnerScreenId } from "./frame";
 import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
+import { ownerMetricsSource } from "./sales/api-source";
+import { SalesScreen } from "./sales/sales-screen";
 import type { ProfileDraft } from "./settings";
 import { SettingsProfile } from "./settings";
 
@@ -68,6 +70,11 @@ export function OwnerPage() {
     };
   }, [restaurantId, readOnly]);
 
+  const salesSource = useMemo(
+    () =>
+      restaurantId && profile ? ownerMetricsSource(restaurantId, profile, { readOnly }) : null,
+    [restaurantId, profile, readOnly],
+  );
   const confirmLeave = useDiscardGuard(dirty, t`Leave without saving?`);
 
   if (failed) {
@@ -176,6 +183,8 @@ export function OwnerPage() {
             ) : null}
           </>
         )
+      ) : screen === "sales" && salesSource ? (
+        <SalesScreen source={salesSource} />
       ) : profile.outlets.length === 0 && screen === "home" ? (
         <MetricState kind="empty" />
       ) : (

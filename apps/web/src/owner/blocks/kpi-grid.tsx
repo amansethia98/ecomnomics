@@ -6,6 +6,8 @@ import { NumberCard } from "./number-card";
 export interface KpiSpec {
   key: string;
   label: string;
+  /** A short line under the figure. */
+  note?: string;
 }
 
 const COLUMNS: Record<number, string> = {
@@ -73,6 +75,7 @@ export function KpiGrid({
                 deltas={deltas}
                 split={split}
                 compareName={compareName}
+                note={card.note}
               />
             ))}
           </div>

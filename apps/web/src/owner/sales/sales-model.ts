@@ -1,0 +1,230 @@
+import type {
+  OwnerMetricDelta,
+  OwnerMetricsCompare,
+  OwnerMetricsSeriesPoint,
+  OwnerMetricValue,
+} from "@rakazo/contracts";
+import { addIsoDays, canSumAcrossDays, isSettledPayoutKey } from "@rakazo/contracts";
+import type { MetricsFilter } from "../blocks/filter";
+import type { NamedPlatform } from "../blocks/format";
+import { figureReach, okNumber } from "../blocks/format";
+import type { MetricsPart, MetricsSource } from "../blocks/source";
+
+/**
+ * How the Sales figure is shown across platforms. Zomato's sales and Swiggy's
+ * net sales are not the same definition, so the default shows each platform on
+ * its own and never adds them up. Change this one line to "total_with_note" to
+ * show a combined total with a footnote saying the two are defined differently.
+ */
+export type SalesShownAs = "per_platform" | "total_with_note";
+export const SALES_SHOWN_AS: SalesShownAs = "per_platform";
+
+/** The one name the Sales screen draws; each platform's real key is read behind it. */
+export const SALES_KEY = "sales_paise";
+export const SALES_SOURCE_KEYS: Record<NamedPlatform, string> = {
+  zomato: "ops_sales_paise",
+  swiggy: "swiggy_net_sales_paise",
+};
+
+/** Read with every Sales screen load. These keys exist in the numbers service today. */
+export const CORE_KEYS = [
+  SALES_KEY,
+  "delivered_orders",
+  "aov_paise",
+  "ad_spend_paise",
+  "net_payout_paise",
+  "payout_pct",
+  "effective_discount_pct",
+] as const;
+
+/**
+ * Read apart and tolerantly: the service rejects a key it does not know, and
+ * these only exist once the derived figures are in. A refused or empty read
+ * just leaves these cards and rows out.
+ */
+export const OPTIONAL_KEYS = [
+  "charges_pct",
+  "commission_pct",
+  "avg_discount_per_order_paise",
+] as const;
+
+/** The real keys behind the display key, for the platform being read. */
+export function realKeys(keys: readonly string[], platform: string): string[] {
+  const out: string[] = [];
+  for (const key of keys) {
+    if (key !== SALES_KEY) {
+      out.push(key);
+      continue;
+    }
+    if (platform !== "swiggy") out.push(SALES_SOURCE_KEYS.zomato);
+    if (platform !== "zomato") out.push(SALES_SOURCE_KEYS.swiggy);
+  }
+  return out;
+}
+
+function namedPlatform(platform: string): NamedPlatform | null {
+  return platform === "zomato" || platform === "swiggy" ? platform : null;
+}
+
+function rekeyList<T extends { key: string; platform: string }>(list: readonly T[]): T[] {
+  return list.flatMap((item) => {
+    const named = namedPlatform(item.platform);
+    if (named && item.key === SALES_SOURCE_KEYS[named]) return [{ ...item, key: SALES_KEY }];
+    // The other platform's sales key never belongs on this platform's row.
+    if (Object.values(SALES_SOURCE_KEYS).includes(item.key)) return [];
+    return [item];
+  });
+}
+
+function sumValues(rows: OwnerMetricValue[]): OwnerMetricValue | null {
+  const [first] = rows;
+  if (!first || rows.length < 2 || rows.some((row) => okNumber(row) == null)) return null;
+  const dates = [...new Set(rows.flatMap((row) => row.missingDates))].sort();
+  return {
+    ...first,
+    platform: "all",
+    value: rows.reduce((sum, row) => sum + (row.value ?? 0), 0),
+    coverageDays: Math.min(...rows.map((row) => row.coverageDays)),
+    expectedDays: Math.max(...rows.map((row) => row.expectedDays)),
+    missingDates: dates,
+    updatingDates: [...new Set(rows.flatMap((row) => row.updatingDates))].sort(),
+    partialDates: [...new Set(rows.flatMap((row) => row.partialDates))].sort(),
+    provisional: rows.some((row) => row.provisional),
+    restated: rows.some((row) => row.restated),
+    health: rows.every((row) => row.health === first.health) ? first.health : "mixed",
+    reason: undefined,
+  };
+}
+
+function sumDeltas(rows: OwnerMetricDelta[]): OwnerMetricDelta | null {
+  if (rows.length < 2 || rows.some((row) => row.current == null)) return null;
+  const current = rows.reduce((sum, row) => sum + (row.current ?? 0), 0);
+  const whole = rows.every((row) => row.comparison != null);
+  const comparison = whole ? rows.reduce((sum, row) => sum + (row.comparison ?? 0), 0) : null;
+  const delta = comparison == null ? null : current - comparison;
+  return {
+    key: SALES_KEY,
+    platform: "all",
+    current,
+    comparison,
+    delta,
+    deltaPct: comparison ? (delta ?? 0) / comparison : null,
+    contribution: delta,
+  };
+}
+
+function withTotal(values: OwnerMetricValue[]): OwnerMetricValue[] {
+  const total = sumValues(values.filter((value) => value.key === SALES_KEY));
+  return total ? [...values, total] : values;
+}
+
+/** Turns one read from the service into what the Sales screen draws. Sales per platform; a total only when asked. */
+export function shapeSales(part: MetricsPart, shown: SalesShownAs): MetricsPart {
+  const total = shown === "total_with_note";
+  const values = (list: OwnerMetricValue[]) =>
+    total ? withTotal(rekeyList(list)) : rekeyList(list);
+  const point = (item: OwnerMetricsSeriesPoint): OwnerMetricsSeriesPoint => ({
+    ...item,
+    values: values(item.values),
+  });
+  const compare: OwnerMetricsCompare | null = part.compare && {
+    ...part.compare,
+    values: values(part.compare.values),
+    deltas: (() => {
+      const list = rekeyList(part.compare.deltas);
+      const sum = total ? sumDeltas(list.filter((delta) => delta.key === SALES_KEY)) : null;
+      return sum ? [...list, sum] : list;
+    })(),
+  };
+  return {
+    ...part,
+    values: values(part.values),
+    series: part.series?.map(point) ?? part.series,
+    compare,
+  };
+}
+
+type Readable = Pick<MetricsPart, "values"> & {
+  series?: MetricsPart["series"] | null;
+  compare?: MetricsPart["compare"] | null;
+};
+
+/** Joins a second read (the optional keys) onto the first, one figure per key and platform. */
+export function mergeParts<T extends Readable>(core: T, extra: T | null | undefined): T {
+  if (!extra) return core;
+  const join = <U extends { key: string; platform: string }>(base: U[], more: U[]): U[] => [
+    ...base,
+    ...more.filter(
+      (item) => !base.some((entry) => entry.key === item.key && entry.platform === item.platform),
+    ),
+  ];
+  const series = core.series?.map((point) => {
+    const other = extra.series?.find((item) => item.from === point.from && item.to === point.to);
+    return other ? { ...point, values: join(point.values, other.values) } : point;
+  });
+  const compare =
+    core.compare && extra.compare
+      ? {
+          ...core.compare,
+          values: join(core.compare.values, extra.compare.values),
+          deltas: join(core.compare.deltas, extra.compare.deltas),
+        }
+      : core.compare;
+  return { ...core, values: join(core.values, extra.values), series, compare };
+}
+
+/**
+ * Wraps a numbers source for the Sales screen. The screen asks for the display
+ * key; this asks the service for the real per-platform keys and gives back the
+ * display key, so every shared block can draw Sales like any other figure.
+ */
+export function salesSource(
+  inner: MetricsSource,
+  shown: SalesShownAs = SALES_SHOWN_AS,
+): MetricsSource {
+  return {
+    context: inner.context,
+    async read(params) {
+      const platform = params.get("platform") ?? "all";
+      const keys = (params.get("keys") ?? "").split(",").filter(Boolean);
+      const asked = new URLSearchParams(params);
+      asked.set("keys", realKeys(keys, platform).join(","));
+      return shapeSales(await inner.read(asked), shown);
+    },
+  };
+}
+
+/** Figures that come from settled payouts and add up over days (the payout money itself). */
+export function isSettledSum(key: string): boolean {
+  return isSettledPayoutKey(key) && canSumAcrossDays(key);
+}
+
+/**
+ * Settled payouts land days after the orders, so a window's payout total only
+ * covers part of the window. A change against a full earlier window would be
+ * unfair, so those changes are left out until the whole window has settled.
+ */
+export function comparableDeltas(
+  deltas: readonly OwnerMetricDelta[] | null,
+  reach: Partial<Record<NamedPlatform, string | null>>,
+  filter: Pick<MetricsFilter, "to">,
+  platforms: readonly NamedPlatform[],
+): OwnerMetricDelta[] | null {
+  if (!deltas) return null;
+  const lastDay = addIsoDays(filter.to, -1);
+  return deltas.filter((delta) => {
+    if (!isSettledSum(delta.key)) return true;
+    const needed = namedPlatform(delta.platform) ? [delta.platform as NamedPlatform] : platforms;
+    return needed.length > 0 && needed.every((name) => (reach[name] ?? "") >= lastDay);
+  });
+}
+
+/** How far each platform's settled payouts reach in the window. */
+export function settledReach(
+  series: readonly OwnerMetricsSeriesPoint[],
+  platforms: readonly NamedPlatform[],
+  split?: Parameters<typeof figureReach>[3],
+  key = "net_payout_paise",
+): Partial<Record<NamedPlatform, string | null>> {
+  return Object.fromEntries(platforms.map((name) => [name, figureReach(series, key, name, split)]));
+}

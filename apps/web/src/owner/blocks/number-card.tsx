@@ -12,6 +12,7 @@ const LOWER_IS_BETTER = new Set([
   "commission_pct",
   "ads_pct",
   "effective_discount_pct",
+  "avg_discount_per_order_paise",
   "burn_pct",
   "cancelled_orders",
   "lost_sales_paise",
@@ -32,6 +33,7 @@ export function NumberCard({
   deltas,
   split,
   compareName,
+  note,
 }: {
   label: string;
   metricKey: string;
@@ -42,6 +44,8 @@ export function NumberCard({
   split?: Partial<Record<NamedPlatform, readonly OwnerMetricValue[] | undefined>>;
   /** Words after the change, e.g. "vs last period". */
   compareName?: string;
+  /** A short line under the figure, e.g. "Settled through 29 Nov". */
+  note?: string;
 }) {
   const { t } = useLingui();
   const picked = pickValue(values, metricKey, platform);
@@ -116,6 +120,11 @@ export function NumberCard({
           ) : null}
         </>
       )}
+      {note ? (
+        <p className="text-label owner-quiet" data-testid="card-note">
+          {note}
+        </p>
+      ) : null}
       {only ? (
         <p className="text-label text-muted-foreground" data-testid="only-note">
           {t`${names[only]} only`}

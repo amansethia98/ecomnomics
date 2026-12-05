@@ -141,7 +141,8 @@ export function OwnerFrame({
   const platforms = linkedPlatforms(profile);
   const showPlatform = platforms.length > 1;
   const showOutlets = profile.outlets.length > 1;
-  const showRange = screen !== "settings";
+  // Settings has no period; Sales has its own filter bar under the title.
+  const showRange = screen !== "settings" && screen !== "sales";
   const base = `/restaurants/${restaurantId}`;
 
   const navigate = useNavigate();
