@@ -241,7 +241,7 @@ it("prefills Custom with the open range's last day", () => {
     <OwnerFrame
       restaurantId="r1"
       profile={profile}
-      screen="sales"
+      screen="customers"
       view={{ ...view, range: "4w", from: "2026-10-26", to: "2026-11-23" }}
       today="2026-11-22"
       onView={() => undefined}

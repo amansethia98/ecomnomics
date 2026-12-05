@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricsSeriesPoint, OwnerMetricValue } from "@rakazo/contracts";
+import { isSettledPayoutKey } from "@rakazo/contracts";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PlatformDot } from "../marks";
@@ -8,15 +9,17 @@ import {
   figureReach,
   formatValue,
   gapGroups,
+  lastDayWithFigure,
   okNumber,
   partialKind,
   periodLabel,
   pickValue,
   platformFigure,
+  shortDay,
 } from "./format";
 import { useGapText } from "./gap-text";
 import { Dash } from "./reason";
-import { Sparkline } from "./sparkline";
+import { MIN_POINTS, Sparkline } from "./sparkline";
 
 export interface TableRow {
   key: string;
@@ -163,6 +166,38 @@ function cellInfo(line: Line, point: OwnerMetricsSeriesPoint, context: TableCont
     reach,
     perPlatform,
   };
+}
+
+/**
+ * A settled-payout row stops where the payouts stop. When two or more cells at
+ * the end have no figure, they get one quiet label ("Settled up to 21 Nov")
+ * instead of a row of dashes. `start` is the index in `points` where the run
+ * begins; the date is the newest day any earlier cell has a figure for.
+ */
+function trailingGap(
+  line: Line,
+  points: readonly OwnerMetricsSeriesPoint[],
+  context: TableContext,
+): { start: number; through: string } | null {
+  if (line.kind === "head" || !isSettledPayoutKey(line.rowKey)) return null;
+  const figure = (point: OwnerMetricsSeriesPoint) => cellInfo(line, point, context).value;
+  let start = points.length;
+  while (start > 0 && okNumber(figure(points[start - 1] as OwnerMetricsSeriesPoint)) == null) {
+    start -= 1;
+  }
+  if (points.length - start < 2) return null;
+  // The day the figures stop is found over the whole series, so a phone's short list agrees.
+  let through: string | null = null;
+  for (const point of context.series) {
+    const day = lastDayWithFigure(figure(point), point.from, point.to);
+    if (day && (through == null || day > through)) through = day;
+  }
+  return through ? { start, through } : null;
+}
+
+function TrailingNote({ through }: { through: string }) {
+  const { t } = useLingui();
+  return <span className="owner-trail-note">{t`Settled up to ${shortDay(through)}`}</span>;
 }
 
 function lineValues(line: Line, context: TableContext) {
@@ -312,17 +347,22 @@ function DesktopTable({
   const { t } = useLingui();
   const { series } = context;
   const partLabel = usePartLabel(context);
+  const trend = series.length >= MIN_POINTS;
+  // A few periods keep a capped column width instead of stretching across the card.
+  const few = series.length <= FEW_PERIODS;
   return (
     <ScrollArea deps={series.length}>
-      <table className="owner-table w-full min-w-max text-body">
+      <table className={`owner-table text-body-lg ${few ? "" : "w-full min-w-max"}`} data-few={few}>
         <thead>
           <tr>
             <th scope="col" className="owner-sticky owner-col-metric text-left">
               {t`Metric`}
             </th>
-            <th scope="col" className="owner-sticky owner-col-trend">
-              {t`Trend`}
-            </th>
+            {trend ? (
+              <th scope="col" className="owner-sticky owner-col-trend">
+                {t`Trend`}
+              </th>
+            ) : null}
             {series.map((point) => (
               <th key={point.from} scope="col" className="owner-col-period text-right">
                 {periodLabel(point)}
@@ -372,24 +412,43 @@ function DesktopTable({
                   line.label
                 )}
               </th>
-              <td className="owner-sticky owner-col-trend">
-                {line.kind === "head" ? null : (
-                  <Sparkline label={t`${line.label} trend`} points={lineValues(line, context)} />
-                )}
-              </td>
-              {series.map((point) =>
-                line.kind === "head" ? (
-                  <td key={point.from} className="owner-col-period" />
-                ) : (
-                  <td
-                    key={point.from}
-                    className="owner-col-period text-right tabular-nums"
-                    data-cell={`${line.rowKey}:${point.from}`}
-                  >
-                    <Cell info={cellInfo(line, point, context)} />
-                  </td>
-                ),
-              )}
+              {trend ? (
+                <td className="owner-sticky owner-col-trend">
+                  {line.kind === "head" ? null : (
+                    <Sparkline label={t`${line.label} trend`} points={lineValues(line, context)} />
+                  )}
+                </td>
+              ) : null}
+              {(() => {
+                const gap = trailingGap(line, series, context);
+                const cells = gap ? series.slice(0, gap.start) : series;
+                return (
+                  <>
+                    {cells.map((point) =>
+                      line.kind === "head" ? (
+                        <td key={point.from} className="owner-col-period" />
+                      ) : (
+                        <td
+                          key={point.from}
+                          className="owner-col-period text-right tabular-nums"
+                          data-cell={`${line.rowKey}:${point.from}`}
+                        >
+                          <Cell info={cellInfo(line, point, context)} />
+                        </td>
+                      ),
+                    )}
+                    {gap ? (
+                      <td
+                        colSpan={series.length - gap.start}
+                        className="text-right"
+                        data-trailing-gap={line.rowKey}
+                      >
+                        <TrailingNote through={gap.through} />
+                      </td>
+                    ) : null}
+                  </>
+                );
+              })()}
             </tr>
           ))}
         </tbody>
@@ -399,6 +458,8 @@ function DesktopTable({
 }
 
 const RECENT = 7;
+/** At or below this many periods the table is not stretched to the card width. */
+const FEW_PERIODS = 6;
 
 function MetricCards({ lines, context }: { lines: readonly Line[]; context: TableContext }) {
   const { t } = useLingui();
@@ -413,6 +474,12 @@ function MetricCards({ lines, context }: { lines: readonly Line[]; context: Tabl
     else cards.push([line]);
   }
   const shown = all ? series : series.slice(-RECENT);
+  const trend = series.length >= MIN_POINTS;
+  const gaps = new Map<string, { start: number; through: string }>();
+  for (const line of lines) {
+    const gap = trailingGap(line, shown, context);
+    if (gap) gaps.set(line.id, gap);
+  }
   return (
     <div className="flex flex-col gap-3" data-testid="metric-cards">
       {series.length > RECENT ? (
@@ -438,16 +505,18 @@ function MetricCards({ lines, context }: { lines: readonly Line[]; context: Tabl
             <h3 className="text-body font-medium">{first.label}</h3>
             {lineList.map((line) => (
               <div key={line.id} className="flex flex-col gap-1" data-line={line.id}>
-                <div className="flex items-center justify-between gap-2">
-                  {line.kind === "sub" ? (
-                    <PlatformName name={line.platform as NamedPlatform} />
-                  ) : (
-                    <span className="text-label owner-quiet">{t`Trend`}</span>
-                  )}
-                  <Sparkline label={t`${first.label} trend`} points={lineValues(line, context)} />
-                </div>
-                <ul className="flex flex-col text-body">
-                  {shown.map((point) => (
+                {trend || line.kind === "sub" ? (
+                  <div className="flex items-center justify-between gap-2">
+                    {line.kind === "sub" ? (
+                      <PlatformName name={line.platform as NamedPlatform} />
+                    ) : (
+                      <span className="text-label owner-quiet">{t`Trend`}</span>
+                    )}
+                    <Sparkline label={t`${first.label} trend`} points={lineValues(line, context)} />
+                  </div>
+                ) : null}
+                <ul className="flex flex-col text-body-lg">
+                  {shown.slice(0, gaps.get(line.id)?.start ?? shown.length).map((point) => (
                     <li
                       key={point.from}
                       className="flex items-start justify-between gap-3 border-t border-border py-2"
@@ -464,6 +533,11 @@ function MetricCards({ lines, context }: { lines: readonly Line[]; context: Tabl
                       </span>
                     </li>
                   ))}
+                  {gaps.get(line.id) ? (
+                    <li className="border-t border-border py-2" data-trailing-gap={line.rowKey}>
+                      <TrailingNote through={gaps.get(line.id)?.through ?? ""} />
+                    </li>
+                  ) : null}
                 </ul>
               </div>
             ))}

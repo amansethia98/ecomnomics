@@ -262,8 +262,11 @@ describe("round 4 · 4. settled-payout rows say how far the settled data reaches
     const swiggy = (day: string) =>
       host.querySelector(`[data-line='payout_pct:swiggy'] [data-cell='payout_pct:${day}']`);
     expect(swiggy("2026-01-09")?.textContent).toMatch(/%$/);
-    const why = swiggy("2026-01-12")?.querySelector("button")?.getAttribute("aria-label");
-    expect(why).toBe("— Settled payouts so far cover up to 9 Jan");
+    // The run of empty cells after the cut-off is one quiet label, not a row of dashes.
+    expect(swiggy("2026-01-12")).toBeNull();
+    const note = host.querySelector("[data-line='payout_pct:swiggy'] [data-trailing-gap]");
+    expect(note?.textContent).toBe("Settled up to 9 Jan");
+    expect(note?.getAttribute("colspan")).toBe("9");
     expect(host.textContent).not.toContain("not in yet");
   });
 
@@ -398,8 +401,8 @@ describe("round 4 · 7. platform comparison gives a missing figure a reason", ()
       host
         .querySelector(`[data-platform-card='swiggy'] [data-metric='${metric}'] button`)
         ?.getAttribute("aria-label");
-    expect(reasons("ad_spend_paise")).toBe("— No Swiggy ad spend data yet");
-    expect(reasons("payout_pct")).toBe("— No settled payouts for Swiggy yet");
+    expect(reasons("ad_spend_paise")).toBe("No data yet. No Swiggy ad spend data yet");
+    expect(reasons("payout_pct")).toBe("No data yet. No settled payouts for Swiggy yet");
     // A bare dash with no reason never appears.
     expect(host.querySelectorAll(".owner-dash:not(button)")).toHaveLength(0);
     // Larger labels, and the cells share one auto-fitting grid.

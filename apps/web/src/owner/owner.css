@@ -302,6 +302,11 @@
   color: var(--muted-foreground);
   opacity: 0.55;
 }
+.ecomnomics .owner-dash-text {
+  color: var(--muted-foreground);
+  font-size: 0.8125rem;
+  font-weight: 400;
+}
 .ecomnomics .owner-dash-reason {
   cursor: help;
   background: none;
@@ -412,7 +417,7 @@
 }
 .ecomnomics .owner-table thead th {
   color: color-mix(in srgb, var(--foreground) 66%, var(--background));
-  font-size: 0.75rem;
+  font-size: 0.8125rem;
   font-weight: 500;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -454,4 +459,19 @@
   height: 0.625rem;
   border-radius: 999px;
   overflow: hidden;
+}
+
+/* A few periods: columns keep a sensible width instead of stretching across the card. */
+.ecomnomics .owner-table[data-few="true"] {
+  width: auto;
+}
+.ecomnomics .owner-table[data-few="true"] .owner-col-period {
+  width: 8.5rem;
+  min-width: 7rem;
+  max-width: 9rem;
+}
+.ecomnomics .owner-trail-note {
+  font-size: 0.8125rem;
+  color: var(--muted-foreground);
+  white-space: nowrap;
 }

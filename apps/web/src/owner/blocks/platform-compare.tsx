@@ -16,7 +16,7 @@ export interface CompareMetric {
  * Zomato and Swiggy side by side: each with its share of the total and the
  * same set of figures. The share bar sums the platforms' own sales; no figure
  * is ever added across platforms here. A metric neither platform has a figure
- * for is left out; one only a platform lacks shows a dash and its tag.
+ * for is left out; one only a platform lacks says "No data yet", with the reason on hover or tap.
  */
 export function PlatformCompare({
   title,
@@ -101,7 +101,7 @@ export function PlatformCompare({
                     <dt className="text-body owner-quiet">{metric.label}</dt>
                     <dd className="text-body-lg font-medium tabular-nums">
                       {okNumber(value) == null ? (
-                        <Dash reason={missing(name, metric)} />
+                        <Dash reason={missing(name, metric)} label={t`No data yet`} />
                       ) : (
                         formatValue(value)
                       )}

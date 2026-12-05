@@ -17,12 +17,12 @@ function keyboardFocus(element: HTMLElement): boolean {
 }
 
 /**
- * A light grey dash for a figure that is not there. With a reason it is a
+ * A light grey dash (or a short grey label such as "No data yet") for a figure that is not there. With a reason it is a
  * button: a mouse hover or keyboard focus shows the reason, a tap toggles it
  * (touch has no hover), and the reason is also its accessible name, so it works
  * with a keyboard and a screen reader. An outside tap, a scroll or Escape closes it.
  */
-export function Dash({ reason }: { reason?: string }) {
+export function Dash({ reason, label }: { reason?: string; label?: string }) {
   const id = useId();
   const ref = useRef<HTMLButtonElement>(null);
   const [place, setPlace] = useState<{ x: number; y: number } | null>(null);
@@ -63,8 +63,8 @@ export function Dash({ reason }: { reason?: string }) {
   }, [visible]);
   if (!reason) {
     return (
-      <span className="owner-dash" aria-hidden="true">
-        —
+      <span className={label ? "owner-dash-text" : "owner-dash"} aria-hidden={!label}>
+        {label ?? "—"}
       </span>
     );
   }
@@ -73,8 +73,8 @@ export function Dash({ reason }: { reason?: string }) {
       <button
         ref={ref}
         type="button"
-        className="owner-dash owner-dash-reason"
-        aria-label={`— ${reason}`}
+        className={`${label ? "owner-dash-text" : "owner-dash"} owner-dash-reason`}
+        aria-label={`${label ?? "—"}. ${reason}`}
         aria-describedby={visible ? id : undefined}
         aria-expanded={visible}
         onPointerEnter={(event) => {
@@ -97,7 +97,7 @@ export function Dash({ reason }: { reason?: string }) {
           setPinned((current) => !current);
         }}
       >
-        —
+        {label ?? "—"}
       </button>
       {visible && place ? (
         <span

@@ -548,9 +548,9 @@ describe("week table, sparkline and chart", () => {
     const lone = render(<Sparkline label="trend" points={[null, 6, null]} />);
     expect(lone.querySelectorAll("circle")).toHaveLength(0);
     expect(lone.querySelectorAll("polyline")).toHaveLength(0);
-    const two = render(<Sparkline label="trend" points={[null, 6, 7]} />);
+    const two = render(<Sparkline label="trend" points={[null, null, 6, 7]} />);
     expect(two.querySelectorAll("polyline")).toHaveLength(1);
-    const flat = render(<Sparkline label="trend" points={[5, 5, 5]} height={24} />);
+    const flat = render(<Sparkline label="trend" points={[5, 5, 5, 5]} height={24} />);
     expect(flat.querySelector("polyline")?.getAttribute("points")).toContain(",12.0");
   });
 
