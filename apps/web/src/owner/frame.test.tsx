@@ -329,3 +329,26 @@ it("sends Exit on a read-only visit back to the admin panel", () => {
   expect(exit).toBeTruthy();
   expect(exit?.getAttribute("href")).toBe("/platform-admin");
 });
+
+it("shows the brand mark at the sidebar's top and in the phone header, and nowhere else", () => {
+  const host = render(
+    <OwnerFrame
+      restaurantId="r1"
+      profile={profile}
+      screen="home"
+      view={view}
+      today="2026-11-15"
+      onView={() => undefined}
+      confirmLeave={() => true}
+    >
+      <p>Coming soon</p>
+    </OwnerFrame>,
+  );
+  const marks = [...host.querySelectorAll("[data-testid='brand-mark']")];
+  expect(marks).toHaveLength(2);
+  expect(host.querySelector("aside [data-testid='brand-lockup']")).not.toBeNull();
+  const phone = host.querySelector("header [data-testid='brand-mark']");
+  expect(phone?.className).toContain("md:hidden");
+  // Not in the content area, where the data is.
+  expect(host.querySelector("main [data-testid='brand-mark']")).toBeNull();
+});

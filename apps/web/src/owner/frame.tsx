@@ -22,6 +22,7 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
+import { BrandLockup, BrandMark } from "./brand";
 import { PlatformDot } from "./marks";
 
 export const OWNER_SCREENS = [
@@ -158,7 +159,7 @@ export function OwnerFrame({
       data-theme="light"
     >
       <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
-        <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
+        <BrandLockup />
         <OwnerSidebarNav
           base={base}
           search={windowSearch(view, readOnly)}
@@ -175,7 +176,10 @@ export function OwnerFrame({
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
-          <h1 className="text-heading3 font-medium">{labels[screen]}</h1>
+          <div className="flex items-center gap-2.5">
+            <BrandMark size={26} className="md:hidden" />
+            <h1 className="text-heading3 font-medium">{labels[screen]}</h1>
+          </div>
           {showRange ? (
             <div className="flex flex-wrap items-center gap-2">
               {showOutlets ? (

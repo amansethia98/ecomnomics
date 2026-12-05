@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useEffect, useState } from "react";
+import { BrandLockup } from "../brand";
 import { OwnerSidebarNav } from "../frame";
 import "../owner.css";
 import type { MetricsSource } from "../blocks/source";
@@ -47,7 +48,7 @@ function SalesDev({ source }: { source: MetricsSource }) {
       data-theme="light"
     >
       <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
-        <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
+        <BrandLockup />
         <OwnerSidebarNav
           base="/owner-sales"
           search=""

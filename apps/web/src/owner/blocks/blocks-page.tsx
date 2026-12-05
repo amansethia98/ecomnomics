@@ -3,6 +3,7 @@ import { addIsoDays } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { BrandLockup } from "../brand";
 import { OwnerSidebarNav } from "../frame";
 import "../owner.css";
 import { TrendChart } from "./chart";
@@ -197,7 +198,7 @@ export function BlocksScreen({ source }: { source: MetricsSource }) {
       data-theme="light"
     >
       <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
-        <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
+        <BrandLockup />
         <OwnerSidebarNav
           base="/owner-blocks"
           search=""

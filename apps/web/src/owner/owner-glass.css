@@ -266,3 +266,11 @@ div.ecomnomics > aside {
     animation-duration: 0.01ms !important;
   }
 }
+
+/* The wordmark beside the logo: Figtree like the rest, a step larger than body. */
+.ecomnomics .owner-wordmark {
+  font-size: 1.25rem;
+  line-height: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
