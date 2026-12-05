@@ -26,19 +26,31 @@ for (const width of [1280, 390]) {
     test("2 · skeleton to data: the figures are in at once, the skeleton fades off over them", async ({
       page,
     }) => {
+      // Recorded in the page on every DOM change, so a slow runner cannot miss the 360ms overlap.
+      await page.addInitScript(() => {
+        const seen = { both: false, figure: "", fade: "" };
+        (window as unknown as { __seen: typeof seen }).__seen = seen;
+        const look = () => {
+          const exit = document.querySelector("[data-testid='skeleton-exit']");
+          const value = document.querySelector(
+            "[data-metric='sales_paise'] [data-testid='card-value']",
+          );
+          if (exit && value && !seen.both) {
+            seen.both = true;
+            seen.figure = value.textContent ?? "";
+            seen.fade = getComputedStyle(exit).animationName;
+          }
+        };
+        new MutationObserver(look).observe(document, { childList: true, subtree: true });
+      });
       await page.goto("/owner-sales?delay=1200");
       await expect(page.getByTestId("owner-loading").first()).toBeVisible();
       await page.getByTestId("kpi-grid").waitFor();
-      const both = await page.evaluate(() => ({
-        exit: Boolean(document.querySelector("[data-testid='skeleton-exit']")),
-        figure:
-          document.querySelector("[data-metric='sales_paise'] [data-testid='card-value']")
-            ?.textContent ?? "",
-        fade: getComputedStyle(
-          document.querySelector("[data-testid='skeleton-exit']") ?? document.body,
-        ).animationName,
-      }));
-      expect(both.exit).toBe(true);
+      const both = await page.evaluate(
+        () =>
+          (window as unknown as { __seen: { both: boolean; figure: string; fade: string } }).__seen,
+      );
+      expect(both.both).toBe(true);
       expect(both.figure).toContain("₹");
       expect(both.fade).toBe("owner-skel-out");
       await expect(page.getByTestId("skeleton-exit")).toHaveCount(0, { timeout: 1500 });
