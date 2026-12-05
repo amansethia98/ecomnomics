@@ -91,6 +91,8 @@ export function TrendChart({
   unit,
   kind = "bar",
   missingLabel,
+  className = "",
+  width = 640,
 }: {
   title: string;
   labels: readonly string[];
@@ -98,13 +100,15 @@ export function TrendChart({
   unit: string;
   kind?: "bar" | "line" | "area";
   missingLabel: string;
+  className?: string;
+  /** Drawing width: a narrow chart is drawn narrow, so its text stays the same size. */
+  width?: number;
 }) {
   const { t } = useLingui();
   const gradient = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
-  const width = 640;
-  const height = 250;
-  const pad = { top: 16, right: 14, bottom: 30, left: 64 };
+  const height = 270;
+  const pad = { top: 18, right: 16, bottom: 34, left: 90 };
   const known = lines.flatMap((line) =>
     line.values.filter((value): value is number => value != null),
   );
@@ -137,7 +141,7 @@ export function TrendChart({
   };
   const tip = hover == null ? null : hover;
   return (
-    <figure className="owner-card relative flex min-w-0 flex-col gap-2">
+    <figure className={`owner-card relative flex min-w-0 flex-col gap-2 ${className}`}>
       <figcaption className="flex flex-wrap items-center justify-between gap-2 text-body font-medium">
         {title}
         {named ? (
@@ -276,7 +280,7 @@ export function TrendChart({
               );
             })
           : null}
-        {labelSlots(count).map((index) => (
+        {labelSlots(count, width > 500 ? 4 : 2).map((index) => (
           <text
             key={labels[index] ?? index}
             x={x(index)}

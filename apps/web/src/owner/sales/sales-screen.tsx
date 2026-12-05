@@ -246,8 +246,9 @@ function SalesBody({ source }: { source: MetricsSource }) {
             grain={data.metrics.grain}
           />
         ) : (
-          <div className="grid gap-3 lg:grid-cols-2">
+          <div className="grid gap-3 lg:grid-cols-3">
             <TrendChart
+              className="lg:col-span-2"
               title={t`Sales`}
               kind="area"
               labels={labels}
@@ -257,6 +258,7 @@ function SalesBody({ source }: { source: MetricsSource }) {
             />
             <TrendChart
               title={t`Orders`}
+              width={360}
               kind="line"
               labels={labels}
               lines={seriesLines(series, "delivered_orders", platform, data.platforms, splitSeries)}
