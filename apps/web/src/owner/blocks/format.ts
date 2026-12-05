@@ -1,4 +1,5 @@
 import type { OwnerMetricsSeriesPoint, OwnerMetricValue } from "@rakazo/contracts";
+import { addIsoDays } from "@rakazo/contracts";
 
 export type BlockPlatform = "all" | "zomato" | "swiggy";
 
@@ -39,14 +40,31 @@ export type LabelKind =
   | "swiggy_only"
   | "partial_week";
 
-/** Labels a value carries. A missing day is labelled; it is never shown as zero. */
+/**
+ * Labels a value carries. A missing day is labelled; it is never shown as zero.
+ * A day with nothing stored is Late while Swiggy's two-day lag still covers it
+ * (data-health.ts swiggyFirstUnclosedDay: the day before today onward), and Missing after that.
+ */
 export function valueLabels(
   value: OwnerMetricValue | null | undefined,
-  options: { onlyPlatform?: "zomato" | "swiggy"; partialWeek?: boolean } = {},
+  options: { onlyPlatform?: "zomato" | "swiggy"; partialWeek?: boolean; today?: string } = {},
 ): LabelKind[] {
   const labels: LabelKind[] = [];
   if (!value) return ["not_available"];
-  if (value.status === "not_available") labels.push("not_available");
+  const noDay = value.health === "missing" || value.health === "empty";
+  if (value.status === "not_available") {
+    if (noDay) {
+      const days = value.missingDates;
+      const lag =
+        value.platform === "swiggy" &&
+        options.today != null &&
+        days.length > 0 &&
+        days.every((day) => day >= addIsoDays(options.today ?? "", -1));
+      labels.push(lag ? "late" : "missing");
+    } else {
+      labels.push("not_available");
+    }
+  }
   if (value.status === "updating" || value.updatingDates.length > 0) labels.push("updating");
   if (value.health === "late") labels.push("late");
   if (
@@ -55,7 +73,6 @@ export function valueLabels(
   ) {
     labels.push("missing");
   }
-  if (value.health === "mixed" && value.missingDates.length === 0) labels.push("late");
   if (options.onlyPlatform === "zomato") labels.push("zomato_only");
   if (options.onlyPlatform === "swiggy") labels.push("swiggy_only");
   if (options.partialWeek) labels.push("partial_week");

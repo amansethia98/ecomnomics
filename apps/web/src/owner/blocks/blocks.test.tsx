@@ -86,6 +86,28 @@ describe("format", () => {
     ).toEqual(["zomato_only", "partial_week"]);
   });
 
+  it("labels a day with nothing stored as Missing, or Late inside Swiggy's two-day lag", () => {
+    const blank = (
+      platform: "zomato" | "swiggy",
+      day: string,
+      health: "empty" | "fresh" = "empty",
+    ) =>
+      metricValue("delivered_orders", platform, "count", "sum", null, {
+        status: "not_available",
+        health,
+        missingDates: health === "empty" ? [day] : [],
+      });
+    const today = "2026-12-05";
+    expect(valueLabels(blank("swiggy", "2026-12-02"), { today })).toEqual(["missing"]);
+    expect(valueLabels(blank("swiggy", "2026-12-03"), { today })).toEqual(["missing"]);
+    expect(valueLabels(blank("swiggy", "2026-12-04"), { today })).toEqual(["late"]);
+    expect(valueLabels(blank("zomato", "2026-12-04"), { today })).toEqual(["missing"]);
+    // The day exists but the figure is not out yet (payout files settle later).
+    expect(valueLabels(blank("zomato", "2026-12-01", "fresh"), { today })).toEqual([
+      "not_available",
+    ]);
+  });
+
   it("never adds ratios across platforms", () => {
     const values = [
       metricValue("payout_pct", "zomato", "pct", "ratio", 60),
@@ -239,6 +261,8 @@ describe("number card", () => {
       "Swiggy 15 Jan, 16 Jan missing",
     );
     expect(sales?.querySelector("[data-testid='card-delta']")?.textContent).toContain("vs ₹");
+    // The service sends a fraction: 0.144 is shown as 14.4%, not 0.1%.
+    expect(sales?.querySelector("[data-testid='card-delta']")?.textContent).toMatch(/\(\+14\.4%\)/);
     const payout = host.querySelector("[data-metric='payout_pct']");
     expect(payout?.textContent).toContain("Zomato");
     expect(payout?.textContent).toContain("Swiggy");

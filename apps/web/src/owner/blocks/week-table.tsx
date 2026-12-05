@@ -125,7 +125,12 @@ interface CellInfo {
   perPlatform: boolean;
 }
 
-function cellInfo(line: Line, point: OwnerMetricsSeriesPoint, split?: SplitSeries): CellInfo {
+function cellInfo(
+  line: Line,
+  point: OwnerMetricsSeriesPoint,
+  split?: SplitSeries,
+  today?: string,
+): CellInfo {
   const name = line.platform === "zomato" || line.platform === "swiggy" ? line.platform : null;
   const picked = name
     ? { value: platformOf(point, line.rowKey, name, split), onlyPlatform: undefined }
@@ -142,7 +147,8 @@ function cellInfo(line: Line, point: OwnerMetricsSeriesPoint, split?: SplitSerie
   const gap = gapDetail(value, { split: splitValues, day });
   const kinds = valueLabels(value, {
     onlyPlatform: "onlyPlatform" in picked ? picked.onlyPlatform : undefined,
-  }).filter((kind) => kind !== "not_available");
+    today,
+  }).filter((kind) => value != null || kind !== "not_available");
   return {
     value,
     text: formatValue(value),
@@ -171,6 +177,7 @@ export function WeekTable({
   platform,
   split,
   platforms = ["zomato", "swiggy"],
+  today,
 }: {
   rows: readonly TableRow[];
   series: readonly OwnerMetricsSeriesPoint[];
@@ -179,15 +186,17 @@ export function WeekTable({
   split?: SplitSeries;
   /** Platforms the restaurant has linked. */
   platforms?: readonly NamedPlatform[];
+  /** Civil today, for telling a late day from a missing one. */
+  today?: string;
 }) {
   const phone = usePhone();
   const [open, setOpen] = useState<string | null>(null);
   const lines = buildLines(rows, series, platform, platforms, open);
   const toggle = (key: string) => setOpen((current) => (current === key ? null : key));
   return phone ? (
-    <MetricCards lines={lines} series={series} split={split} />
+    <MetricCards lines={lines} series={series} split={split} today={today} />
   ) : (
-    <DesktopTable lines={lines} series={series} split={split} onToggle={toggle} />
+    <DesktopTable lines={lines} series={series} split={split} today={today} onToggle={toggle} />
   );
 }
 
@@ -253,11 +262,13 @@ function DesktopTable({
   lines,
   series,
   split,
+  today,
   onToggle,
 }: {
   lines: readonly Line[];
   series: readonly OwnerMetricsSeriesPoint[];
   split?: SplitSeries;
+  today?: string;
   onToggle: (key: string) => void;
 }) {
   const { t } = useLingui();
@@ -336,7 +347,7 @@ function DesktopTable({
                     className="owner-col-period text-right tabular-nums"
                     data-cell={`${line.rowKey}:${point.from}`}
                   >
-                    <Cell info={cellInfo(line, point, split)} />
+                    <Cell info={cellInfo(line, point, split, today)} />
                   </td>
                 ),
               )}
@@ -354,10 +365,12 @@ function MetricCards({
   lines,
   series,
   split,
+  today,
 }: {
   lines: readonly Line[];
   series: readonly OwnerMetricsSeriesPoint[];
   split?: SplitSeries;
+  today?: string;
 }) {
   const { t } = useLingui();
   const [all, setAll] = useState<ReadonlySet<string>>(new Set());
@@ -411,7 +424,7 @@ function MetricCards({
                         ) : null}
                       </span>
                       <span className="flex flex-col items-end text-right tabular-nums">
-                        <CardCell info={cellInfo(line, point, split)} />
+                        <CardCell info={cellInfo(line, point, split, today)} />
                       </span>
                     </li>
                   ))}

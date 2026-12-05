@@ -27,6 +27,7 @@ export function NumberCard({
   platform,
   deltas,
   split,
+  today,
 }: {
   label: string;
   metricKey: string;
@@ -35,6 +36,7 @@ export function NumberCard({
   deltas?: readonly OwnerMetricDelta[] | null;
   /** The same window read per platform; names which platform a combined gap is on. */
   split?: Partial<Record<NamedPlatform, readonly OwnerMetricValue[] | undefined>>;
+  today?: string;
 }) {
   const { t } = useLingui();
   const picked = pickValue(values, metricKey, platform);
@@ -55,7 +57,7 @@ export function NumberCard({
             <li key={value.platform} className="flex flex-wrap items-center gap-x-2 gap-y-1">
               <PlatformDot platform={value.platform === "swiggy" ? "swiggy" : "zomato"} />
               <span className="text-heading4 font-medium tabular-nums">{formatValue(value)}</span>
-              <HealthLabels kinds={valueLabels(value)} {...gapProps(gap(value))} />
+              <HealthLabels kinds={valueLabels(value, { today })} {...gapProps(gap(value))} />
             </li>
           ))}
         </ul>
@@ -66,7 +68,7 @@ export function NumberCard({
       )}
       {picked.perPlatform ? null : (
         <HealthLabels
-          kinds={valueLabels(picked.value, { onlyPlatform: picked.onlyPlatform })}
+          kinds={valueLabels(picked.value, { onlyPlatform: picked.onlyPlatform, today })}
           {...gapProps(gap(picked.value))}
         />
       )}
@@ -106,7 +108,7 @@ function DeltaLine({
       : formatNumber(Math.abs(change), unit);
   const pct =
     unit !== "pct" && delta.deltaPct != null
-      ? ` (${sign}${formatNumber(Math.abs(delta.deltaPct), "pct")})`
+      ? ` (${sign}${formatNumber(Math.abs(delta.deltaPct) * 100, "pct")})`
       : "";
   return (
     <p

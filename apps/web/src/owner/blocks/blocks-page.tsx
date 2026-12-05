@@ -99,6 +99,7 @@ export default function OwnerBlocksPage() {
             platform={platform}
             deltas={deltas}
             split={splitValues}
+            today={data.today}
           />
           <NumberCard
             label={t`Orders`}
@@ -107,6 +108,7 @@ export default function OwnerBlocksPage() {
             platform={platform}
             deltas={deltas}
             split={splitValues}
+            today={data.today}
           />
           <NumberCard
             label={t`Payout %`}
@@ -115,6 +117,7 @@ export default function OwnerBlocksPage() {
             platform={platform}
             deltas={deltas}
             split={splitValues}
+            today={data.today}
           />
           <NumberCard
             label={t`Ad spend`}
@@ -123,6 +126,7 @@ export default function OwnerBlocksPage() {
             platform={platform}
             deltas={deltas}
             split={splitValues}
+            today={data.today}
           />
         </section>
         <section className="flex flex-col gap-3" aria-label={t`By period`}>
@@ -139,6 +143,7 @@ export default function OwnerBlocksPage() {
               series={series}
               platform={platform}
               platforms={data.platforms}
+              today={data.today}
               split={{
                 zomato: data.split.zomato?.series ?? undefined,
                 swiggy: data.split.swiggy?.series ?? undefined,

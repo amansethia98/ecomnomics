@@ -127,7 +127,7 @@ function combined(z: DayFigures | null, s: DayFigures | null, day: string): Owne
   const swiggyGap = s == null;
   const extra: Partial<OwnerMetricValue> = swiggyGap
     ? day === LATE_DAY
-      ? { health: "mixed", coverageDays: 1, expectedDays: 2 }
+      ? { health: "late", coverageDays: 1, expectedDays: 2 }
       : { health: "missing", coverageDays: 1, expectedDays: 2, missingDates: [day] }
     : {};
   const sum = (pick: (f: DayFigures) => number) => (z ? pick(z) : 0) + (s ? pick(s) : 0);
@@ -244,7 +244,8 @@ function delta(
     current,
     comparison,
     delta: change,
-    deltaPct: change != null && comparison ? Math.round((change / comparison) * 1000) / 10 : null,
+    // The numbers service sends a fraction (-0.31 is -31%).
+    deltaPct: change != null && comparison ? change / comparison : null,
     contribution: summable ? change : null,
   };
 }
