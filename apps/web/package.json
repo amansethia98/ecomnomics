@@ -20,6 +20,7 @@
     "@lingui/format-po": "6.12.0",
     "@lingui/react": "6.12.0",
     "@lingui/vite-plugin": "6.12.0",
+    "@number-flow/react": "0.6.2",
     "@orpc/client": "1.16.2",
     "@orpc/contract": "1.16.2",
     "@orpc/tanstack-query": "1.16.2",

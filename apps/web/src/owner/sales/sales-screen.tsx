@@ -242,8 +242,8 @@ function SalesBody({ source }: { source: MetricsSource }) {
     // `to` is the day after the range (exclusive).
     const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
     if (kind === "previous_period") return t`Previous ${days} days`;
-    if (kind === "mom") return t`Same ${days} days, a month earlier`;
-    if (kind === "wow") return t`Same ${days} days, a week earlier`;
+    if (kind === "mom") return t`Same dates, a month earlier`;
+    if (kind === "wow") return t`Same dates, a week earlier`;
     if (kind === "same_weekday_last_week") return t`Same weekday last week`;
     return t`Compared with`;
   };

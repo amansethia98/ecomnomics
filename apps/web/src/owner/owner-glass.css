@@ -353,3 +353,113 @@ div.ecomnomics > aside {
     background: var(--owner-tooltip);
   }
 }
+
+/*
+ * Chart scrubbing: one thin light-grey crosshair that follows the pointer (transform only),
+ * solid dots in each series' colour where it crosses, and the period named at its top.
+ */
+.ecomnomics .owner-chart-box:focus-visible {
+  outline: 2px solid var(--owner-accent);
+  outline-offset: 4px;
+  border-radius: 0.75rem;
+}
+.ecomnomics .owner-chart {
+  touch-action: pan-y;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.ecomnomics .owner-scrub-cross {
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.ecomnomics .owner-scrub-cross[data-on="true"] {
+  opacity: 1;
+}
+.ecomnomics .owner-scrub-cross .owner-chart-cursor {
+  stroke: rgb(11 27 26 / 0.18);
+  stroke-width: 1;
+  stroke-dasharray: none;
+}
+.ecomnomics .owner-scrub-label {
+  fill: var(--owner-ink3);
+}
+.ecomnomics .owner-chart[data-scrubbing="true"] .owner-chart-part-label {
+  opacity: 0;
+}
+.ecomnomics .owner-scrub-dots {
+  pointer-events: none;
+}
+.ecomnomics .owner-scrub-dot {
+  fill: var(--owner-accent);
+  stroke: #fff;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ecomnomics .owner-scrub-dot.owner-chart-zomato {
+  fill: var(--owner-zomato);
+}
+.ecomnomics .owner-scrub-dot.owner-chart-swiggy {
+  fill: var(--owner-swiggy);
+}
+.ecomnomics .owner-scrub-dot.owner-chart-tone {
+  fill: var(--owner-tone);
+}
+/* Where there is no haptic tick (desktop, iOS Safari), the dots give a small pulse instead. */
+.ecomnomics .owner-scrub-dots[data-pulse="true"] .owner-scrub-dot {
+  animation: owner-dot-pulse 120ms ease-out;
+}
+@keyframes owner-dot-pulse {
+  50% {
+    transform: scale(1.25);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ecomnomics .owner-scrub-dots[data-pulse="true"] .owner-scrub-dot {
+    animation: none;
+  }
+}
+/* The legend above the chart: a colour bar, a name, and a big figure that follows the scrub. */
+.ecomnomics .owner-scrub-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+  min-height: 3.25rem;
+}
+.ecomnomics .owner-scrub-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.125rem;
+  min-width: 0;
+}
+.ecomnomics .owner-scrub-name {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  color: var(--owner-ink2);
+}
+.ecomnomics .owner-scrub-swatch {
+  width: 0.75rem;
+  height: 0.25rem;
+  border-radius: 999px;
+  background: var(--owner-accent);
+}
+.ecomnomics .owner-scrub-swatch.owner-chart-zomato {
+  background: var(--owner-zomato);
+}
+.ecomnomics .owner-scrub-swatch.owner-chart-swiggy {
+  background: var(--owner-swiggy);
+}
+.ecomnomics .owner-scrub-swatch.owner-chart-tone {
+  background: var(--owner-tone);
+}
+.ecomnomics .owner-scrub-value {
+  font-size: 1.375rem;
+  line-height: 1.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--owner-ink1, var(--foreground));
+}

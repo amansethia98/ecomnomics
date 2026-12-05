@@ -99,7 +99,7 @@ describe("r7 · 8. the header says plainly what is compared", () => {
   it("names the comparison by its length, not 'Month before'", () => {
     const screen = read("apps/web/src/owner/sales/sales-screen.tsx");
     expect(screen).toContain("t`Previous ${days} days`");
-    expect(screen).toContain("t`Same ${days} days, a month earlier`");
+    expect(screen).toContain("t`Same dates, a month earlier`");
     expect(read("apps/web/src/owner/blocks/filter-bar.tsx")).toContain(
       "t`Same days, a month earlier`",
     );

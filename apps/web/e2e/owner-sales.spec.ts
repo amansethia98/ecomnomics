@@ -56,9 +56,7 @@ for (const width of [1280, 390]) {
       await expect(page.locator("figure svg.owner-chart")).toHaveCount(0);
     });
 
-    test("the chart tooltip shows on hover or tap, inside the screen, and closes", async ({
-      page,
-    }) => {
+    test("a chart scrubs on hover or touch, inside the screen, and lets go", async ({ page }) => {
       await page.goto("/owner-sales");
       await page.getByRole("button", { name: "Charts", exact: true }).click();
       const svg = page.locator("figure svg.owner-chart").first();
@@ -68,19 +66,21 @@ for (const width of [1280, 390]) {
       const at = { x: box.x + box.width * 0.5, y: box.y + box.height * 0.5 };
       if (width > 600) await page.mouse.move(at.x, at.y);
       else await page.touchscreen.tap(at.x, at.y);
-      const tip = page.getByTestId("chart-tip").first();
-      await expect(tip).toBeVisible();
-      await expect(tip).toContainText("₹");
-      const tipBox = await tip.boundingBox();
-      // The tooltip stays inside its own card, so it never rides over the heading above it.
-      const figure = await page.locator("figure").first().boundingBox();
-      expect(tipBox?.y ?? -1).toBeGreaterThanOrEqual((figure?.y ?? 0) - 1);
-      expect(tipBox?.x ?? -1).toBeGreaterThanOrEqual(0);
-      expect((tipBox?.x ?? 0) + (tipBox?.width ?? 0)).toBeLessThanOrEqual(width + 1);
-      // Hover ends with the pointer; a tap closes with a tap elsewhere.
-      if (width > 600) await page.mouse.move(5, 5);
-      else await page.touchscreen.tap(5, 5);
+      const figure = page.locator("figure").first();
+      // Round 7: no floating tooltip; the period is named at the crosshair's top, the legend
+      // above the chart carries the figures.
       await expect(page.getByTestId("chart-tip")).toHaveCount(0);
+      await expect(figure.getByTestId("scrub-value").first()).toHaveAttribute("data-value", /₹/);
+      if (width > 600) {
+        const label = figure.getByTestId("chart-scrub-label");
+        await expect(label).toBeVisible();
+        const labelBox = await label.boundingBox();
+        expect(labelBox?.x ?? -1).toBeGreaterThanOrEqual(0);
+        expect((labelBox?.x ?? 0) + (labelBox?.width ?? 0)).toBeLessThanOrEqual(width + 1);
+        await page.mouse.move(5, 5);
+      }
+      // A lifted finger or a pointer that leaves lets go.
+      await expect(figure.getByTestId("chart-scrub-label")).toHaveCount(0);
     });
 
     test("a settled-payout row ends in dashes that say 'Settled up to'", async ({ page }) => {

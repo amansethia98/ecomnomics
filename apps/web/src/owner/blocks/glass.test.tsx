@@ -70,7 +70,9 @@ describe("glass look · charts", () => {
     expect(host.querySelector("[data-testid='chart-missing']")?.textContent).toContain("c");
   });
 
-  it("shows the nearest period's figures on touch or hover, and hides them on leave", () => {
+  // Round 7: every chart scrubs. A crosshair follows the pointer, dots and the period's name
+  // snap to the nearest period, and the legend's figures follow; letting go shows the latest.
+  const scrubChart = () => {
     const host = render(
       <TrendChart
         title="Orders"
@@ -83,76 +85,85 @@ describe("glass look · charts", () => {
     );
     const svg = host.querySelector("svg.owner-chart") as SVGSVGElement;
     svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 270 }) as DOMRect;
+    const value = () => host.querySelector("[data-testid='scrub-value']")?.textContent ?? "";
+    const label = () =>
+      host.querySelector("[data-testid='chart-scrub-label']")?.textContent ?? null;
+    return { host, svg, value, label };
+  };
+  const now = (callback: FrameRequestCallback) => {
+    callback(0);
+    return 1;
+  };
+
+  it("scrubs on hover: the crosshair follows, the legend shows the period, and leaving resets it", () => {
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(now);
+    const { host, svg, value, label } = scrubChart();
+    expect(value()).toBe("40");
     act(() => {
-      svg.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 600 }));
+      svg.dispatchEvent(pointerEvent("pointermove", "mouse", 200));
     });
-    expect(host.querySelector("[data-testid='chart-tip']")?.textContent).toContain("d");
-    expect(host.querySelector("[data-testid='chart-tip']")?.textContent).toContain("40");
+    expect(label()).toBe("b");
+    expect(value()).toBe("20");
+    expect(host.querySelectorAll("[data-testid='chart-scrub-dot']")).toHaveLength(1);
+    const cross = host.querySelector("[data-testid='chart-crosshair']") as SVGGElement;
+    expect(cross.getAttribute("data-on")).toBe("true");
+    expect(cross.style.transform).toMatch(/^translateX\(200(\.00)?px\)$/);
+    expect(host.querySelector("[data-testid='chart-live']")?.textContent).toContain("b: Total 20");
     act(() => {
       svg.dispatchEvent(pointerEvent("pointerout", "mouse"));
     });
-    expect(host.querySelector("[data-testid='chart-tip']")).toBeNull();
+    expect(label()).toBeNull();
+    expect(value()).toBe("40");
+    expect(cross.getAttribute("data-on")).toBe("false");
+    frame.mockRestore();
   });
 
-  it("keeps a tapped tooltip after the finger lifts, and closes it on a tap elsewhere or a scroll", () => {
-    const host = render(
-      <TrendChart
-        title="Orders"
-        kind="line"
-        labels={["a", "b", "c", "d"]}
-        lines={[{ id: "all", values: [10, 20, 30, 40] }]}
-        unit="count"
-        missingLabel="No figure for"
-      />,
-    );
-    const svg = host.querySelector("svg.owner-chart") as SVGSVGElement;
-    svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 270 }) as DOMRect;
-    const tip = () => host.querySelector("[data-testid='chart-tip']") as HTMLElement | null;
-    act(() => {
-      svg.dispatchEvent(pointerEvent("pointerdown", "touch", 600));
-    });
-    expect(tip()?.textContent).toContain("40");
-    // The leave that follows a lifted finger must not hide it.
-    act(() => {
-      svg.dispatchEvent(pointerEvent("pointerout", "touch"));
-    });
-    expect(tip()).not.toBeNull();
-    act(() => {
-      document.body.dispatchEvent(pointerEvent("pointerdown", "touch"));
-    });
-    expect(tip()).toBeNull();
+  it("lets go when a finger lifts or the browser takes the drag for a page scroll", () => {
+    const frame = vi.spyOn(window, "requestAnimationFrame").mockImplementation(now);
+    const { svg, value } = scrubChart();
     act(() => {
       svg.dispatchEvent(pointerEvent("pointerdown", "touch", 100));
     });
-    expect(tip()).not.toBeNull();
-    // A drag that turns into a page scroll is cancelled by the browser.
+    expect(value()).toBe("10");
+    act(() => {
+      svg.dispatchEvent(pointerEvent("pointerup", "touch", 100));
+    });
+    expect(value()).toBe("40");
+    act(() => {
+      svg.dispatchEvent(pointerEvent("pointerdown", "touch", 300));
+    });
+    expect(value()).toBe("20");
     act(() => {
       svg.dispatchEvent(pointerEvent("pointercancel", "touch"));
     });
-    expect(tip()).toBeNull();
+    expect(value()).toBe("40");
+    frame.mockRestore();
   });
 
-  it("keeps the tooltip inside the chart's edges", () => {
-    const host = render(
-      <TrendChart
-        title="Orders"
-        kind="line"
-        labels={["a", "b", "c", "d"]}
-        lines={[{ id: "all", values: [10, 20, 30, 40] }]}
-        unit="count"
-        missingLabel="No figure for"
-      />,
-    );
-    const svg = host.querySelector("svg.owner-chart") as SVGSVGElement;
-    svg.getBoundingClientRect = () => ({ left: 0, width: 640, top: 0, height: 270 }) as DOMRect;
-    act(() => {
-      svg.dispatchEvent(pointerEvent("pointerdown", "touch", 600));
-    });
-    const style = (host.querySelector("[data-testid='chart-tip']") as HTMLElement).getAttribute(
-      "style",
-    );
-    expect(style).toContain("clamp(");
-    expect(style).toContain("5rem"); // the right limit is checked in the browser e2e
+  it("steps with the keyboard: arrows, Home and End, and Escape resets", () => {
+    const { host, value, label } = scrubChart();
+    const box = host.querySelector("[data-testid='chart-scrub']") as HTMLElement;
+    expect(box.tabIndex).toBe(0);
+    expect(box.getAttribute("role")).toBe("slider");
+    const key = (name: string) =>
+      act(() => {
+        box.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true }));
+      });
+    // The first key lands on the latest period, the next steps back.
+    key("ArrowLeft");
+    expect(label()).toBe("d");
+    key("ArrowLeft");
+    expect(label()).toBe("c");
+    expect(value()).toBe("30");
+    key("Home");
+    expect(value()).toBe("10");
+    key("ArrowRight");
+    expect(value()).toBe("20");
+    key("End");
+    expect(label()).toBe("d");
+    key("Escape");
+    expect(label()).toBeNull();
+    expect(value()).toBe("40");
   });
 });
 

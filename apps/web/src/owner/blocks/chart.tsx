@@ -1,12 +1,37 @@
 import { useLingui } from "@lingui/react/macro";
+import type { Format } from "@number-flow/react";
+import NumberFlow from "@number-flow/react";
+import { useReducedMotion } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { PlatformDot } from "../marks";
 import type { NamedPlatform } from "./format";
 import { formatCompactValue, formatNumber } from "./format";
+import { canAnimate } from "./motion";
 import { toneClass, usePlatformName } from "./platforms";
+import { legendValue, scrubFeedback, scrubHaptic, scrubKey, snapIndex } from "./scrub";
+
+/** One fixed format per unit for the live legend figure, so a scrub never changes its shape. */
+function flowFigure(value: number, unit: string): { value: number; format: Format } {
+  if (unit === "paise")
+    return {
+      value: value / 100,
+      format: {
+        style: "currency",
+        currency: "INR",
+        currencyDisplay: "narrowSymbol",
+        maximumFractionDigits: 0,
+      },
+    };
+  if (unit === "pct")
+    return {
+      value: value / 100,
+      format: { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 },
+    };
+  return { value, format: { maximumFractionDigits: 1 } };
+}
 
 /** Platforms named in a chart's legend before "+N more". */
 const LEGEND_CAP = 4;
+
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
 
 /**
@@ -300,52 +325,138 @@ export function TrendChart({
   const nameOf = (line: ChartLine) => (line.platform ? nameOfPlatform(line.platform) : "");
   const tone = (prefix: string, line: ChartLine) =>
     line.platform ? toneClass(prefix, line.platform, linePlatforms) : "";
+  // Scrubbing: the crosshair follows the pointer one to one (a transform set in the next
+  // frame, never through React), while the dots, label and legend snap to the nearest period.
+  const reduced = Boolean(useReducedMotion());
+  // The legend figure rolls only where motion is on; reduced motion swaps it at once.
+  const rolls = !reduced && canAnimate();
+  const crossRef = useRef<SVGGElement>(null);
+  const frame = useRef(0);
+  const lastIndex = useRef<number | null>(null);
+  const [pulse, setPulse] = useState(0);
+  const place = (at: number) => {
+    const cross = crossRef.current;
+    if (!cross) return;
+    const clamped = Math.min(width - pad.right, Math.max(pad.left, at));
+    cross.style.transform = `translateX(${clamped.toFixed(2)}px)`;
+  };
+  const go = (next: number | null, at?: number) => {
+    if (next != null) place(at ?? x(next));
+    const haptic = scrubHaptic();
+    const feedback = scrubFeedback(lastIndex.current, next, {
+      canVibrate: haptic != null,
+      reducedMotion: reduced,
+    });
+    lastIndex.current = next;
+    if (feedback === "vibrate") haptic?.();
+    if (feedback === "pulse") setPulse((value) => value + 1);
+    setHover(next);
+  };
   const moveTo = (event: React.PointerEvent<SVGSVGElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width === 0 || count === 0) return;
-    const at = ((event.clientX - rect.left) / rect.width) * width;
-    setHover(Math.min(count - 1, Math.max(0, Math.floor((at - pad.left) / slot))));
+    const clientX = event.clientX;
+    cancelAnimationFrame(frame.current);
+    frame.current = requestAnimationFrame(() => {
+      const at = ((clientX - rect.left) / rect.width) * width;
+      go(snapIndex(at, pad.left, slot, count), at);
+    });
   };
-  const tip = hover == null ? null : hover;
-  // A finger lifts as soon as the tap ends, so the tooltip stays until a tap lands elsewhere.
-  useEffect(() => {
-    if (hover == null) return;
-    const away = (event: PointerEvent) => {
-      if (!svgRef.current?.contains(event.target as Node)) setHover(null);
-    };
-    document.addEventListener("pointerdown", away);
-    return () => document.removeEventListener("pointerdown", away);
-  }, [hover]);
+  const letGo = () => {
+    cancelAnimationFrame(frame.current);
+    go(null);
+  };
+  useEffect(() => () => cancelAnimationFrame(frame.current), []);
+  const onKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    const next = scrubKey(event.key, hover, count);
+    if (next === undefined) return;
+    event.preventDefault();
+    go(next);
+  };
+  const tip = hover;
+  const settled = (index: number) => !offLine(index);
+  const shownLines = lines.slice(0, LEGEND_CAP);
   const legend = lines.filter((line) => line.platform);
+  const heard =
+    tip == null
+      ? ""
+      : `${labels[tip] ?? ""}${isPart(tip) && partWord(tip) ? ` (${partWord(tip)})` : ""}: ${lines
+          .map((line) => `${nameOf(line) || t`Total`} ${formatNumber(line.values[tip], unit)}`)
+          .join(", ")}`;
   return (
     <figure className={`owner-card relative flex min-w-0 flex-col gap-2 ${className}`}>
       <figcaption className="flex flex-wrap items-center justify-between gap-2 text-body font-medium">
         {title}
-        {named && legend.length > 0 ? (
-          <span
-            className="flex min-w-0 flex-wrap gap-x-3 gap-y-1 font-normal"
-            data-testid="chart-legend"
-          >
-            {legend
-              .slice(0, LEGEND_CAP)
-              .map((line) =>
-                line.platform ? (
-                  <PlatformDot key={line.id} platform={line.platform} platforms={linePlatforms} />
-                ) : null,
-              )}
-            {legend.length > LEGEND_CAP ? (
-              <span
-                className="text-body-sm owner-quiet"
-                title={legend.slice(LEGEND_CAP).map(nameOf).join(", ")}
-                data-testid="legend-more"
-              >
-                {t`+${legend.length - LEGEND_CAP} more`}
+      </figcaption>
+      <div className="owner-scrub-legend" data-testid="chart-legend">
+        {shownLines.map((line) => {
+          const value = legendValue(line.values, tip, settled);
+          const figure = value == null ? null : flowFigure(value, unit);
+          const shown = figure
+            ? new Intl.NumberFormat("en-IN", figure.format).format(figure.value)
+            : "—";
+          return (
+            <div key={line.id} className="owner-scrub-item" data-testid="scrub-legend-item">
+              <span className="owner-scrub-name">
+                <span
+                  className={`owner-scrub-swatch ${tone("owner-chart", line)}`}
+                  aria-hidden="true"
+                />
+                {nameOf(line) || t`Total`}
               </span>
-            ) : null}
+              {figure && !rolls ? (
+                <span className="owner-scrub-value" data-testid="scrub-value" data-value={shown}>
+                  {shown}
+                </span>
+              ) : figure ? (
+                <NumberFlow
+                  className="owner-scrub-value"
+                  data-testid="scrub-value"
+                  data-value={shown}
+                  value={figure.value}
+                  format={figure.format}
+                  locales="en-IN"
+                  // Quick enough to follow a scrub; one fixed format, so the shape never jumps.
+                  transformTiming={{ duration: 220, easing: "ease-out" }}
+                  spinTiming={{ duration: 220, easing: "ease-out" }}
+                  opacityTiming={{ duration: 120, easing: "ease-out" }}
+                />
+              ) : (
+                <span className="owner-scrub-value" data-testid="scrub-value" data-value="—">
+                  —
+                </span>
+              )}
+            </div>
+          );
+        })}
+        {legend.length > LEGEND_CAP ? (
+          <span
+            className="text-body-sm owner-quiet self-end"
+            title={legend.slice(LEGEND_CAP).map(nameOf).join(", ")}
+            data-testid="legend-more"
+          >
+            {t`+${legend.length - LEGEND_CAP} more`}
           </span>
         ) : null}
-      </figcaption>
-      <div ref={box} className="owner-chart-box min-w-0">
+      </div>
+      <span className="sr-only" aria-live="polite" data-testid="chart-live">
+        {heard}
+      </span>
+      <div
+        ref={box}
+        className="owner-chart-box min-w-0"
+        tabIndex={0}
+        role="slider"
+        aria-orientation="horizontal"
+        aria-valuemin={0}
+        aria-valuemax={Math.max(0, count - 1)}
+        aria-valuenow={tip ?? Math.max(0, count - 1)}
+        aria-valuetext={heard || labels[count - 1] || title}
+        aria-label={t`${title}: use the left and right arrow keys to read each period`}
+        onKeyDown={onKey}
+        onBlur={letGo}
+        data-testid="chart-scrub"
+      >
         <svg
           ref={svgRef}
           role="img"
@@ -355,12 +466,14 @@ export function TrendChart({
           viewBox={`0 0 ${width} ${height}`}
           className="owner-chart block h-auto w-full touch-pan-y"
           data-draw-width={width}
+          data-scrubbing={tip != null ? "true" : undefined}
           onPointerMove={moveTo}
           onPointerDown={moveTo}
-          onPointerLeave={(event) => {
-            if (event.pointerType === "mouse") setHover(null);
+          onPointerUp={(event) => {
+            if (event.pointerType !== "mouse") letGo();
           }}
-          onPointerCancel={() => setHover(null)}
+          onPointerLeave={letGo}
+          onPointerCancel={letGo}
         >
           <defs>
             {/* The line and area are revealed left to right: a clip rectangle that scales in (transform only). */}
@@ -404,15 +517,6 @@ export function TrendChart({
               </text>
             </g>
           ))}
-          {tip != null ? (
-            <line
-              x1={x(tip)}
-              x2={x(tip)}
-              y1={pad.top}
-              y2={pad.top + plotH}
-              className="owner-chart-cursor"
-            />
-          ) : null}
           <g clipPath={kind === "bar" ? undefined : `url(#${gradient}-reveal)`}>
             {lines.map((line, lineIndex) => {
               const lineTone = tone("owner-chart", line);
@@ -567,30 +671,64 @@ export function TrendChart({
               {(shortLabels ?? labels)[label.index]}
             </text>
           ))}
+          <g
+            ref={crossRef}
+            className="owner-scrub-cross"
+            data-on={tip != null ? "true" : "false"}
+            data-testid="chart-crosshair"
+          >
+            <line x1={0} x2={0} y1={pad.top} y2={pad.top + plotH} className="owner-chart-cursor" />
+          </g>
+          {tip != null ? (
+            <text
+              x={Math.min(width - pad.right, Math.max(pad.left, x(tip)))}
+              y={11}
+              textAnchor={
+                x(tip) < pad.left + 40
+                  ? "start"
+                  : x(tip) > width - pad.right - 40
+                    ? "end"
+                    : "middle"
+              }
+              className="owner-chart-tick owner-scrub-label"
+              data-testid="chart-scrub-label"
+            >
+              {(shortLabels ?? labels)[tip]}
+            </text>
+          ) : null}
+          {tip != null ? (
+            <g
+              key={pulse}
+              className="owner-scrub-dots"
+              data-pulse={pulse > 0 ? "true" : undefined}
+              data-testid="chart-scrub-dots"
+            >
+              {lines.map((line, lineIndex) => {
+                const value = line.values[tip];
+                if (value == null) return null;
+                const cx =
+                  kind === "bar"
+                    ? pad.left +
+                      slot * tip +
+                      (slot - barWidth * lines.length) / 2 +
+                      barWidth * lineIndex +
+                      barWidth / 2
+                    : x(tip);
+                return (
+                  <circle
+                    key={line.id}
+                    cx={cx}
+                    cy={y(value)}
+                    r={4}
+                    className={`owner-scrub-dot ${tone("owner-chart", line)}`}
+                    data-testid="chart-scrub-dot"
+                  />
+                );
+              })}
+            </g>
+          ) : null}
         </svg>
       </div>
-      {tip != null ? (
-        <dl
-          className="owner-chart-tip"
-          style={{
-            // Kept inside the chart's edges so it is never cut off on a narrow screen.
-            left: `clamp(5rem, ${(x(tip) / width) * 100}%, calc(100% - 5rem))`,
-            top: "3rem",
-          }}
-          data-testid="chart-tip"
-        >
-          <dt>
-            {labels[tip]}
-            {isPart(tip) && partWord(tip) ? ` · ${partWord(tip)}` : ""}
-          </dt>
-          {lines.map((line) => (
-            <dd key={line.id}>
-              {nameOf(line) ? `${nameOf(line)} ` : ""}
-              {line.values[tip] == null ? "—" : formatNumber(line.values[tip], unit)}
-            </dd>
-          ))}
-        </dl>
-      ) : null}
       {missing.length > 0 ? (
         <p className="text-body-sm text-muted-foreground" data-testid="chart-missing">
           {missingLabel}:{" "}
