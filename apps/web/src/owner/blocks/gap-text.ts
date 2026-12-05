@@ -3,6 +3,7 @@ import { addIsoDays } from "@rakazo/contracts";
 import { expectedBy, isAwaitingArrival } from "./arrival";
 import type { GapGroup, NamedPlatform } from "./format";
 import { dayRange, shortDay } from "./format";
+import { usePlatformName } from "./platforms";
 
 interface Clock {
   today?: string;
@@ -16,7 +17,7 @@ interface Clock {
  */
 export function useGapText() {
   const { t } = useLingui();
-  const names: Record<NamedPlatform, string> = { zomato: t`Zomato`, swiggy: t`Swiggy` };
+  const nameOf = usePlatformName();
 
   const when = (platform: NamedPlatform, day: string, clock: Clock): string => {
     const { date } = expectedBy(platform, day);
@@ -41,8 +42,8 @@ export function useGapText() {
               const through = reach?.[name];
               if (many) {
                 return through
-                  ? t`${names[name]}: settled payouts so far cover up to ${shortDay(through)}`
-                  : t`${names[name]}: no settled payouts for these dates yet`;
+                  ? t`${nameOf(name)}: settled payouts so far cover up to ${shortDay(through)}`
+                  : t`${nameOf(name)}: no settled payouts for these dates yet`;
               }
               return through
                 ? t`Settled payouts so far cover up to ${shortDay(through)}`
@@ -50,12 +51,12 @@ export function useGapText() {
             })
             .join(" · ");
         }
-        const who = group.platforms.map((name) => names[name]).join(" & ");
+        const who = group.platforms.map((name) => nameOf(name)).join(" & ");
         const days = dayRange(group.dates);
         const subject = [who, days].filter(Boolean).join(" ");
         if (group.kind === "late") {
           const first = group.dates[0] ?? addIsoDays(clock.today ?? "", -1);
-          const platform = group.platforms[0] ?? "zomato";
+          const platform = group.platforms[0] ?? "";
           return t`${subject} arrives ${when(platform, first, clock)}`;
         }
         return t`${subject} is not in yet`;
@@ -70,7 +71,7 @@ export function useGapText() {
     daysByPlatform: Partial<Record<NamedPlatform, readonly string[]>>,
     clock: Clock,
   ): string =>
-    (["zomato", "swiggy"] as const)
+    Object.keys(daysByPlatform)
       .flatMap((name) => {
         const days = [...(daysByPlatform[name] ?? [])].sort();
         if (days.length === 0) return [];
@@ -80,11 +81,11 @@ export function useGapText() {
         const range = dayRange(days);
         return [
           overdue
-            ? t`${names[name]} ${range} not in yet`
-            : t`${names[name]} ${range} arrives ${when(name, days[0] ?? "", clock)}`,
+            ? t`${nameOf(name)} ${range} not in yet`
+            : t`${nameOf(name)} ${range} arrives ${when(name, days[0] ?? "", clock)}`,
         ];
       })
       .join(" · ");
 
-  return { reason, note, names };
+  return { reason, note, nameOf };
 }

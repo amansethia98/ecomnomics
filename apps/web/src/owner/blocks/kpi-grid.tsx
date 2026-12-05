@@ -1,7 +1,12 @@
+import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
+import { useState } from "react";
 import type { BlockPlatform, NamedPlatform } from "./format";
 import { okNumber } from "./format";
 import { NumberCard } from "./number-card";
+
+/** Two rows of four on a wide screen; more cards wait behind "Show all (N)". */
+export const KPI_CAP = 8;
 
 export interface KpiSpec {
   key: string;
@@ -12,6 +17,8 @@ export interface KpiSpec {
   share?: boolean;
   /** Said quietly when the card has no change to show. */
   changeNote?: string;
+  /** Why there is no change, reachable by tap or hover. */
+  changeReason?: string;
 }
 
 /**
@@ -28,6 +35,7 @@ export function KpiGrid({
   deltas,
   compareName,
   label,
+  cap = KPI_CAP,
 }: {
   /** One array per row, left to right. */
   rows: ReadonlyArray<readonly KpiSpec[]>;
@@ -39,19 +47,30 @@ export function KpiGrid({
   /** Words after each change, e.g. "vs last period". */
   compareName?: string;
   label: string;
+  /** Cards shown before "Show all (N)". */
+  cap?: number;
 }) {
+  const { t } = useLingui();
+  const [all, setAll] = useState(false);
   // A card needs a figure to show: one that is only late or missing leaves the card out.
   const known = (key: string) =>
     values.some((value) => value.key === key && okNumber(value) != null) ||
     Object.values(split ?? {}).some((list) =>
       list?.some((value) => value.key === key && okNumber(value) != null),
     );
+  const cards = rows.flat().filter((card) => known(card.key));
+  if (cards.length === 0) {
+    return (
+      <p className="owner-card owner-quiet text-body" data-testid="kpi-empty">
+        {t`No figures for these dates yet`}
+      </p>
+    );
+  }
+  const shown = all ? cards : cards.slice(0, cap);
   return (
-    <section className="owner-kpi-grid" aria-label={label} data-testid="kpi-grid">
-      {rows
-        .flat()
-        .filter((card) => known(card.key))
-        .map((card) => (
+    <div className="flex flex-col gap-2">
+      <section className="owner-kpi-grid" aria-label={label} data-testid="kpi-grid">
+        {shown.map((card) => (
           <NumberCard
             key={card.key}
             label={card.label}
@@ -64,8 +83,20 @@ export function KpiGrid({
             note={card.note}
             share={card.share}
             changeNote={card.changeNote}
+            changeReason={card.changeReason}
           />
         ))}
-    </section>
+      </section>
+      {cards.length > cap ? (
+        <button
+          type="button"
+          className="owner-show-all self-start text-body-sm font-medium text-primary"
+          aria-expanded={all}
+          onClick={() => setAll((current) => !current)}
+        >
+          {all ? t`Show fewer` : t`Show all (${cards.length})`}
+        </button>
+      ) : null}
+    </div>
   );
 }

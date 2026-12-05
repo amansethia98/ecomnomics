@@ -215,7 +215,7 @@ describe("motion · the loader never holds data back", () => {
     act(() => vi.advanceTimersByTime(1000));
     expect(state()).toBe("working");
     expect(strip(css)).toMatch(
-      /\.owner-loading-bot \{[^}]*animation: owner-fade 300ms[^;]* 200ms both/,
+      /\.owner-loading-well \{[^}]*animation: owner-fade 300ms[^;]* 200ms both/,
     );
   });
   it("a block keyed on arrival replays only when new data arrives", () => {
@@ -250,8 +250,12 @@ describe("loading · skeletons have the shapes of what they stand in for", () =>
       ]);
     }
   });
-  it("the chart skeleton keeps the chart's 640 by 270 proportions", () => {
-    expect(strip(css)).toMatch(/\.owner-chart-skel-plot \{[^}]*aspect-ratio: 640 \/ 270/);
+  it("the chart skeleton has the chart's own height: 220 px on a phone, 270 px wider", () => {
+    const body = strip(css);
+    expect(body).toMatch(/\.owner-chart-skel-plot \{[^}]*height: 220px/);
+    expect(body).toMatch(
+      /min-width: 480px\) \{\s*\.ecomnomics \.owner-chart-skel-plot \{\s*height: 270px/,
+    );
   });
   it("shimmer is a travelling light on transform, not a spinner", () => {
     expect(strip(css)).toMatch(
@@ -285,7 +289,9 @@ describe("the Ecomnomics bot", () => {
   it("closed eyes when asleep, open otherwise, in the stylesheet", () => {
     const body = strip(css);
     expect(body).toMatch(/\[data-state="asleep"\] \.owner-bot-eye \{\s*transform: scaleY\(0\.12\)/);
-    expect(body).toMatch(/\.owner-bot-eye \{\s*transform: scaleY\(1\)/);
+    expect(body).toMatch(/\.owner-bot-eye \{[^}]*transform: scaleY\(1\)/);
+    // A blink closes the eyes for a moment.
+    expect(body).toMatch(/\[data-blink\] \.owner-bot-eye \{\s*transform: scaleY\(0\.1\)/);
   });
   it("uses the theme's own accent, not the orange of the brand logo", () => {
     expect(css).toContain("var(--owner-accent)");

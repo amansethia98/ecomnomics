@@ -347,8 +347,11 @@ it("shows the brand mark at the sidebar's top and in the phone header, and nowhe
   const marks = [...host.querySelectorAll("[data-testid='brand-mark']")];
   expect(marks).toHaveLength(2);
   expect(host.querySelector("aside [data-testid='brand-lockup']")).not.toBeNull();
-  const phone = host.querySelector("header [data-testid='brand-mark']");
+  // The phone header has the mark and the wordmark, on phones only.
+  const phone = host.querySelector("header [data-testid='phone-brand']");
   expect(phone?.className).toContain("md:hidden");
+  expect(phone?.querySelector("[data-testid='brand-mark']")).not.toBeNull();
+  expect(phone?.textContent).toBe("Ecomnomics");
   // Not in the content area, where the data is.
   expect(host.querySelector("main [data-testid='brand-mark']")).toBeNull();
 });

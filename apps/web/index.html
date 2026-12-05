@@ -16,9 +16,42 @@
     <link rel="manifest" href="/site.webmanifest" />
     <title>Ecomnomics</title>
     <script src="/theme.js"></script>
+    <!--
+      First paint for the owner screens, before any script: theme.js marks the
+      owner paths with data-shell="owner", and this paints the Aurora backdrop and
+      a still skeleton in the screen's shape. React replaces it on mount with the
+      same backdrop and the live skeleton. The backdrop must match the Aurora
+      token in packages/ui-tokens (a test checks it).
+    -->
+    <style>
+      .boot { display: none; }
+      html[data-shell="owner"],
+      html[data-shell="owner"] body,
+      html[data-shell="owner"] #root { background-color: #e7f3f0; margin: 0; }
+      html[data-shell="owner"] .boot {
+        display: flex;
+        min-height: 100svh;
+        background-color: #e7f3f0;
+        background-image: radial-gradient(55% 50% at 8% 4%, #bfeade 0%, transparent 70%), radial-gradient(50% 45% at 95% 10%, #ffdcc7 0%, transparent 70%), radial-gradient(60% 55% at 60% 100%, #cde5f7 0%, transparent 70%), linear-gradient(#f1f8f6, #e5f1ee);
+        background-repeat: no-repeat;
+      }
+      .boot-side { display: none; width: 14rem; flex: none; border-right: 1px solid rgb(11 27 26 / 0.08); background: rgb(255 255 255 / 0.7); }
+      .boot-main { flex: 1; min-width: 0; padding: 1rem 1rem 6rem; display: flex; flex-direction: column; gap: 1.25rem; }
+      .boot-bone { display: block; border-radius: 0.5rem; background: rgb(11 27 26 / 0.07); }
+      .boot-card { border-radius: 1.25rem; border: 1px solid rgb(255 255 255 / 0.8); background: rgb(255 255 255 / 0.56); padding: 1rem; }
+      .boot-panel { display: flex; align-items: center; gap: 1rem; min-height: 7.5rem; }
+      .boot-well { width: 5.5rem; height: 5.5rem; border-radius: 1.75rem; flex: none; background: rgb(251 254 253 / 0.66); border: 1px solid rgb(255 255 255 / 0.7); }
+      .boot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
+      .boot-grid .boot-card { height: 9.5rem; }
+      @media (min-width: 768px) {
+        .boot-side { display: block; }
+        .boot-main { padding: 1rem 2rem 2.5rem; }
+        .boot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+      }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><div class="boot" aria-hidden="true" data-boot="owner"><div class="boot-side"></div><div class="boot-main"><span class="boot-bone" style="height:1.75rem;width:6rem"></span><span class="boot-bone" style="height:1.5rem;width:8rem"></span><span class="boot-bone" style="height:1rem;width:18rem;max-width:100%"></span><div class="boot-card boot-panel"><span class="boot-well"></span><span class="boot-bone" style="height:0.875rem;flex:1"></span></div><div class="boot-grid"><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div></div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

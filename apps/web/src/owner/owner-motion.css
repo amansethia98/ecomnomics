@@ -65,7 +65,7 @@
 }
 /* The headline cards arrive one after another, capped so the last is never more than 210 ms late. */
 .ecomnomics .owner-kpi-grid > .owner-kpi:not(.owner-kpi-skel) {
-  animation: owner-rise var(--owner-dur) var(--owner-spring) both;
+  animation: owner-settle var(--owner-dur) var(--owner-ease-out) both;
 }
 .ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(2) {
   animation-delay: 30ms;
@@ -196,24 +196,90 @@
 }
 .ecomnomics .owner-chart-skel-plot {
   width: 100%;
-  aspect-ratio: 640 / 270;
+  height: 220px;
+}
+@media (min-width: 480px) {
+  .ecomnomics .owner-chart-skel-plot {
+    height: 270px;
+  }
 }
 .ecomnomics .owner-table-skel {
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
 }
-/* The bot waits a moment before it shows, so a quick load never flashes it. */
-.ecomnomics .owner-loading-bot {
-  position: absolute;
-  inset: 0;
+/* The bot sits in a frosted well inside the skeleton's top panel, and waits a moment before it shows. */
+.ecomnomics .owner-loading-panel {
   display: flex;
+  align-items: center;
+  gap: 1rem;
+  min-height: 7.5rem;
+}
+.ecomnomics .owner-loading-well {
+  display: flex;
+  flex: none;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.5rem;
-  pointer-events: none;
+  gap: 0.375rem;
   animation: owner-fade 300ms var(--owner-ease-out) 200ms both;
+}
+.ecomnomics .owner-loading-well-glass {
+  display: grid;
+  place-items: center;
+  width: 5.5rem;
+  height: 5.5rem;
+  border-radius: 1.75rem;
+  background:
+    radial-gradient(80% 60% at 30% 15%, rgb(255 255 255 / 0.75), transparent 70%),
+    color-mix(in srgb, var(--owner-glass-solid) 70%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.9),
+    inset 0 -8px 16px color-mix(in srgb, var(--owner-ink) 6%, transparent),
+    0 1px 2px color-mix(in srgb, var(--owner-ink) 8%, transparent);
+  border: 1px solid rgb(255 255 255 / 0.7);
+  backdrop-filter: blur(14px) saturate(140%);
+  -webkit-backdrop-filter: blur(14px) saturate(140%);
+}
+/* Skeleton to data: the data is in the page at once; the skeleton fades away over it and the cards settle in. */
+.ecomnomics .owner-crossfade {
+  position: relative;
+}
+.ecomnomics .owner-skel-exit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  overflow: hidden;
+  animation: owner-skel-out 300ms var(--owner-ease-out) both;
+}
+@keyframes owner-skel-out {
+  to {
+    opacity: 0;
+    transform: scale(1.01);
+  }
+}
+@keyframes owner-skel-fade {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes owner-settle {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ecomnomics .owner-settle {
+  animation: owner-settle 320ms var(--owner-ease-out) both;
+  animation-delay: calc(var(--i, 0) * 40ms);
+}
+/* A module that comes in on a filter change fades and rises into the room the others made for it. */
+.ecomnomics .owner-module-in {
+  animation: owner-rise var(--owner-dur) var(--owner-ease-out) both;
 }
 .ecomnomics .owner-loading-caption {
   margin: 0;
@@ -235,92 +301,154 @@
   transform-box: fill-box;
   transform-origin: center;
 }
-.ecomnomics .owner-bot-glow-a {
-  stop-color: color-mix(in srgb, var(--owner-accent) 55%, white);
-  stop-opacity: 0.55;
+.ecomnomics .owner-bot-halo-a {
+  stop-color: color-mix(in srgb, var(--owner-accent) 45%, white);
+  stop-opacity: 0.6;
 }
-.ecomnomics .owner-bot-glow-b {
+.ecomnomics .owner-bot-halo-b {
   stop-color: var(--owner-accent);
   stop-opacity: 0;
 }
-.ecomnomics .owner-bot-body-a {
-  stop-color: color-mix(in srgb, var(--owner-accent) 55%, white);
+/* Glass shell: lit top left, deeper below, slightly see-through. */
+.ecomnomics .owner-bot-shell-a {
+  stop-color: color-mix(in srgb, var(--owner-accent) 28%, white);
+  stop-opacity: 0.92;
 }
-.ecomnomics .owner-bot-body-b {
-  stop-color: var(--owner-accent);
+.ecomnomics .owner-bot-shell-b {
+  stop-color: color-mix(in srgb, var(--owner-accent) 70%, white);
+  stop-opacity: 0.86;
 }
-.ecomnomics .owner-bot-head {
-  stroke: rgb(255 255 255 / 0.55);
+.ecomnomics .owner-bot-shell-c {
+  stop-color: color-mix(in srgb, var(--owner-accent) 88%, black);
+  stop-opacity: 0.94;
+}
+.ecomnomics .owner-bot-shade-a {
+  stop-color: color-mix(in srgb, var(--owner-ink) 70%, var(--owner-accent));
+  stop-opacity: 0.38;
+}
+.ecomnomics .owner-bot-shade-b {
+  stop-color: var(--owner-ink);
+  stop-opacity: 0;
+}
+.ecomnomics .owner-bot-rim {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.75);
   stroke-width: 1;
 }
-.ecomnomics .owner-bot-ear {
-  fill: color-mix(in srgb, var(--owner-accent) 80%, black);
+.ecomnomics .owner-bot-highlight {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.85);
+  stroke-width: 2.2;
+  stroke-linecap: round;
 }
-.ecomnomics .owner-bot-sheen {
-  fill: rgb(255 255 255 / 0.35);
+.ecomnomics .owner-bot-spec {
+  fill: rgb(255 255 255 / 0.55);
 }
-.ecomnomics .owner-bot-visor {
-  fill: var(--owner-ink);
-  opacity: 0.9;
+.ecomnomics .owner-bot-face-a {
+  stop-color: color-mix(in srgb, var(--owner-ink) 78%, var(--owner-accent));
+}
+.ecomnomics .owner-bot-face-b {
+  stop-color: var(--owner-ink);
+}
+.ecomnomics .owner-bot-face {
+  stroke: rgb(255 255 255 / 0.18);
+  stroke-width: 0.8;
+}
+.ecomnomics .owner-bot-reflect {
+  fill: rgb(255 255 255 / 0.08);
+}
+.ecomnomics .owner-bot-eyeglow-a {
+  stop-color: #8ff5d8;
+  stop-opacity: 0.75;
+}
+.ecomnomics .owner-bot-eyeglow-b {
+  stop-color: #8ff5d8;
+  stop-opacity: 0;
 }
 .ecomnomics .owner-bot-eye {
-  fill: #c9fff0;
+  fill: #e6fff7;
+  transform: scaleY(1);
+  transition: transform 90ms var(--owner-ease-out);
+}
+.ecomnomics .owner-bot-eye-glow {
+  opacity: 0.7;
+}
+.ecomnomics .owner-bot-lid {
+  fill: none;
+  stroke: #bff7e6;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0;
 }
 .ecomnomics .owner-bot-smile {
   fill: none;
-  stroke: rgb(255 255 255 / 0.7);
-  stroke-width: 1.6;
+  stroke: rgb(255 255 255 / 0.8);
+  stroke-width: 1.5;
   stroke-linecap: round;
 }
 .ecomnomics .owner-bot-stem {
-  stroke: color-mix(in srgb, var(--owner-accent) 80%, black);
+  fill: none;
+  stroke: color-mix(in srgb, var(--owner-accent) 70%, var(--owner-ink));
   stroke-width: 2;
   stroke-linecap: round;
 }
 .ecomnomics .owner-bot-lamp {
-  fill: #c9fff0;
+  fill: #e6fff7;
 }
-.ecomnomics .owner-bot-shadow {
-  fill: var(--owner-ink);
-  opacity: 0.14;
+.ecomnomics .owner-bot-lamp-glow {
+  opacity: 0.8;
 }
-.ecomnomics .owner-bot-glow {
-  opacity: 0.35;
+.ecomnomics .owner-bot-ground-a {
+  stop-color: var(--owner-ink);
+  stop-opacity: 0.22;
 }
-.ecomnomics .owner-bot-eye {
-  transform: scaleY(1);
+.ecomnomics .owner-bot-ground-b {
+  stop-color: var(--owner-ink);
+  stop-opacity: 0;
 }
-/* asleep */
-.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-eye {
-  transform: scaleY(0.12);
+.ecomnomics .owner-bot-halo {
+  opacity: 0.4;
 }
-.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-lamp {
-  opacity: 0.3;
+/* A blink (natural rhythm, set from script) closes the eyes for a moment. */
+.ecomnomics .owner-bot[data-blink] .owner-bot-eye {
+  transform: scaleY(0.1);
 }
-.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-glow {
-  opacity: 0;
-}
+/* asleep: lids closed, glows out, lamp dim, a slow breath. */
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-eye,
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-eye-glow,
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-halo,
 .ecomnomics .owner-bot[data-state="asleep"] .owner-bot-smile {
   opacity: 0;
 }
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-eye {
+  transform: scaleY(0.12);
+}
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-lid {
+  opacity: 1;
+}
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-lamp,
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-lamp-glow {
+  opacity: 0.3;
+}
 .ecomnomics .owner-bot[data-state="asleep"] .owner-bot-body {
-  animation: owner-bot-breathe 3.2s ease-in-out infinite;
+  animation: owner-bot-breathe 3.6s ease-in-out infinite;
 }
 @keyframes owner-bot-breathe {
   50% {
-    transform: scale(1.018);
+    transform: scale(1.02);
   }
 }
-/* waking: once, eyes open, lamp and glow come up */
+/* waking: once, the eyes open and the glow and lamp come up. */
 .ecomnomics .owner-bot[data-state="waking"] .owner-bot-eye {
   animation: owner-bot-open 600ms var(--owner-spring) both;
 }
-.ecomnomics .owner-bot[data-state="waking"] .owner-bot-lamp,
-.ecomnomics .owner-bot[data-state="waking"] .owner-bot-glow {
-  animation: owner-fade 700ms var(--owner-ease-out) both;
+.ecomnomics .owner-bot[data-state="waking"] .owner-bot-eye-glow,
+.ecomnomics .owner-bot[data-state="waking"] .owner-bot-lamp-glow,
+.ecomnomics .owner-bot[data-state="waking"] .owner-bot-halo {
+  animation: owner-fade 800ms var(--owner-ease-out) both;
 }
 .ecomnomics .owner-bot[data-state="waking"] .owner-bot-body {
-  animation: owner-bot-start 600ms var(--owner-spring) both;
+  animation: owner-bot-start 700ms var(--owner-spring) both;
 }
 @keyframes owner-bot-open {
   from {
@@ -332,30 +460,29 @@
 }
 @keyframes owner-bot-start {
   from {
-    transform: translateY(2px) scale(0.985);
+    transform: translateY(2px) scale(0.97);
   }
   to {
     transform: none;
   }
 }
-/* working: a small float, an occasional blink, a soft glow */
+/* working: a small float, the shadow breathes with it, the eye glow pulses. */
 .ecomnomics .owner-bot[data-state="working"] .owner-bot-body {
-  animation: owner-bot-float 2.4s ease-in-out infinite alternate;
+  animation: owner-bot-float 2.6s ease-in-out infinite alternate;
 }
 .ecomnomics .owner-bot[data-state="working"] .owner-bot-shadow {
-  animation: owner-bot-shadow 2.4s ease-in-out infinite alternate;
+  animation: owner-bot-shadow 2.6s ease-in-out infinite alternate;
 }
-.ecomnomics .owner-bot[data-state="working"] .owner-bot-eye,
-.ecomnomics .owner-bot[data-state="idle"] .owner-bot-eye {
-  animation: owner-bot-blink 4.4s ease-in-out infinite;
+.ecomnomics .owner-bot[data-state="working"] .owner-bot-eye-glow,
+.ecomnomics .owner-bot[data-state="working"] .owner-bot-lamp-glow {
+  animation: owner-bot-pulse 1.8s ease-in-out infinite alternate;
 }
-.ecomnomics .owner-bot[data-state="idle"] .owner-bot-eye {
-  animation-duration: 5.6s;
-  animation-delay: 1.2s;
+.ecomnomics .owner-bot[data-state="working"] .owner-bot-halo {
+  opacity: 0.7;
 }
-.ecomnomics .owner-bot[data-state="working"] .owner-bot-glow {
-  opacity: 0.8;
-  animation: owner-bot-pulse 2.4s ease-in-out infinite alternate;
+/* idle: just a slow breath; blinks come from the rhythm above. */
+.ecomnomics .owner-bot[data-state="idle"] .owner-bot-body {
+  animation: owner-bot-breathe 4.8s ease-in-out infinite;
 }
 @keyframes owner-bot-float {
   to {
@@ -364,26 +491,16 @@
 }
 @keyframes owner-bot-shadow {
   to {
-    transform: scaleX(0.88);
-    opacity: 0.08;
-  }
-}
-@keyframes owner-bot-blink {
-  0%,
-  92%,
-  100% {
-    transform: scaleY(1);
-  }
-  96% {
-    transform: scaleY(0.1);
+    transform: scaleX(0.86);
+    opacity: 0.6;
   }
 }
 @keyframes owner-bot-pulse {
   from {
-    opacity: 0.5;
+    opacity: 0.45;
   }
   to {
-    opacity: 0.9;
+    opacity: 0.95;
   }
 }
 
@@ -420,11 +537,18 @@
     transform: none;
     opacity: 0.5;
   }
-  .ecomnomics .owner-loading-bot {
+  .ecomnomics .owner-loading-well,
+  .ecomnomics .owner-settle,
+  .ecomnomics .owner-module-in {
     animation: owner-fade 200ms linear both;
+    animation-delay: 0s;
+  }
+  .ecomnomics .owner-skel-exit {
+    animation: owner-skel-fade 200ms linear both;
   }
   .ecomnomics .owner-bot *,
   .ecomnomics .owner-bot[data-state] * {
     animation: none !important;
+    transition: none !important;
   }
 }

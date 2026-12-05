@@ -2,7 +2,6 @@ import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
-import type { BlockPlatform, NamedPlatform } from "./format";
 import {
   formatCompactValue,
   formatNumber,
@@ -12,7 +11,14 @@ import {
   pickValue,
 } from "./format";
 import { useCountUp } from "./motion";
+import type { BlockPlatform, NamedPlatform } from "./platforms";
+import { toneClass, usePlatformName } from "./platforms";
 import { Dash } from "./reason";
+
+/** Platform lines a ratio card shows before "Show all (N)". */
+const PAIR_LINES = 2;
+/** Share percentages named under the bar before "+N more". */
+const SHARE_LABELS = 3;
 
 /** Keys where a fall is good news (costs and cuts). */
 const LOWER_IS_BETTER = new Set([
@@ -50,6 +56,7 @@ export function NumberCard({
   note,
   share,
   changeNote,
+  changeReason,
 }: {
   label: string;
   metricKey: string;
@@ -66,15 +73,18 @@ export function NumberCard({
   share?: boolean;
   /** Said quietly in the change row when the card has no change to show, e.g. "Still settling". */
   changeNote?: string;
+  /** Why there is no change (tap or hover on the dash), e.g. the earlier period has far fewer days of data. */
+  changeReason?: string;
 }) {
   const { t } = useLingui();
   const picked = pickValue(values, metricKey, platform);
   const deltaFor = (named: string) =>
     deltas?.find((item) => item.key === metricKey && item.platform === named);
-  const names: Record<NamedPlatform, string> = { zomato: t`Zomato`, swiggy: t`Swiggy` };
+  const nameOf = usePlatformName();
 
   // Platforms that have a real figure for this card, when the read is All.
   const linked = (Object.keys(split ?? {}) as NamedPlatform[]).filter((name) => split?.[name]);
+  const tone = (prefix: string, name: NamedPlatform) => toneClass(prefix, name, linked);
   const present = linked.filter(
     (name) => okNumber(pickValue(split?.[name] ?? [], metricKey, name).value) != null,
   );
@@ -95,11 +105,14 @@ export function NumberCard({
   const single =
     lines && lines.length === 1 ? (lines[0] ?? null) : picked.perPlatform ? null : picked.value;
   const pair = lines && lines.length > 1 ? lines : null;
+  // Two platform lines fit the card; with more, the first two show and the rest open in a list.
+  const shownPair = pair ? pair.slice(0, PAIR_LINES) : null;
+  const morePair = pair && pair.length > PAIR_LINES ? pair : null;
   const delta = single ? deltaFor(single.platform) : undefined;
 
-  // The share of the total each platform has, only for a combined figure both platforms feed.
+  // The share of the total each platform has, only for a combined figure two or more platforms feed.
   const parts =
-    share && platform === "all" && single?.platform === "all" && present.length === 2
+    share && platform === "all" && single?.platform === "all" && present.length >= 2
       ? present.map((name) => ({
           name,
           amount: okNumber(pickValue(split?.[name] ?? [], metricKey, name).value) ?? 0,
@@ -127,21 +140,28 @@ export function NumberCard({
     ) : null;
 
   return (
-    <article className="owner-kpi" data-metric={metricKey} data-pair={pair ? "" : undefined}>
-      <h3 className="owner-kpi-label">{label}</h3>
+    <article
+      className="owner-kpi"
+      data-metric={metricKey}
+      data-pair={pair ? "" : undefined}
+      data-lines={pair ? pair.length : undefined}
+    >
+      <h3 className="owner-kpi-label" title={label}>
+        {label}
+      </h3>
       <div className="owner-kpi-hero">
-        {pair ? (
+        {shownPair ? (
           <ul className="owner-kpi-pair">
-            {pair.map((value) => (
+            {shownPair.map((value) => (
               <li
                 key={value.platform}
                 className="owner-kpi-line tabular-nums"
                 data-platform-line={value.platform}
               >
                 <span
-                  className={`owner-dot owner-dot-${value.platform === "swiggy" ? "swiggy" : "zomato"}`}
+                  className={`owner-dot ${tone("owner-dot", value.platform)}`}
                   role="img"
-                  aria-label={value.platform === "swiggy" ? names.swiggy : names.zomato}
+                  aria-label={nameOf(value.platform)}
                 />
                 <Figure value={value} className="owner-kpi-line-figure" />
               </li>
@@ -152,55 +172,95 @@ export function NumberCard({
         )}
       </div>
       <div className="owner-kpi-change">
-        {pair ? (
+        {shownPair ? (
           <ul className="owner-kpi-pair">
-            {pair.map((value) => (
+            {shownPair.map((value) => (
               <li key={value.platform}>{change(deltaFor(value.platform), value.unit, true)}</li>
             ))}
           </ul>
         ) : single ? (
           (change(delta, single.unit) ??
           (changeNote && okNumber(single) != null ? (
-            <p className="owner-quiet" data-testid="change-note">
-              {changeNote}
+            <p className="owner-quiet flex items-center gap-1" data-testid="change-note">
+              {changeReason ? <Dash reason={changeReason} label={changeNote} /> : changeNote}
             </p>
           ) : null))
         ) : null}
       </div>
       <div className="owner-kpi-bar">
-        {bar ? (
+        {morePair ? (
+          <details className="owner-kpi-more" data-testid="card-more">
+            <summary className="text-body-sm font-medium text-primary">
+              {t`Show all (${morePair.length})`}
+            </summary>
+            <ul className="owner-kpi-more-list" aria-label={label}>
+              {morePair.map((value) => {
+                const item = deltaFor(value.platform);
+                return (
+                  <li key={value.platform} data-more-line={value.platform}>
+                    <span
+                      className="flex min-w-0 items-center gap-1.5"
+                      title={nameOf(value.platform)}
+                    >
+                      <span
+                        className={`owner-dot ${tone("owner-dot", value.platform)}`}
+                        aria-hidden="true"
+                      />
+                      <span className="owner-truncate">{nameOf(value.platform)}</span>
+                    </span>
+                    <span className="font-semibold tabular-nums">{formatValue(value)}</span>
+                    <span className="owner-kpi-more-change">{change(item, value.unit, true)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </details>
+        ) : bar ? (
           <>
             <div
               className="owner-share"
               role="img"
               aria-label={bar
-                .map((part) => `${names[part.name]} ${Math.round(part.pct)}%`)
+                .map((part) => `${nameOf(part.name)} ${Math.round(part.pct)}%`)
                 .join(", ")}
+              title={bar.map((part) => `${nameOf(part.name)} ${Math.round(part.pct)}%`).join(", ")}
               data-testid="share-bar"
             >
               {bar.map((part) => (
                 <span
                   key={part.name}
-                  className={`owner-share-${part.name}`}
+                  className={tone("owner-share", part.name)}
                   style={{ width: `${part.pct}%` }}
                 />
               ))}
             </div>
             <p className="owner-share-labels tabular-nums" aria-hidden="true">
-              {bar.map((part) => (
-                <span key={part.name}>
-                  <span className={`owner-dot owner-dot-${part.name}`} />
-                  {Math.round(part.pct)}%
-                </span>
-              ))}
+              {/* The biggest shares are named; the rest are counted, so the line never wraps. */}
+              {[...bar]
+                .sort((a, b) => b.pct - a.pct)
+                .slice(0, SHARE_LABELS)
+                .map((part) => (
+                  <span key={part.name}>
+                    <span className={`owner-dot ${tone("owner-dot", part.name)}`} />
+                    {Math.round(part.pct)}%
+                  </span>
+                ))}
+              {bar.length > SHARE_LABELS ? (
+                <span data-testid="share-more">{t`+${bar.length - SHARE_LABELS} more`}</span>
+              ) : null}
             </p>
           </>
         ) : null}
       </div>
-      <p className="owner-kpi-foot">
+      {/* The footer row is always there, empty or not, so every card's footer sits on one line. */}
+      <p
+        className="owner-kpi-foot"
+        data-testid="card-foot"
+        title={[note, only ? t`${nameOf(only)} only` : ""].filter(Boolean).join(" · ") || undefined}
+      >
         {note ? <span data-testid="card-note">{note}</span> : null}
         {note && only ? " · " : null}
-        {only ? <span data-testid="only-note">{t`${names[only]} only`}</span> : null}
+        {only ? <span data-testid="only-note">{t`${nameOf(only)} only`}</span> : null}
       </p>
     </article>
   );
@@ -224,21 +284,23 @@ function Figure({
   const frame = useRef<HTMLSpanElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const [short, setShort] = useState(false);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text changes
   useLayoutEffect(() => {
     const box = frame.current;
     const ruler = measure.current;
     if (!box || !ruler) return;
-    const fit = () => setShort(ruler.offsetWidth > box.clientWidth && box.clientWidth > 0);
-    fit();
+    const check = () => setShort(ruler.offsetWidth > box.clientWidth && box.clientWidth > 0);
+    check();
     if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(fit);
+    const watch = new ResizeObserver(check);
     watch.observe(box);
     return () => watch.disconnect();
   }, [full]);
   // The number rolls to the real value; the final figure is in the page from the first frame for
   // anyone reading it by screen reader, and nothing waits for the roll.
-  const { value: rolled, rolling } = useCountUp(okNumber(value));
+  const { value: rolled, rolling } = useCountUp(okNumber(value), 400, {
+    unit: value?.unit,
+    memo: value ? `${value.key}:${value.platform}` : undefined,
+  });
   const shownValue = value && rolled != null ? { ...value, value: rolled } : value;
   const text =
     okNumber(value) == null
@@ -325,8 +387,12 @@ function DeltaLine({
         ? formatNumber(Math.abs(delta.deltaPct) * 100, "pct")
         : formatNumber(Math.abs(change), unit);
   const text = change === 0 ? t`No change` : `${sign}${amount}`;
-  // In the narrow two-value card the unit word gives way; the sign and arrow carry the change.
-  const [figure, unitWord] = brief && unit === "pct" ? text.split(" ") : [text, ""];
+  // A points change always says "pts", at every width; in the two-value card the word is its
+  // own unbreakable span so it never wraps away from its figure. "No change" is left whole.
+  const [figure, unitWord] =
+    brief && unit === "pct" && change !== 0
+      ? [`${sign}${formatNumber(Math.abs(change), "count")}`, t`pts`]
+      : [text, ""];
   return (
     <p className="owner-kpi-delta tabular-nums" data-testid="card-delta">
       <span

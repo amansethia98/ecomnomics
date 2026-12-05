@@ -30,3 +30,20 @@ export function BrandLockup({ className = "" }: { className?: string }) {
     </p>
   );
 }
+
+/**
+ * The phone header's brand spot: the mark and the wordmark, above the screen
+ * title. Phones only; wider screens have the sidebar lockup instead.
+ */
+export function PhoneBrand({ className = "" }: { className?: string }) {
+  const { t } = useLingui();
+  return (
+    <p
+      className={`owner-phone-brand flex items-center gap-2 md:hidden ${className}`}
+      data-testid="phone-brand"
+    >
+      <BrandMark size={24} />
+      <span className="owner-wordmark">{t`Ecomnomics`}</span>
+    </p>
+  );
+}

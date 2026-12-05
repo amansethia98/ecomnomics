@@ -364,8 +364,10 @@
 .ecomnomics .owner-kpi {
   container-type: inline-size;
   display: grid;
-  grid-template-rows: 1.25rem 2.25rem 1.25rem 1.5rem 2rem;
-  align-content: start;
+  /* Five rows; the last takes what is left, and the footer sits at its bottom, so
+     every card's footer lands on one line, whether it has one line, two, or none. */
+  grid-template-rows: 1.25rem 2.25rem 1.25rem 1.5rem minmax(2rem, 1fr);
+  align-content: stretch;
   row-gap: 0.25rem;
   min-width: 0;
   padding: 1rem;
@@ -500,11 +502,9 @@
   align-items: center;
   line-height: 1.875rem;
 }
-/* On a narrow card the unit word "pts" gives way; the sign and arrow carry the change. */
-@container (max-width: 11.5rem) {
-  .ecomnomics .owner-kpi-pts {
-    display: none;
-  }
+/* "pts" always shows: a change in a percentage is in points, at every width. */
+.ecomnomics .owner-kpi-pts {
+  white-space: nowrap;
 }
 .ecomnomics .owner-kpi-bar {
   align-self: end;
@@ -541,6 +541,8 @@
   gap: 0.25rem;
 }
 .ecomnomics .owner-kpi-foot {
+  /* Bottom of the reserved last row: the last line of every footer shares one baseline. */
+  align-self: end;
   margin: 0;
   font-size: 0.75rem;
   line-height: 1rem;
@@ -655,4 +657,142 @@
   font-size: 0.8125rem;
   color: var(--muted-foreground);
   white-space: nowrap;
+}
+
+/* Long names never break a layout: one line, an ellipsis, and the full name in a tooltip. */
+.ecomnomics .owner-truncate {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.ecomnomics .owner-segmented > button {
+  max-width: 10rem;
+  min-width: 0;
+}
+.ecomnomics .owner-segmented > button > .owner-truncate {
+  display: block;
+}
+
+/* Scope of the figures ("All outlets", "3 of 12 outlets") with a drill-down to which ones. */
+.ecomnomics .owner-scope {
+  position: relative;
+  min-width: 0;
+  max-width: 100%;
+}
+.ecomnomics .owner-scope-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: min(18rem, 100%);
+  min-width: 0;
+  cursor: pointer;
+  list-style: none;
+  font-weight: 500;
+}
+.ecomnomics .owner-scope-summary::-webkit-details-marker {
+  display: none;
+}
+.ecomnomics .owner-scope-panel {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 0.375rem);
+  left: 0;
+  width: max-content;
+  min-width: 12rem;
+  max-width: min(20rem, 85vw);
+  max-height: 22rem;
+  overflow: auto;
+  padding: 0.75rem;
+  border-radius: 1rem;
+  background: var(--owner-glass-solid, var(--background));
+  border: 1px solid var(--owner-glass-border, var(--border));
+  box-shadow: var(--owner-glass-shadow, 0 10px 30px rgb(0 0 0 / 0.12));
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.ecomnomics .owner-picker .owner-scope-summary {
+  width: 14rem;
+  max-width: 100%;
+  justify-content: space-between;
+}
+
+/* A ratio card with more than two platforms: the first two show, the rest open in a list. */
+.ecomnomics .owner-kpi-more {
+  position: relative;
+}
+.ecomnomics .owner-kpi-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.ecomnomics .owner-kpi-more > summary::-webkit-details-marker {
+  display: none;
+}
+.ecomnomics .owner-kpi-more-list {
+  position: absolute;
+  z-index: 30;
+  bottom: calc(100% + 0.25rem);
+  left: -0.5rem;
+  width: max(100%, 15rem);
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  list-style: none;
+  border-radius: 1rem;
+  background: var(--owner-glass-solid, var(--background));
+  border: 1px solid var(--owner-glass-border, var(--border));
+  box-shadow: var(--owner-glass-shadow, 0 10px 30px rgb(0 0 0 / 0.12));
+  max-height: 16rem;
+  overflow: auto;
+}
+.ecomnomics .owner-kpi-more-list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 0.5rem;
+  align-items: center;
+  padding: 0.25rem 0;
+  font-size: 0.8125rem;
+}
+.ecomnomics .owner-kpi-more-change {
+  grid-column: 1 / -1;
+}
+/* One platform card per platform, as many across as fit: two, three, or more. */
+.ecomnomics .owner-platform-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+/* Phone table cards: the trend line sits in its own column, and each period row is
+   period | figure, so a sparkline never runs into a right-aligned number. */
+.ecomnomics .owner-card-trend {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 6rem;
+  align-items: center;
+  column-gap: 0.75rem;
+  min-height: 1.75rem;
+}
+.ecomnomics .owner-card-spark {
+  display: block;
+  width: 6rem;
+  overflow: hidden;
+  justify-self: end;
+}
+.ecomnomics .owner-card-spark > svg {
+  display: block;
+  width: 100%;
+  height: 1.5rem;
+}
+.ecomnomics .owner-card-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 0.75rem;
+}
+
+/* The page's one data note: two lines at most, the full text on hover. */
+.ecomnomics .owner-note-text {
+  display: -webkit-box;
+  min-width: 0;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }

@@ -1,7 +1,8 @@
 import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
+import type { FixtureOptions } from "../blocks/fixture-source";
 import { fixtureSource } from "../blocks/fixture-source";
 import type { MetricsPart, MetricsSource } from "../blocks/source";
-import { OPTIONAL_KEYS, SALES_SOURCE_KEYS } from "./sales-model";
+import { OPTIONAL_KEYS, SALES_KEY, SALES_SOURCE_KEYS, salesKeyFor } from "./sales-model";
 
 /**
  * Made-up numbers shaped like the real numbers service answers the Sales
@@ -10,9 +11,11 @@ import { OPTIONAL_KEYS, SALES_SOURCE_KEYS } from "./sales-model";
  * `derived: false` it refuses those keys the way a service without them does,
  * so the screen's "leave them out" path can be tried.
  */
-export function salesFixtureSource(options: { derived?: boolean } = {}): MetricsSource {
+export function salesFixtureSource(
+  options: { derived?: boolean } & FixtureOptions = {},
+): MetricsSource {
   const derived = options.derived ?? true;
-  const inner = fixtureSource();
+  const inner = fixtureSource(options);
   return {
     context: inner.context,
     async read(params) {
@@ -20,7 +23,7 @@ export function salesFixtureSource(options: { derived?: boolean } = {}): Metrics
       if (!derived && keys.some((key) => (OPTIONAL_KEYS as readonly string[]).includes(key))) {
         throw new Error("Local API answered 400");
       }
-      return realShaped(await inner.read(params), derived);
+      return realShaped(await inner.read(params), derived, inner.context.platforms.length);
     },
   };
 }
@@ -43,15 +46,17 @@ function copy(
   };
 }
 
-function convert(list: OwnerMetricValue[], derived: boolean): OwnerMetricValue[] {
+function convert(
+  list: OwnerMetricValue[],
+  derived: boolean,
+  platformCount: number,
+): OwnerMetricValue[] {
   const out: OwnerMetricValue[] = [];
   const find = (key: string, platform: string) =>
     list.find((item) => item.key === key && item.platform === platform);
   for (const item of list) {
     if (item.key === "gross_sales_paise") {
-      if (item.platform === "zomato" || item.platform === "swiggy") {
-        out.push({ ...item, key: SALES_SOURCE_KEYS[item.platform] });
-      }
+      if (item.platform !== "all") out.push({ ...item, key: salesKeyFor(item.platform) });
       continue;
     }
     if (item.key === "gross_aov_paise") {
@@ -100,7 +105,12 @@ function convert(list: OwnerMetricValue[], derived: boolean): OwnerMetricValue[]
   }
   const named = out.filter((item) => item.key === "net_payout_paise");
   const [first] = named;
-  if (first && named.length === 2 && named.every((item) => item.value != null)) {
+  if (
+    first &&
+    named.length === platformCount &&
+    named.length > 1 &&
+    named.every((item) => item.value != null)
+  ) {
     out.push({
       ...first,
       platform: "all",
@@ -113,8 +123,8 @@ function convert(list: OwnerMetricValue[], derived: boolean): OwnerMetricValue[]
 }
 
 const SUMMED = new Set([
-  "ops_sales_paise",
-  "swiggy_net_sales_paise",
+  ...Object.values(SALES_SOURCE_KEYS),
+  SALES_KEY,
   "delivered_orders",
   "ad_spend_paise",
   "net_payout_paise",
@@ -138,11 +148,11 @@ function deltaList(now: OwnerMetricValue[], before: OwnerMetricValue[]): OwnerMe
   });
 }
 
-function realShaped(part: MetricsPart, derived: boolean): MetricsPart {
-  const values = convert(part.values, derived);
+function realShaped(part: MetricsPart, derived: boolean, platformCount: number): MetricsPart {
+  const values = convert(part.values, derived, platformCount);
   const compare = part.compare && {
     ...part.compare,
-    values: convert(part.compare.values, derived),
+    values: convert(part.compare.values, derived, platformCount),
     deltas: [] as OwnerMetricDelta[],
   };
   if (compare) compare.deltas = deltaList(values, compare.values);
@@ -150,7 +160,10 @@ function realShaped(part: MetricsPart, derived: boolean): MetricsPart {
     ...part,
     values,
     series:
-      part.series?.map((point) => ({ ...point, values: convert(point.values, derived) })) ?? null,
+      part.series?.map((point) => ({
+        ...point,
+        values: convert(point.values, derived, platformCount),
+      })) ?? null,
     compare,
   };
 }

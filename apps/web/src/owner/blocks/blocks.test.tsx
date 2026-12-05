@@ -210,9 +210,12 @@ describe("filter bar", () => {
         onReset={vi.fn()}
       />,
     );
-    const boxes = host.querySelectorAll<HTMLInputElement>("input[type='checkbox']");
-    expect(boxes).toHaveLength(2);
-    click(boxes[1]);
+    // An "All outlets" box, then one per outlet, in the picker.
+    const boxes = host.querySelectorAll<HTMLInputElement>(
+      "[data-testid='outlet-picker'] input[type='checkbox']",
+    );
+    expect(boxes).toHaveLength(3);
+    click(boxes[2]);
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ outletIds: ["outlet-a"] }));
     act(() => root?.unmount());
     const single = render(

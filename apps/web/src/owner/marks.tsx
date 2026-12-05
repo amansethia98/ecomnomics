@@ -1,6 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { MetricReading } from "@rakazo/contracts";
 import { AlertTriangle, ArrowDown, ArrowUp, Check, Eye } from "lucide-react";
+import type { NamedPlatform } from "./blocks/platforms";
+import { toneClass, usePlatformName } from "./blocks/platforms";
 
 export type StatusKind = "act_now" | "watch" | "good";
 
@@ -27,18 +29,26 @@ export function StatusPill({ kind, label }: { kind: StatusKind; label: string })
   );
 }
 
-export function PlatformDot({ platform }: { platform: "zomato" | "swiggy" }) {
-  const { t } = useLingui();
-  const label = platform === "zomato" ? t`Zomato` : t`Swiggy`;
+export function PlatformDot({
+  platform,
+  platforms,
+}: {
+  platform: NamedPlatform;
+  /** The linked platforms, so a third or fourth platform gets its own colour. */
+  platforms?: readonly NamedPlatform[];
+}) {
+  const nameOf = usePlatformName();
+  const label = nameOf(platform);
   return (
-    <span className="inline-flex items-center gap-1.5 text-body-sm text-foreground">
+    <span
+      className="inline-flex min-w-0 items-center gap-1.5 text-body-sm text-foreground"
+      title={label}
+    >
       <span
-        className={
-          platform === "zomato" ? "owner-dot owner-dot-zomato" : "owner-dot owner-dot-swiggy"
-        }
+        className={`owner-dot ${toneClass("owner-dot", platform, platforms)}`}
         aria-hidden="true"
       />
-      {label}
+      <span className="truncate">{label}</span>
     </span>
   );
 }

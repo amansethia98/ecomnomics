@@ -8,6 +8,7 @@ import { addIsoDays, canSumAcrossDays, isSettledPayoutKey } from "@rakazo/contra
 import type { MetricsFilter } from "../blocks/filter";
 import type { NamedPlatform } from "../blocks/format";
 import { figureReach, okNumber } from "../blocks/format";
+import { isNamedPlatform } from "../blocks/platforms";
 import type { MetricsPart, MetricsSource } from "../blocks/source";
 
 /**
@@ -25,6 +26,10 @@ export const SALES_SOURCE_KEYS: Record<NamedPlatform, string> = {
   zomato: "ops_sales_paise",
   swiggy: "swiggy_net_sales_paise",
 };
+/** A platform with no sales key of its own (ONDC, Magicpin, …) reports under the display key itself. */
+export function salesKeyFor(platform: NamedPlatform): string {
+  return SALES_SOURCE_KEYS[platform] ?? SALES_KEY;
+}
 
 /** Read with every Sales screen load. These keys exist in the numbers service today. */
 export const CORE_KEYS = [
@@ -48,29 +53,39 @@ export const OPTIONAL_KEYS = [
   "avg_discount_per_order_paise",
 ] as const;
 
-/** The real keys behind the display key, for the platform being read. */
-export function realKeys(keys: readonly string[], platform: string): string[] {
+/**
+ * The real keys behind the display key, for the platform being read: one sales
+ * key per linked platform on All (any number of platforms), or that platform's own.
+ */
+export function realKeys(
+  keys: readonly string[],
+  platform: string,
+  platforms: readonly NamedPlatform[] = Object.keys(SALES_SOURCE_KEYS),
+): string[] {
   const out: string[] = [];
   for (const key of keys) {
     if (key !== SALES_KEY) {
       out.push(key);
       continue;
     }
-    if (platform !== "swiggy") out.push(SALES_SOURCE_KEYS.zomato);
-    if (platform !== "zomato") out.push(SALES_SOURCE_KEYS.swiggy);
+    const named = platform === "all" ? platforms : [platform];
+    for (const name of named) {
+      const real = salesKeyFor(name);
+      if (!out.includes(real)) out.push(real);
+    }
   }
   return out;
 }
 
 function namedPlatform(platform: string): NamedPlatform | null {
-  return platform === "zomato" || platform === "swiggy" ? platform : null;
+  return isNamedPlatform(platform) ? platform : null;
 }
 
 function rekeyList<T extends { key: string; platform: string }>(list: readonly T[]): T[] {
   return list.flatMap((item) => {
     const named = namedPlatform(item.platform);
-    if (named && item.key === SALES_SOURCE_KEYS[named]) return [{ ...item, key: SALES_KEY }];
-    // The other platform's sales key never belongs on this platform's row.
+    if (named && item.key === salesKeyFor(named)) return [{ ...item, key: SALES_KEY }];
+    // Another platform's sales key never belongs on this platform's row.
     if (Object.values(SALES_SOURCE_KEYS).includes(item.key)) return [];
     return [item];
   });
@@ -231,7 +246,7 @@ export function salesSource(
       const platform = params.get("platform") ?? "all";
       const keys = (params.get("keys") ?? "").split(",").filter(Boolean);
       const asked = new URLSearchParams(params);
-      asked.set("keys", realKeys(keys, platform).join(","));
+      asked.set("keys", realKeys(keys, platform, inner.context.platforms).join(","));
       return shapeSales(await inner.read(asked), shown);
     },
   };
@@ -270,4 +285,59 @@ export function settledReach(
   key = "net_payout_paise",
 ): Partial<Record<NamedPlatform, string | null>> {
   return Object.fromEntries(platforms.map((name) => [name, figureReach(series, key, name, split)]));
+}
+
+/**
+ * A change between two windows that hold very different numbers of days of
+ * data is not real growth: most of it is the missing days. When a summed figure
+ * (sales, orders, spend, payout) has figures on fewer than three quarters as
+ * many days on one side as on the other, its change is left out and the card
+ * says why. Ratios (percentages, averages) are fair across uneven days and keep
+ * their change.
+ */
+export const FAIR_COVERAGE = 0.75;
+
+export interface UnevenCoverage {
+  key: string;
+  platform: string;
+  /** Days with a figure in the shown window. */
+  now: number;
+  /** Days with a figure in the earlier window. */
+  before: number;
+}
+
+export function unevenCoverage(
+  values: readonly OwnerMetricValue[],
+  earlier: readonly OwnerMetricValue[] | null | undefined,
+): UnevenCoverage[] {
+  if (!earlier) return [];
+  const out: UnevenCoverage[] = [];
+  for (const value of values) {
+    if (!canSumAcrossDays(value.key) && value.key !== SALES_KEY) continue;
+    if (value.kind !== "sum") continue;
+    // Settled payouts have their own rule (the change waits until the window has settled).
+    if (isSettledSum(value.key)) continue;
+    const other = earlier.find(
+      (item) => item.key === value.key && item.platform === value.platform,
+    );
+    if (!other || okNumber(value) == null || okNumber(other) == null) continue;
+    const now = value.coverageDays;
+    const before = other.coverageDays;
+    if (now <= 0 || before <= 0) continue;
+    if (before < now * FAIR_COVERAGE || now < before * FAIR_COVERAGE) {
+      out.push({ key: value.key, platform: value.platform, now, before });
+    }
+  }
+  return out;
+}
+
+/** Leaves out the changes `unevenCoverage` found unfair. */
+export function fairDeltas(
+  deltas: readonly OwnerMetricDelta[] | null,
+  uneven: readonly UnevenCoverage[],
+): OwnerMetricDelta[] | null {
+  if (!deltas) return null;
+  return deltas.filter(
+    (delta) => !uneven.some((item) => item.key === delta.key && item.platform === delta.platform),
+  );
 }

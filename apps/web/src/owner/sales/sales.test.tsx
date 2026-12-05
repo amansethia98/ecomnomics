@@ -151,7 +151,12 @@ describe("Sales screen · the figures", () => {
     expect(css).toMatch(/repeat\(4, minmax\(0, 1fr\)\)/);
     expect(css).toMatch(/repeat\(2, minmax\(0, 1fr\)\)/);
     // The card's rows have fixed heights; the hero is one size on every card.
-    expect(css).toMatch(/grid-template-rows: 1\.25rem 2\.25rem 1\.25rem 1\.5rem 2rem/);
+    // The footer row takes what is left and its text sits on the card's bottom edge,
+    // so every footer (an empty one too) shares one baseline across a row.
+    expect(css).toMatch(
+      /grid-template-rows: 1\.25rem 2\.25rem 1\.25rem 1\.5rem minmax\(2rem, 1fr\)/,
+    );
+    expect(css).toMatch(/\.owner-kpi-foot \{[^}]*align-self: end/);
     expect(css.match(/\.owner-kpi-value \{[^}]*font-size: 1\.75rem/)).not.toBeNull();
   });
 

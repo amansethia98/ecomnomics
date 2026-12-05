@@ -13,6 +13,13 @@
   document.documentElement.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute("content", theme === "light" ? "#ffffff" : "#0c1324");
+  // The owner screens paint their Aurora backdrop and a still skeleton from the
+  // first frame (styles in index.html), before any app script has loaded.
+  const path = typeof location === "object" ? location.pathname : "";
+  if (/^\/(restaurants\/|owner-(sales|blocks|bot)(\/|$))/.test(path)) {
+    document.documentElement.dataset.shell = "owner";
+    if (meta) meta.setAttribute("content", "#e7f3f0");
+  }
   // macOS draws regular text at 420 (see --font-weight-normal); iPads report a Mac platform too.
   const nav = typeof navigator === "object" ? navigator : undefined;
   if (nav && /^Mac/.test(nav.platform || "") && !(nav.maxTouchPoints > 1)) {

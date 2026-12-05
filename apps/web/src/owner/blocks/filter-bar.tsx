@@ -5,12 +5,17 @@ import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { FilterCompare, FilterPeriod, MetricsFilter } from "./filter";
 import { periodFilter } from "./filter";
-import type { BlockPlatform } from "./format";
+import type { NamedPlatform } from "./platforms";
+import { usePlatformName } from "./platforms";
+import { OutletPicker } from "./scope";
 
 interface Outlet {
   id: string;
   name: string;
 }
+
+/** Up to this many platforms are buttons; more become one list. */
+const MAX_PLATFORM_BUTTONS = 4;
 
 /**
  * Outlets, platform, period and compare-with. Every pick applies at once; only
@@ -29,7 +34,7 @@ export function FilterBar({
   value: MetricsFilter;
   today: string;
   outlets: readonly Outlet[];
-  platforms: ReadonlyArray<"zomato" | "swiggy">;
+  platforms: readonly NamedPlatform[];
   onChange: (next: MetricsFilter) => void;
   onReset: () => void;
 }) {
@@ -40,11 +45,8 @@ export function FilterBar({
     setDates({ from: value.from, to: value.to });
     if (value.period !== "custom") setCustomOpen(false);
   }, [value.from, value.to, value.period]);
-  const platformLabel: Record<BlockPlatform, string> = {
-    all: t`All`,
-    zomato: t`Zomato`,
-    swiggy: t`Swiggy`,
-  };
+  const nameOf = usePlatformName();
+  const platformLabel = (id: string) => (id === "all" ? t`All` : nameOf(id));
   const periodLabel: Record<FilterPeriod, string> = {
     daily: t`Daily`,
     weekly: t`Weekly`,
@@ -66,42 +68,41 @@ export function FilterBar({
     setCustomOpen(false);
     onChange(periodFilter(period, today, value));
   };
-  const toggleOutlet = (id: string) => {
-    const shown = value.outletIds.length === 0 ? outlets.map((item) => item.id) : value.outletIds;
-    const picked = shown.includes(id) ? shown.filter((item) => item !== id) : [...shown, id];
-    // Nothing ticked is not a filter; keep at least one outlet.
-    if (picked.length === 0) return;
-    onChange({ ...value, outletIds: picked.length === outlets.length ? [] : picked });
-  };
   const customActive = customOpen || value.period === "custom";
   return (
     <section className="owner-filter flex flex-col" aria-label={t`Filters`}>
       <div className="flex flex-wrap items-end gap-3">
         {outlets.length > 1 ? (
-          <fieldset className="flex flex-wrap items-center gap-2">
-            <legend className="mb-1 text-label text-muted-foreground">{t`Outlets`}</legend>
-            {outlets.map((outlet) => (
-              <label key={outlet.id} className="flex items-center gap-1 text-body-sm">
-                <input
-                  type="checkbox"
-                  checked={value.outletIds.length === 0 || value.outletIds.includes(outlet.id)}
-                  onChange={() => toggleOutlet(outlet.id)}
-                />
-                {outlet.name}
-              </label>
-            ))}
-          </fieldset>
+          <OutletPicker
+            outlets={outlets}
+            picked={value.outletIds}
+            onChange={(outletIds) => onChange({ ...value, outletIds })}
+          />
         ) : null}
-        {platforms.length > 1 ? (
+        {platforms.length > 1 && platforms.length <= MAX_PLATFORM_BUTTONS ? (
           <Segmented
             label={t`Platform`}
-            options={(["all", "zomato", "swiggy"] as const).map((id) => ({
-              id,
-              label: platformLabel[id],
-            }))}
+            options={["all", ...platforms].map((id) => ({ id, label: platformLabel(id) }))}
             value={value.platform}
             onChange={(platform) => onChange({ ...value, platform })}
           />
+        ) : platforms.length > MAX_PLATFORM_BUTTONS ? (
+          // Many platforms: one list instead of a row of buttons that would wrap.
+          <label className="flex flex-col text-label text-muted-foreground">
+            {t`Platform`}
+            <select
+              className="owner-input"
+              data-testid="platform-select"
+              value={value.platform}
+              onChange={(event) => onChange({ ...value, platform: event.target.value })}
+            >
+              {["all", ...platforms].map((id) => (
+                <option key={id} value={id}>
+                  {platformLabel(id)}
+                </option>
+              ))}
+            </select>
+          </label>
         ) : null}
         <Segmented
           label={t`Period`}
@@ -201,9 +202,10 @@ export function Segmented<T extends string>({
             key={option.id}
             type="button"
             aria-pressed={value === option.id}
+            title={option.label}
             onClick={() => onChange(option.id)}
           >
-            {option.label}
+            <span className="owner-truncate">{option.label}</span>
           </button>
         ))}
       </div>

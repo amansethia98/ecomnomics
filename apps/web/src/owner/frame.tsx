@@ -22,7 +22,7 @@ import {
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
-import { BrandLockup, BrandMark } from "./brand";
+import { BrandLockup, PhoneBrand } from "./brand";
 import { PlatformDot } from "./marks";
 
 export const OWNER_SCREENS = [
@@ -176,8 +176,8 @@ export function OwnerFrame({
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
-          <div className="flex items-center gap-2.5">
-            <BrandMark size={26} className="md:hidden" />
+          <div className="flex min-w-0 flex-col gap-2">
+            <PhoneBrand />
             <h1 className="text-heading3 font-medium">{labels[screen]}</h1>
           </div>
           {showRange ? (

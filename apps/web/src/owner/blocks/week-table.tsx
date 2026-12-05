@@ -18,6 +18,7 @@ import {
   shortDay,
 } from "./format";
 import { useGapText } from "./gap-text";
+import { isNamedPlatform } from "./platforms";
 import { Dash } from "./reason";
 import { MIN_POINTS, Sparkline } from "./sparkline";
 
@@ -133,11 +134,13 @@ interface TableContext {
   today?: string;
   hourIst?: number;
   grain?: string | null;
+  /** Linked platforms, any number. */
+  platforms: readonly NamedPlatform[];
 }
 
 function cellInfo(line: Line, point: OwnerMetricsSeriesPoint, context: TableContext): CellInfo {
   const { split, today, hourIst } = context;
-  const name = line.platform === "zomato" || line.platform === "swiggy" ? line.platform : null;
+  const name = isNamedPlatform(line.platform) ? line.platform : null;
   const picked = name
     ? { value: platformFigure(point, line.rowKey, name, split), onlyPlatform: undefined }
     : pickValue(point.values, line.rowKey, line.platform);
@@ -146,10 +149,9 @@ function cellInfo(line: Line, point: OwnerMetricsSeriesPoint, context: TableCont
   const oneDay = new Date(`${point.from}T00:00:00Z`);
   oneDay.setUTCDate(oneDay.getUTCDate() + 1);
   const day = oneDay.toISOString().slice(0, 10) === point.to ? point.from : undefined;
-  const splitValues = {
-    zomato: platformFigure(point, line.rowKey, "zomato", split),
-    swiggy: platformFigure(point, line.rowKey, "swiggy", split),
-  };
+  const splitValues = Object.fromEntries(
+    context.platforms.map((each) => [each, platformFigure(point, line.rowKey, each, split)]),
+  );
   const groups = gapGroups(value, { split: splitValues, day, today, hourIst });
   const reach: CellInfo["reach"] = {};
   for (const group of groups) {
@@ -229,7 +231,7 @@ export function WeekTable({
   series,
   platform,
   split,
-  platforms = ["zomato", "swiggy"],
+  platforms: linkedPlatforms,
   today,
   hourIst,
   grain,
@@ -250,7 +252,8 @@ export function WeekTable({
 }) {
   const phone = usePhone();
   const [open, setOpen] = useState<string | null>(null);
-  const context: TableContext = { series, split, today, hourIst, grain };
+  const platforms = linkedPlatforms ?? Object.keys(split ?? {});
+  const context: TableContext = { series, split, today, hourIst, grain, platforms };
   const lines = visibleLines(buildLines(rows, series, platform, platforms, open), context);
   const toggle = (key: string) => setOpen((current) => (current === key ? null : key));
   return phone ? (
@@ -276,8 +279,14 @@ function usePartLabel(context: TableContext) {
   };
 }
 
-function PlatformName({ name }: { name: NamedPlatform }) {
-  return <PlatformDot platform={name} />;
+function PlatformName({
+  name,
+  platforms,
+}: {
+  name: NamedPlatform;
+  platforms: readonly NamedPlatform[];
+}) {
+  return <PlatformDot platform={name} platforms={platforms} />;
 }
 
 function Cell({ info }: { info: CellInfo }) {
@@ -392,7 +401,10 @@ function DesktopTable({
               >
                 {line.kind === "sub" ? (
                   <span className="pl-4">
-                    <PlatformName name={line.platform as NamedPlatform} />
+                    <PlatformName
+                      name={line.platform as NamedPlatform}
+                      platforms={context.platforms}
+                    />
                   </span>
                 ) : line.expandable ? (
                   <button
@@ -506,20 +518,29 @@ function MetricCards({ lines, context }: { lines: readonly Line[]; context: Tabl
             {lineList.map((line) => (
               <div key={line.id} className="flex flex-col gap-1" data-line={line.id}>
                 {trend || line.kind === "sub" ? (
-                  <div className="flex items-center justify-between gap-2">
+                  // The trend line has a column of its own, apart from the figures below it.
+                  <div className="owner-card-trend" data-testid="card-trend">
                     {line.kind === "sub" ? (
-                      <PlatformName name={line.platform as NamedPlatform} />
+                      <PlatformName
+                        name={line.platform as NamedPlatform}
+                        platforms={context.platforms}
+                      />
                     ) : (
                       <span className="text-label owner-quiet">{t`Trend`}</span>
                     )}
-                    <Sparkline label={t`${first.label} trend`} points={lineValues(line, context)} />
+                    <span className="owner-card-spark">
+                      <Sparkline
+                        label={t`${first.label} trend`}
+                        points={lineValues(line, context)}
+                      />
+                    </span>
                   </div>
                 ) : null}
                 <ul className="flex flex-col text-body-lg">
                   {shown.slice(0, gaps.get(line.id)?.start ?? shown.length).map((point) => (
                     <li
                       key={point.from}
-                      className="flex items-start justify-between gap-3 border-t border-border py-2"
+                      className="owner-card-row border-t border-border py-2"
                       data-cell={`${line.rowKey}:${point.from}`}
                     >
                       <span className="owner-quiet">

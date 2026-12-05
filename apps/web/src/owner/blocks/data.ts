@@ -3,6 +3,7 @@ import type {
   OwnerMetricsResponse,
   OwnerMetricsSeriesPoint,
 } from "@rakazo/contracts";
+import type { NamedPlatform } from "./platforms";
 
 /** Everything the blocks test page draws. Shapes come straight from the numbers and payments reads. */
 export interface BlocksData {
@@ -11,7 +12,8 @@ export interface BlocksData {
   /** Clock hour in India when the numbers were read; before a platform's morning run its latest day is Late. */
   hourIst?: number;
   outlets: Array<{ id: string; name: string }>;
-  platforms: Array<"zomato" | "swiggy">;
+  /** Linked platforms, in the order they are shown. Any number: one, two, or more. */
+  platforms: NamedPlatform[];
   metrics: Pick<
     OwnerMetricsResponse,
     | "platform"
@@ -28,7 +30,7 @@ export interface BlocksData {
   /** The same window read per platform, for tap-to-split and the platform filter. */
   split: Partial<
     Record<
-      "zomato" | "swiggy",
+      NamedPlatform,
       Pick<OwnerMetricsResponse, "values" | "series" | "compare"> & {
         series: OwnerMetricsSeriesPoint[] | null;
       }
@@ -36,7 +38,7 @@ export interface BlocksData {
   >;
   /** The latest settled payout, whatever dates the filter shows. `to` is the exclusive end. */
   moneyWent: {
-    platform?: "zomato" | "swiggy";
+    platform?: NamedPlatform;
     from: string;
     to: string;
     basePaise: number | null;

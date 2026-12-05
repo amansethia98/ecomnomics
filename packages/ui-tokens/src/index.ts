@@ -572,10 +572,34 @@ export interface OwnerLook {
   zomatoInk: string;
   swiggy: string;
   swiggyInk: string;
+  /** Colours for any further platform (ONDC, Magicpin, …), in linked order. */
+  platform3: string;
+  platform3Ink: string;
+  platform4: string;
+  platform4Ink: string;
+  platform5: string;
+  platform5Ink: string;
+  platform6: string;
+  platform6Ink: string;
   chartGrid: string;
   tooltip: string;
   tooltipInk: string;
 }
+
+/**
+ * Further platforms get neutral, distinct colours: none near Zomato red, Swiggy
+ * orange or any look's accent, each with a darker ink for text.
+ */
+const extraPlatforms = {
+  platform3: "#4f46e5",
+  platform3Ink: "#3730a3",
+  platform4: "#c026d3",
+  platform4Ink: "#86198f",
+  platform5: "#0284c7",
+  platform5Ink: "#075985",
+  platform6: "#475569",
+  platform6Ink: "#334155",
+} as const;
 
 const glassShadow =
   "inset 0 1px 0 rgb(255 255 255 / 0.85), 0 1px 2px rgb(20 30 60 / 0.05), 0 10px 30px rgb(30 50 90 / 0.08)";
@@ -604,6 +628,7 @@ export const ownerLooks = {
     zomatoInk: "#b3202f",
     swiggy: "#fc8019",
     swiggyInk: "#964300",
+    ...extraPlatforms,
     chartGrid: "rgb(14 23 38 / 0.09)",
     tooltip: "rgb(14 23 38 / 0.92)",
     tooltipInk: "#ffffff",
@@ -631,6 +656,7 @@ export const ownerLooks = {
     zomatoInk: "#b3202f",
     swiggy: "#fc8019",
     swiggyInk: "#964300",
+    ...extraPlatforms,
     chartGrid: "rgb(11 27 26 / 0.09)",
     tooltip: "rgb(11 27 26 / 0.92)",
     tooltipInk: "#ffffff",
@@ -658,6 +684,7 @@ export const ownerLooks = {
     zomatoInk: "#b3202f",
     swiggy: "#fc8019",
     swiggyInk: "#964300",
+    ...extraPlatforms,
     chartGrid: "rgb(28 19 35 / 0.09)",
     tooltip: "rgb(28 19 35 / 0.92)",
     tooltipInk: "#ffffff",

@@ -75,6 +75,15 @@ div.ecomnomics > aside {
 .ecomnomics .owner-split-row .owner-sticky {
   background: var(--owner-glass-solid);
 }
+/*
+ * The period columns scroll under the Metric and Trend columns, so those two are
+ * fully opaque (the glass colour laid over white): a figure passing beneath never
+ * shows through a sparkline or a label.
+ */
+.ecomnomics .owner-table .owner-sticky,
+.ecomnomics .owner-table .owner-split-row .owner-sticky {
+  background: linear-gradient(var(--owner-glass-solid), var(--owner-glass-solid)), #ffffff;
+}
 
 /* Text on glass. */
 .ecomnomics .owner-quiet,
@@ -82,8 +91,9 @@ div.ecomnomics > aside {
 .ecomnomics .owner-kpi-label {
   color: var(--owner-ink2);
 }
+/* The chart is drawn one unit to one pixel, so this is the size on screen at every width. */
 .ecomnomics .owner-chart-tick {
-  font-size: 14px;
+  font-size: 12px;
 }
 .ecomnomics .owner-chart-tick,
 .ecomnomics .owner-trail-note,
@@ -265,4 +275,63 @@ div.ecomnomics > aside {
   line-height: 1.5rem;
   font-weight: 600;
   letter-spacing: -0.02em;
+}
+
+/*
+ * Any platform past Zomato and Swiggy (ONDC, Magicpin, …): `owner-tone-p3`..`p6`
+ * sets its colour once, and the `-tone` classes paint with it, so a dot, share,
+ * pill or chart line works the same for the third platform as for the first.
+ */
+.ecomnomics .owner-tone-p3 {
+  --owner-tone: var(--owner-platform3);
+  --owner-tone-ink: var(--owner-platform3-ink);
+}
+.ecomnomics .owner-tone-p4 {
+  --owner-tone: var(--owner-platform4);
+  --owner-tone-ink: var(--owner-platform4-ink);
+}
+.ecomnomics .owner-tone-p5 {
+  --owner-tone: var(--owner-platform5);
+  --owner-tone-ink: var(--owner-platform5-ink);
+}
+.ecomnomics .owner-tone-p6 {
+  --owner-tone: var(--owner-platform6);
+  --owner-tone-ink: var(--owner-platform6-ink);
+}
+.ecomnomics .owner-dot-tone,
+.ecomnomics .owner-share-tone {
+  background: var(--owner-tone);
+}
+.ecomnomics .owner-platform-tone {
+  color: var(--owner-tone-ink);
+}
+.ecomnomics .owner-chart-line.owner-chart-tone,
+.ecomnomics .owner-chart-dot.owner-chart-tone {
+  stroke: var(--owner-tone);
+}
+.ecomnomics .owner-chart-bar.owner-chart-tone {
+  fill: var(--owner-tone);
+}
+.ecomnomics .owner-chart-tone .owner-chart-area-stop {
+  stop-color: var(--owner-tone);
+}
+
+/* A part bucket (the month so far, or a cut month): faded and dashed, never a solid dip. */
+.ecomnomics .owner-chart-line-part {
+  stroke-dasharray: 4 4;
+  opacity: 0.55;
+}
+.ecomnomics .owner-chart-dot-part {
+  fill: var(--owner-glass-solid);
+  stroke-width: 1.5;
+  opacity: 0.8;
+}
+.ecomnomics .owner-chart-bar-part {
+  fill-opacity: 0.4;
+  stroke: currentColor;
+  stroke-dasharray: 3 3;
+  stroke-width: 1;
+}
+.ecomnomics .owner-chart-part-label {
+  font-style: italic;
 }

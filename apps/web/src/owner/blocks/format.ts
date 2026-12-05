@@ -5,8 +5,10 @@ import type {
 } from "@rakazo/contracts";
 import { addIsoDays, isSettledPayoutKey } from "@rakazo/contracts";
 import { isAwaitingArrival } from "./arrival";
+import type { BlockPlatform, NamedPlatform } from "./platforms";
+import { isNamedPlatform } from "./platforms";
 
-export type BlockPlatform = "all" | "zomato" | "swiggy";
+export type { BlockPlatform, NamedPlatform } from "./platforms";
 
 const rupees = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 0 });
 const decimals = new Intl.NumberFormat("en-IN", { maximumFractionDigits: 1 });
@@ -55,8 +57,6 @@ export function plainNumber(value: OwnerMetricValue | null | undefined): number 
   return value.unit === "paise" ? Math.round(value.value) / 100 : value.value;
 }
 
-export type NamedPlatform = "zomato" | "swiggy";
-
 /** One quiet tag's worth of gap: who, and which days. */
 export interface GapGroup {
   /** `settling`: a figure from settled payouts, which land days after the orders. */
@@ -101,10 +101,10 @@ export function gapGroups(
   const own = (item: OwnerMetricValue): string[] =>
     item.missingDates.length > 0 ? item.missingDates : options.day ? [options.day] : [];
   const sources: Array<{ platform: NamedPlatform; dates: string[]; late: boolean }> = [];
-  if (value.platform === "zomato" || value.platform === "swiggy") {
+  if (isNamedPlatform(value.platform)) {
     sources.push({ platform: value.platform, dates: own(value), late: value.health === "late" });
   } else {
-    for (const name of ["zomato", "swiggy"] as const) {
+    for (const name of Object.keys(options.split ?? {})) {
       const item = options.split?.[name];
       if (item && behind(item)) {
         sources.push({ platform: name, dates: own(item), late: item.health === "late" });
@@ -220,7 +220,7 @@ export function partialKind(
 export interface PickedValue {
   value: OwnerMetricValue | null;
   /** Set when an All read only has one platform's figure for this key. */
-  onlyPlatform?: "zomato" | "swiggy";
+  onlyPlatform?: NamedPlatform;
   /** Ratios on an All read come per platform; the row needs its split. */
   perPlatform?: OwnerMetricValue[];
 }
@@ -239,15 +239,10 @@ export function pickValue(
   const exact = rows.find((value) => value.platform === platform);
   if (exact) return { value: exact };
   if (platform !== "all") return { value: null };
-  const perPlatform = rows.filter(
-    (value) => value.platform === "zomato" || value.platform === "swiggy",
-  );
+  const perPlatform = rows.filter((value) => isNamedPlatform(value.platform));
   if (perPlatform.length === 1) {
     const only = perPlatform[0] ?? null;
-    return {
-      value: only,
-      onlyPlatform: only?.platform === "swiggy" ? "swiggy" : "zomato",
-    };
+    return { value: only, onlyPlatform: only?.platform };
   }
   if (perPlatform.length > 1) return { value: null, perPlatform };
   return { value: null };

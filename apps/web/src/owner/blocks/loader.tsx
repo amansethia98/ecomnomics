@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { BotState } from "../bot-mark";
 import { EcomBot } from "../bot-mark";
 import { canAnimate } from "./motion";
@@ -26,16 +26,20 @@ export function OwnerLoading({
 }) {
   const { t } = useLingui();
   const state = useWakeState();
+  const well = (
+    <div className="owner-loading-well" data-testid="owner-loading-bot" aria-hidden="true">
+      <span className="owner-loading-well-glass">
+        <EcomBot state={state} size="lg" />
+      </span>
+      <p className="owner-loading-caption">
+        {state === "asleep" ? t`Waking up…` : t`Getting your numbers…`}
+      </p>
+    </div>
+  );
   const body = (
     <div className="owner-loading" role="status" aria-busy="true" data-testid="owner-loading">
       <span className="sr-only">{t`Loading numbers…`}</span>
-      {skeleton ?? <PageSkeleton />}
-      <div className="owner-loading-bot" data-testid="owner-loading-bot" aria-hidden="true">
-        <EcomBot state={state} size="lg" />
-        <p className="owner-loading-caption">
-          {state === "asleep" ? t`Waking up…` : t`Getting your numbers…`}
-        </p>
-      </div>
+      <WellContext.Provider value={well}>{skeleton ?? <PageSkeleton />}</WellContext.Provider>
     </div>
   );
   return page ? (
@@ -47,21 +51,74 @@ export function OwnerLoading({
   );
 }
 
+/** The bot's frosted well, handed to whichever skeleton panel holds it. */
+const WellContext = createContext<React.ReactNode>(null);
+
+/**
+ * The glass panel at the top of a skeleton: the bot sits in a frosted well
+ * inside it (not floating over the page), beside a few placeholder lines.
+ */
+export function LoadingPanel() {
+  const well = useContext(WellContext);
+  return (
+    <div className="owner-card owner-loading-panel" aria-hidden="true" data-testid="loading-panel">
+      {well}
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <Bone className="h-3.5 w-3/5" />
+        <Bone className="h-3.5 w-4/5" />
+        <Bone className="h-3.5 w-2/5" />
+      </div>
+    </div>
+  );
+}
+
+/** How long the wake-up takes: asleep, waking at 0.7 s, working from 1.7 s. */
+export const WAKE_AT = 700;
+export const WORK_AT = 1700;
+
+/*
+ * One wake-up across loaders that follow each other (the page wait, then the
+ * screen's own wait): a loader that mounts within a moment of the last one
+ * carries on from where that one was, so the bot never falls back asleep.
+ */
+let wakeOrigin: number | null = null;
+let wakeLastSeen = 0;
+const WAKE_CARRY = 1500;
+function wakeElapsed(): number {
+  const now = performance.now();
+  if (wakeOrigin == null || now - wakeLastSeen > WAKE_CARRY) wakeOrigin = now;
+  wakeLastSeen = now;
+  return now - wakeOrigin;
+}
+/** Tests: start the next wake-up from asleep. */
+export function forgetWake() {
+  wakeOrigin = null;
+  wakeLastSeen = 0;
+}
+const stateAt = (elapsed: number): BotState =>
+  elapsed >= WORK_AT ? "working" : elapsed >= WAKE_AT ? "waking" : "asleep";
+
 /**
  * asleep, then waking, then working: a short sequence on the way to the data.
  * Under reduced motion there is no sequence; the bot is simply shown working, still.
  */
 export function useWakeState(): BotState {
-  const [state, setState] = useState<BotState>(() => (canAnimate() ? "asleep" : "working"));
+  const [start] = useState(() => (canAnimate() ? wakeElapsed() : WORK_AT));
+  const [state, setState] = useState<BotState>(() => stateAt(start));
   useEffect(() => {
     if (!canAnimate()) return;
-    const wake = window.setTimeout(() => setState("waking"), 700);
-    const work = window.setTimeout(() => setState("working"), 1700);
+    const timers: number[] = [];
+    if (start < WAKE_AT) timers.push(window.setTimeout(() => setState("waking"), WAKE_AT - start));
+    if (start < WORK_AT) timers.push(window.setTimeout(() => setState("working"), WORK_AT - start));
+    const seen = window.setInterval(() => {
+      wakeLastSeen = performance.now();
+    }, 500);
     return () => {
-      window.clearTimeout(wake);
-      window.clearTimeout(work);
+      for (const timer of timers) window.clearTimeout(timer);
+      window.clearInterval(seen);
+      wakeLastSeen = performance.now();
     };
-  }, []);
+  }, [start]);
   return state;
 }
 
@@ -89,7 +146,6 @@ export function KpiSkeleton({ count = 8 }: { count?: number }) {
   return (
     <div className="owner-kpi-grid" aria-hidden="true" data-testid="kpi-skeleton">
       {Array.from({ length: count }, (_, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed set of placeholders
         <div className="owner-kpi owner-kpi-skel" key={index}>
           <div className="owner-kpi-label">
             <Bone className="h-3.5 w-1/2" />
@@ -112,7 +168,7 @@ export function KpiSkeleton({ count = 8 }: { count?: number }) {
   );
 }
 
-/** A chart card in the chart's own proportions (its drawing is 640 by 270). */
+/** A chart card at the chart's own height (220 px on a phone, 270 px wider). */
 export function ChartSkeleton({ className = "" }: { className?: string }) {
   return (
     <div className={`owner-card owner-chart-skel ${className}`} aria-hidden="true">
@@ -128,25 +184,25 @@ export function TableSkeleton({ rows = 6 }: { rows?: number }) {
     <div className="owner-card owner-table-skel" aria-hidden="true">
       <Bone className="h-4 w-1/4" />
       {Array.from({ length: rows }, (_, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: a fixed set of placeholders
         <Bone key={index} className="h-6 w-full" />
       ))}
     </div>
   );
 }
 
-/** The Sales screen's shape: header, filter row, headline cards, then the table. */
+/** The Sales screen's shape: header, the bot's panel where the filters go, headline cards, then the table. */
 export function SalesSkeleton() {
   return (
-    <div className="owner-blocks flex flex-col gap-5 pt-2" aria-hidden="true">
+    <div
+      className="owner-blocks flex flex-col gap-5 pt-2"
+      aria-hidden="true"
+      data-testid="sales-skeleton"
+    >
       <div className="flex flex-col gap-2">
         <Bone className="h-6 w-32" />
         <Bone className="h-4 w-72 max-w-full" />
       </div>
-      <div className="flex gap-3">
-        <Bone className="h-9 w-40" />
-        <Bone className="h-9 w-56" />
-      </div>
+      <LoadingPanel />
       <KpiSkeleton />
       <TableSkeleton />
     </div>
@@ -157,6 +213,7 @@ function PageSkeleton() {
   return (
     <div className="flex flex-col gap-5 pt-2" aria-hidden="true">
       <Bone className="h-6 w-32" />
+      <LoadingPanel />
       <KpiSkeleton count={4} />
       <ChartSkeleton />
     </div>

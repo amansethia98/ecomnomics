@@ -12,6 +12,13 @@ export function indiaHour(now: Date): number {
   return Number(hour) % 24;
 }
 
+const KNOWN_ORDER = ["zomato", "swiggy"];
+/** Zomato, then Swiggy, then any other platform in the order the profile lists it. */
+const rank = (name: string) => {
+  const index = KNOWN_ORDER.indexOf(name);
+  return index === -1 ? KNOWN_ORDER.length : index;
+};
+
 /** The numbers source for the real Sales screen: GET /api/v1/restaurants/:id/metrics, same query as the dev page. */
 export function ownerMetricsSource(
   restaurantId: string,
@@ -20,7 +27,8 @@ export function ownerMetricsSource(
 ): MetricsSource {
   const fetcher = options.fetcher ?? fetch;
   const now = options.now ?? new Date();
-  const linked = new Set<"zomato" | "swiggy">();
+  // Every linked platform, in the order the profile lists them: Zomato and Swiggy today, any other later.
+  const linked = new Set<string>();
   for (const outlet of profile.outlets) {
     for (const connection of outlet.connections) {
       if (connection.status !== "not_connected") linked.add(connection.platform);
@@ -32,7 +40,7 @@ export function ownerMetricsSource(
       today: indiaCivilDate(now),
       hourIst: indiaHour(now),
       outlets: profile.outlets.map((outlet) => ({ id: outlet.id, name: outlet.name })),
-      platforms: (["zomato", "swiggy"] as const).filter((name) => linked.has(name)),
+      platforms: [...linked].sort((a, b) => rank(a) - rank(b)),
       moneyWent: null,
     },
     async read(params) {
