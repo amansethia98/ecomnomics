@@ -89,7 +89,7 @@ export function PlatformCompare({
                 </span>
               ) : null}
             </header>
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-[repeat(auto-fit,minmax(8rem,1fr))]">
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
               {shown.map((metric) => {
                 const value = figure(name, metric);
                 return (

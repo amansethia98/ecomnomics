@@ -2808,6 +2808,8 @@ function metricDeltas(
   current: readonly OwnerMetricValue[],
   comparison: readonly OwnerMetricValue[],
   includedCount: number,
+  /** When true, a new part (a mid-range outlet, like-for-like off) may contribute its current amount to a parent total that does have a comparison. The change figure itself stays null. */
+  newPartContributes = false,
 ): OwnerMetricDelta[] {
   return current.map((row) => {
     const prior =
@@ -2820,6 +2822,14 @@ function metricDeltas(
     const delta = hasNow && hasThen ? now - then : null;
     const deltaPct = hasNow && hasThen && then !== 0 ? (now - then) / then : null;
     const summable = canSumAcrossDays(row.key) && row.kind === "sum";
+    const contribution =
+      !summable || includedCount === 0
+        ? null
+        : hasThen
+          ? delta
+          : newPartContributes && hasNow
+            ? now
+            : null;
     return {
       key: row.key,
       platform: row.platform,
@@ -2827,7 +2837,7 @@ function metricDeltas(
       comparison: then,
       delta,
       deltaPct,
-      contribution: summable && includedCount > 0 ? delta : null,
+      contribution,
     };
   });
 }
@@ -2900,7 +2910,9 @@ function breakdownRow(
   return {
     ...identity,
     values: current.values,
-    compare: comparison ? metricDeltas(current.values, comparison.values, included.size) : null,
+    compare: comparison
+      ? metricDeltas(current.values, comparison.values, included.size, true)
+      : null,
     drivers: rowDrivers(current.values, comparison?.values ?? null, platforms),
   };
 }
