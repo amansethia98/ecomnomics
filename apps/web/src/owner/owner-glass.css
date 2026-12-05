@@ -258,14 +258,6 @@ div.ecomnomics > aside {
     backdrop-filter: none;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .ecomnomics *,
-  .ecomnomics *::before,
-  .ecomnomics *::after {
-    transition-duration: 0.01ms !important;
-    animation-duration: 0.01ms !important;
-  }
-}
 
 /* The wordmark beside the logo: Figtree like the rest, a step larger than body. */
 .ecomnomics .owner-wordmark {

@@ -244,7 +244,9 @@ export function OwnerFrame({
           </p>
         ) : null}
         <main className="relative z-0 min-w-0 flex-1 overflow-x-clip px-4 pb-24 md:px-8 md:pb-10">
-          {children}
+          <div key={screen} className="owner-enter">
+            {children}
+          </div>
         </main>
       </div>
       <nav className="owner-tabbar fixed inset-x-0 bottom-0 z-50 flex w-full max-w-full border-t border-border bg-background pointer-events-auto md:hidden">

@@ -10,6 +10,7 @@ import { FilterBar } from "../blocks/filter-bar";
 import { periodLabel, seriesLines, shortDay } from "../blocks/format";
 import { useGapText } from "../blocks/gap-text";
 import { KpiGrid } from "../blocks/kpi-grid";
+import { OwnerLoading, SalesSkeleton, useArrival } from "../blocks/loader";
 import { OverviewHeader } from "../blocks/overview-header";
 import { PlatformCompare } from "../blocks/platform-compare";
 import type { MetricsSource } from "../blocks/source";
@@ -54,11 +55,15 @@ function SalesBody({ source }: { source: MetricsSource }) {
       : problem === "read"
         ? t`The numbers could not be read.`
         : null;
+  const arrival = useArrival(data);
   if (!data) {
-    return (
+    // No data yet: the skeleton and the waking bot. The moment there is data this is gone.
+    return notice ? (
       <p className="py-4 text-body-sm text-muted-foreground" role="status">
-        {notice ?? t`Loading numbers…`}
+        {notice}
       </p>
+    ) : (
+      <OwnerLoading skeleton={<SalesSkeleton />} />
     );
   }
 
@@ -246,40 +251,48 @@ function SalesBody({ source }: { source: MetricsSource }) {
             {t`Download Excel`}
           </Button>
         </div>
-        {view === "table" ? (
-          <WeekTable
-            key={resets}
-            rows={rows}
-            series={series}
-            platform={platform}
-            platforms={data.platforms}
-            split={splitSeries}
-            today={data.today}
-            hourIst={data.hourIst}
-            grain={data.metrics.grain}
-          />
-        ) : (
-          <div className="grid gap-3 lg:grid-cols-3">
-            <TrendChart
-              className="lg:col-span-2"
-              title={t`Sales`}
-              kind="area"
-              labels={labels}
-              lines={seriesLines(series, SALES_KEY, platform, data.platforms, splitSeries)}
-              unit="paise"
-              missingLabel={t`No figure for`}
+        <div key={`${view}-${arrival}`} className="owner-enter">
+          {view === "table" ? (
+            <WeekTable
+              key={resets}
+              rows={rows}
+              series={series}
+              platform={platform}
+              platforms={data.platforms}
+              split={splitSeries}
+              today={data.today}
+              hourIst={data.hourIst}
+              grain={data.metrics.grain}
             />
-            <TrendChart
-              title={t`Orders`}
-              width={360}
-              kind="line"
-              labels={labels}
-              lines={seriesLines(series, "delivered_orders", platform, data.platforms, splitSeries)}
-              unit="count"
-              missingLabel={t`No figure for`}
-            />
-          </div>
-        )}
+          ) : (
+            <div className="grid gap-3 lg:grid-cols-3">
+              <TrendChart
+                className="lg:col-span-2"
+                title={t`Sales`}
+                kind="area"
+                labels={labels}
+                lines={seriesLines(series, SALES_KEY, platform, data.platforms, splitSeries)}
+                unit="paise"
+                missingLabel={t`No figure for`}
+              />
+              <TrendChart
+                title={t`Orders`}
+                width={360}
+                kind="line"
+                labels={labels}
+                lines={seriesLines(
+                  series,
+                  "delivered_orders",
+                  platform,
+                  data.platforms,
+                  splitSeries,
+                )}
+                unit="count"
+                missingLabel={t`No figure for`}
+              />
+            </div>
+          )}
+        </div>
       </section>
     </div>
   );

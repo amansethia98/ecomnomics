@@ -176,6 +176,10 @@ export function TrendChart({
         onPointerCancel={() => setHover(null)}
       >
         <defs>
+          {/* The line and area are revealed left to right: a clip rectangle that scales in (transform only). */}
+          <clipPath id={`${gradient}-reveal`}>
+            <rect className="owner-chart-reveal" x={0} y={0} width={width} height={height} />
+          </clipPath>
           {lines.map((line) => (
             <linearGradient
               key={line.id}
@@ -222,64 +226,67 @@ export function TrendChart({
             className="owner-chart-cursor"
           />
         ) : null}
-        {lines.map((line, lineIndex) => {
-          const tone = line.platform ? `owner-chart-${line.platform}` : "";
-          if (kind === "bar") {
-            return line.values.map((value, index) =>
-              value == null ? null : (
-                <rect
-                  key={`${line.id}:${labels[index] ?? index}`}
-                  x={
-                    pad.left +
-                    slot * index +
-                    (slot - barWidth * lines.length) / 2 +
-                    barWidth * lineIndex
-                  }
-                  width={barWidth}
-                  y={Math.min(y(value), y(0))}
-                  height={Math.max(1, Math.abs(y(0) - y(value)))}
-                  rx={Math.min(6, barWidth / 2)}
-                  className={`owner-chart-bar ${tone}`}
-                  fill={`url(#${gradient}-${line.id})`}
-                  opacity={tip == null || tip === index ? 1 : 0.55}
-                >
-                  <title>
-                    {`${nameOf(line)} ${labels[index]}: ${formatNumber(value, unit)}`.trim()}
-                  </title>
-                </rect>
-              ),
-            );
-          }
-          const segments: Array<Array<readonly [number, number]>> = [];
-          let run: Array<readonly [number, number]> = [];
-          line.values.forEach((value, index) => {
-            if (value == null) {
-              if (run.length) segments.push(run);
-              run = [];
-            } else {
-              run.push([x(index), y(value)] as const);
-            }
-          });
-          if (run.length) segments.push(run);
-          const base = y(Math.max(bottom, 0));
-          return segments.map((segment) => {
-            const path = smoothPath(segment);
-            const [start] = segment;
-            const end = segment[segment.length - 1];
-            return (
-              <g key={`${line.id}:${path}`}>
-                {kind === "area" && start && end && segment.length > 1 ? (
-                  <path
-                    d={`${path} L${end[0].toFixed(1)},${base.toFixed(1)} L${start[0].toFixed(1)},${base.toFixed(1)} Z`}
+        <g clipPath={kind === "bar" ? undefined : `url(#${gradient}-reveal)`}>
+          {lines.map((line, lineIndex) => {
+            const tone = line.platform ? `owner-chart-${line.platform}` : "";
+            if (kind === "bar") {
+              return line.values.map((value, index) =>
+                value == null ? null : (
+                  <rect
+                    key={`${line.id}:${labels[index] ?? index}`}
+                    x={
+                      pad.left +
+                      slot * index +
+                      (slot - barWidth * lines.length) / 2 +
+                      barWidth * lineIndex
+                    }
+                    width={barWidth}
+                    y={Math.min(y(value), y(0))}
+                    height={Math.max(1, Math.abs(y(0) - y(value)))}
+                    rx={Math.min(6, barWidth / 2)}
+                    className={`owner-chart-bar ${tone}`}
+                    style={{ "--i": index } as React.CSSProperties}
                     fill={`url(#${gradient}-${line.id})`}
-                    className={`owner-chart-area ${tone}`}
-                  />
-                ) : null}
-                <path d={path} className={`owner-chart-line ${tone}`} />
-              </g>
-            );
-          });
-        })}
+                    opacity={tip == null || tip === index ? 1 : 0.55}
+                  >
+                    <title>
+                      {`${nameOf(line)} ${labels[index]}: ${formatNumber(value, unit)}`.trim()}
+                    </title>
+                  </rect>
+                ),
+              );
+            }
+            const segments: Array<Array<readonly [number, number]>> = [];
+            let run: Array<readonly [number, number]> = [];
+            line.values.forEach((value, index) => {
+              if (value == null) {
+                if (run.length) segments.push(run);
+                run = [];
+              } else {
+                run.push([x(index), y(value)] as const);
+              }
+            });
+            if (run.length) segments.push(run);
+            const base = y(Math.max(bottom, 0));
+            return segments.map((segment) => {
+              const path = smoothPath(segment);
+              const [start] = segment;
+              const end = segment[segment.length - 1];
+              return (
+                <g key={`${line.id}:${path}`}>
+                  {kind === "area" && start && end && segment.length > 1 ? (
+                    <path
+                      d={`${path} L${end[0].toFixed(1)},${base.toFixed(1)} L${start[0].toFixed(1)},${base.toFixed(1)} Z`}
+                      fill={`url(#${gradient}-${line.id})`}
+                      className={`owner-chart-area ${tone}`}
+                    />
+                  ) : null}
+                  <path d={path} className={`owner-chart-line ${tone}`} />
+                </g>
+              );
+            });
+          })}
+        </g>
         {kind !== "bar" && tip != null
           ? lines.map((line) => {
               const value = line.values[tip];

@@ -4,6 +4,7 @@ import { indiaCivilDate, parseOwnerView } from "@rakazo/contracts";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { setUiLocale } from "../lib/i18n";
+import { OwnerLoading } from "./blocks/loader";
 import { useDiscardGuard } from "./discard-guard";
 import type { OwnerScreenId } from "./frame";
 import { isOwnerScreen, OwnerFrame } from "./frame";
@@ -81,7 +82,7 @@ export function OwnerPage() {
     return <p className="p-8 text-body">{t`Couldn't open this restaurant.`}</p>;
   }
   if (!restaurants || (restaurantId && !profile)) {
-    return <p className="p-8 text-muted-foreground">{t`Loading`}</p>;
+    return <OwnerLoading page />;
   }
   if (!restaurantId) {
     const only = restaurants.restaurants[0];

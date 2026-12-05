@@ -16,6 +16,7 @@ import { fixtureSource } from "./fixture-source";
 import { periodLabel, seriesLines, shortDay } from "./format";
 import { useGapText } from "./gap-text";
 import { KpiGrid } from "./kpi-grid";
+import { OwnerLoading } from "./loader";
 import { MoneyWent } from "./money-went";
 import { OverviewHeader } from "./overview-header";
 import { PlatformCompare } from "./platform-compare";
@@ -114,10 +115,12 @@ export function BlocksScreen({ source }: { source: MetricsSource }) {
     setResets((count) => count + 1);
   };
   if (!data) {
-    return (
+    return notice ? (
       <p className="m-6 text-body-sm text-muted-foreground" role="status">
-        {notice ?? t`Loading numbers…`}
+        {notice}
       </p>
+    ) : (
+      <OwnerLoading page />
     );
   }
   const platform = filter.platform;

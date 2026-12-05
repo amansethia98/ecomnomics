@@ -1,0 +1,430 @@
+/*
+ * Motion for the owner screens: iOS-like and quiet.
+ *
+ * Rules this file follows (and the tests check):
+ *  - Only `transform` and `opacity` are animated or transitioned, plus the blur
+ *    fallback that already exists. Never `transition: all`, never width, height, top or left.
+ *  - Eases: a critically damped spring (no overshoot) for things that settle, and an
+ *    exponential ease-out for entrances. Press 140 ms, routine change 320 ms, draw-in 420-900 ms.
+ *  - Everything is interruptible CSS: no JS timeline and nothing the data waits on.
+ *  - `prefers-reduced-motion: reduce` swaps every movement for a plain fade, and the bot goes still.
+ */
+.ecomnomics {
+  --owner-spring: linear(
+    0,
+    0.048 4.5%,
+    0.153 9.1%,
+    0.278 13.6%,
+    0.402 18.2%,
+    0.515 22.7%,
+    0.613 27.3%,
+    0.695 31.8%,
+    0.763 36.4%,
+    0.817 40.9%,
+    0.859 45.5%,
+    0.893 50%,
+    0.919 54.5%,
+    0.938 59.1%,
+    0.954 63.6%,
+    0.965 68.2%,
+    0.974 72.7%,
+    0.981 77.3%,
+    0.986 81.8%,
+    0.989 86.4%,
+    0.992 90.9%,
+    0.994 95.5%,
+    1
+  );
+  --owner-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --owner-dur-press: 140ms;
+  --owner-dur: 320ms;
+  --owner-dur-draw: 900ms;
+}
+
+/* Arrivals: a screen, a new set of figures, the Table/Charts switch, content after a wait. */
+@keyframes owner-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes owner-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.ecomnomics .owner-enter {
+  animation: owner-rise var(--owner-dur) var(--owner-spring) both;
+}
+/* The headline cards arrive one after another, capped so the last is never more than 210 ms late. */
+.ecomnomics .owner-kpi-grid > .owner-kpi:not(.owner-kpi-skel) {
+  animation: owner-rise var(--owner-dur) var(--owner-spring) both;
+}
+.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(2) {
+  animation-delay: 30ms;
+}
+.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(3) {
+  animation-delay: 60ms;
+}
+.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(4) {
+  animation-delay: 90ms;
+}
+.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(5) {
+  animation-delay: 120ms;
+}
+.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(6) {
+  animation-delay: 150ms;
+}
+.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(7) {
+  animation-delay: 180ms;
+}
+.ecomnomics .owner-kpi-grid > .owner-kpi:nth-child(n + 8) {
+  animation-delay: 210ms;
+}
+
+/* Cards answer a pointer: a small lift and a light highlight that slides in; a press sinks. */
+.ecomnomics .owner-kpi,
+.ecomnomics .owner-card {
+  position: relative;
+  transition: transform var(--owner-dur) var(--owner-spring);
+}
+.ecomnomics .owner-kpi::after,
+.ecomnomics .owner-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(120% 90% at 18% 0%, rgb(255 255 255 / 0.7), transparent 62%);
+  opacity: 0;
+  transform: translateX(-10%);
+  transition:
+    opacity var(--owner-dur) var(--owner-ease-out),
+    transform 500ms var(--owner-spring);
+}
+@media (hover: hover) {
+  .ecomnomics .owner-kpi:hover,
+  .ecomnomics .owner-card:hover {
+    transform: translateY(-2px);
+  }
+  .ecomnomics .owner-kpi:hover::after,
+  .ecomnomics .owner-card:hover::after {
+    opacity: 1;
+    transform: none;
+  }
+}
+.ecomnomics .owner-kpi:active,
+.ecomnomics .owner-card:active {
+  transform: scale(0.985);
+  transition-duration: var(--owner-dur-press);
+}
+/* The Table/Charts, period and platform switches (aria-pressed buttons) sink a little when pressed. */
+.ecomnomics button[aria-pressed] {
+  transition: transform var(--owner-dur-press) var(--owner-ease-out);
+}
+.ecomnomics button[aria-pressed]:not(:disabled):active {
+  transform: scale(0.96);
+}
+
+/* Charts draw in: the line and area are revealed left to right, bars grow from the baseline. */
+@keyframes owner-wipe {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes owner-grow {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.ecomnomics .owner-chart-reveal {
+  transform-box: fill-box;
+  transform-origin: left center;
+  animation: owner-wipe var(--owner-dur-draw) var(--owner-ease-out) both;
+}
+.ecomnomics .owner-chart-bar {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: owner-grow 600ms var(--owner-spring) both;
+  animation-delay: calc(var(--i, 0) * 25ms);
+}
+
+/* Loading: glass skeletons in the exact shapes, with a light that travels across them. */
+.ecomnomics .owner-loading {
+  position: relative;
+}
+.ecomnomics .owner-skel {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: color-mix(in srgb, var(--owner-ink) 7%, transparent);
+}
+.ecomnomics .owner-skel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 20%, rgb(255 255 255 / 0.7) 50%, transparent 80%);
+  transform: translateX(-100%);
+  animation: owner-shimmer 1.6s linear infinite;
+}
+@keyframes owner-shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+.ecomnomics .owner-kpi-skel .owner-skel {
+  display: block;
+}
+.ecomnomics .owner-chart-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.ecomnomics .owner-chart-skel-plot {
+  width: 100%;
+  aspect-ratio: 640 / 270;
+}
+.ecomnomics .owner-table-skel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+}
+/* The bot waits a moment before it shows, so a quick load never flashes it. */
+.ecomnomics .owner-loading-bot {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  pointer-events: none;
+  animation: owner-fade 300ms var(--owner-ease-out) 200ms both;
+}
+.ecomnomics .owner-loading-caption {
+  margin: 0;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  line-height: 1.25rem;
+  color: var(--owner-ink2);
+  background: var(--owner-glass-solid);
+}
+
+/* The bot. Poses are set by data-state; all movement is transform and opacity. */
+.ecomnomics .owner-bot {
+  display: block;
+  overflow: visible;
+  flex: none;
+}
+.ecomnomics .owner-bot * {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.ecomnomics .owner-bot-glow-a {
+  stop-color: color-mix(in srgb, var(--owner-accent) 55%, white);
+  stop-opacity: 0.55;
+}
+.ecomnomics .owner-bot-glow-b {
+  stop-color: var(--owner-accent);
+  stop-opacity: 0;
+}
+.ecomnomics .owner-bot-body-a {
+  stop-color: color-mix(in srgb, var(--owner-accent) 55%, white);
+}
+.ecomnomics .owner-bot-body-b {
+  stop-color: var(--owner-accent);
+}
+.ecomnomics .owner-bot-head {
+  stroke: rgb(255 255 255 / 0.55);
+  stroke-width: 1;
+}
+.ecomnomics .owner-bot-ear {
+  fill: color-mix(in srgb, var(--owner-accent) 80%, black);
+}
+.ecomnomics .owner-bot-sheen {
+  fill: rgb(255 255 255 / 0.35);
+}
+.ecomnomics .owner-bot-visor {
+  fill: var(--owner-ink);
+  opacity: 0.9;
+}
+.ecomnomics .owner-bot-eye {
+  fill: #c9fff0;
+}
+.ecomnomics .owner-bot-smile {
+  fill: none;
+  stroke: rgb(255 255 255 / 0.7);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+}
+.ecomnomics .owner-bot-stem {
+  stroke: color-mix(in srgb, var(--owner-accent) 80%, black);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.ecomnomics .owner-bot-lamp {
+  fill: #c9fff0;
+}
+.ecomnomics .owner-bot-shadow {
+  fill: var(--owner-ink);
+  opacity: 0.14;
+}
+.ecomnomics .owner-bot-glow {
+  opacity: 0.35;
+}
+.ecomnomics .owner-bot-eye {
+  transform: scaleY(1);
+}
+/* asleep */
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-eye {
+  transform: scaleY(0.12);
+}
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-lamp {
+  opacity: 0.3;
+}
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-glow {
+  opacity: 0;
+}
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-smile {
+  opacity: 0;
+}
+.ecomnomics .owner-bot[data-state="asleep"] .owner-bot-body {
+  animation: owner-bot-breathe 3.2s ease-in-out infinite;
+}
+@keyframes owner-bot-breathe {
+  50% {
+    transform: scale(1.018);
+  }
+}
+/* waking: once, eyes open, lamp and glow come up */
+.ecomnomics .owner-bot[data-state="waking"] .owner-bot-eye {
+  animation: owner-bot-open 600ms var(--owner-spring) both;
+}
+.ecomnomics .owner-bot[data-state="waking"] .owner-bot-lamp,
+.ecomnomics .owner-bot[data-state="waking"] .owner-bot-glow {
+  animation: owner-fade 700ms var(--owner-ease-out) both;
+}
+.ecomnomics .owner-bot[data-state="waking"] .owner-bot-body {
+  animation: owner-bot-start 600ms var(--owner-spring) both;
+}
+@keyframes owner-bot-open {
+  from {
+    transform: scaleY(0.12);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+@keyframes owner-bot-start {
+  from {
+    transform: translateY(2px) scale(0.985);
+  }
+  to {
+    transform: none;
+  }
+}
+/* working: a small float, an occasional blink, a soft glow */
+.ecomnomics .owner-bot[data-state="working"] .owner-bot-body {
+  animation: owner-bot-float 2.4s ease-in-out infinite alternate;
+}
+.ecomnomics .owner-bot[data-state="working"] .owner-bot-shadow {
+  animation: owner-bot-shadow 2.4s ease-in-out infinite alternate;
+}
+.ecomnomics .owner-bot[data-state="working"] .owner-bot-eye,
+.ecomnomics .owner-bot[data-state="idle"] .owner-bot-eye {
+  animation: owner-bot-blink 4.4s ease-in-out infinite;
+}
+.ecomnomics .owner-bot[data-state="idle"] .owner-bot-eye {
+  animation-duration: 5.6s;
+  animation-delay: 1.2s;
+}
+.ecomnomics .owner-bot[data-state="working"] .owner-bot-glow {
+  opacity: 0.8;
+  animation: owner-bot-pulse 2.4s ease-in-out infinite alternate;
+}
+@keyframes owner-bot-float {
+  to {
+    transform: translateY(-3px);
+  }
+}
+@keyframes owner-bot-shadow {
+  to {
+    transform: scaleX(0.88);
+    opacity: 0.08;
+  }
+}
+@keyframes owner-bot-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes owner-bot-pulse {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 0.9;
+  }
+}
+
+/* Reduce motion: nothing moves. Arrivals become a plain fade, skeletons hold still, the bot is a still picture. */
+@media (prefers-reduced-motion: reduce) {
+  .ecomnomics .owner-enter,
+  .ecomnomics .owner-kpi-grid > .owner-kpi:not(.owner-kpi-skel) {
+    animation: owner-fade 200ms linear both;
+    animation-delay: 0s;
+  }
+  .ecomnomics .owner-kpi,
+  .ecomnomics .owner-card,
+  .ecomnomics button[aria-pressed] {
+    transition: none;
+  }
+  .ecomnomics .owner-kpi:hover,
+  .ecomnomics .owner-card:hover,
+  .ecomnomics .owner-kpi:active,
+  .ecomnomics .owner-card:active,
+  .ecomnomics button[aria-pressed]:not(:disabled):active {
+    transform: none;
+  }
+  .ecomnomics .owner-kpi::after,
+  .ecomnomics .owner-card::after {
+    transform: none;
+    transition: opacity 200ms linear;
+  }
+  .ecomnomics .owner-chart-reveal,
+  .ecomnomics .owner-chart-bar {
+    animation: none;
+  }
+  .ecomnomics .owner-skel::after {
+    animation: none;
+    transform: none;
+    opacity: 0.5;
+  }
+  .ecomnomics .owner-loading-bot {
+    animation: owner-fade 200ms linear both;
+  }
+  .ecomnomics .owner-bot *,
+  .ecomnomics .owner-bot[data-state] * {
+    animation: none !important;
+  }
+}

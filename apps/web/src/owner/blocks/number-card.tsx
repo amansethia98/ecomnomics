@@ -11,6 +11,7 @@ import {
   okNumber,
   pickValue,
 } from "./format";
+import { useCountUp } from "./motion";
 import { Dash } from "./reason";
 
 /** Keys where a fall is good news (costs and cuts). */
@@ -235,11 +236,30 @@ function Figure({
     watch.observe(box);
     return () => watch.disconnect();
   }, [full]);
+  // The number rolls to the real value; the final figure is in the page from the first frame for
+  // anyone reading it by screen reader, and nothing waits for the roll.
+  const { value: rolled, rolling } = useCountUp(okNumber(value));
+  const shownValue = value && rolled != null ? { ...value, value: rolled } : value;
+  const text =
+    okNumber(value) == null
+      ? null
+      : short
+        ? formatCompactValue(shownValue)
+        : formatValue(shownValue);
   return (
     <span ref={frame} className="owner-kpi-hero-frame">
-      <span className={`${className} tabular-nums`} data-testid={testId}>
-        {okNumber(value) == null ? <Dash /> : short ? formatCompactValue(value) : full}
+      <span
+        className={`${className} tabular-nums`}
+        data-testid={testId}
+        aria-hidden={rolling || undefined}
+      >
+        {text ?? <Dash />}
       </span>
+      {rolling ? (
+        <span className="sr-only" data-testid="card-value-final">
+          {short ? formatCompactValue(value) : full}
+        </span>
+      ) : null}
       <span
         ref={measure}
         className={`owner-kpi-ruler ${className} tabular-nums`}

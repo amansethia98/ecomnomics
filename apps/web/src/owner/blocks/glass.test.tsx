@@ -166,9 +166,10 @@ describe("glass look · one place for the theme", () => {
     expect(body).toContain("var(--owner-ink)");
     expect(body).toContain("var(--owner-zomato-ink)");
   });
-  it("falls back to solid surfaces without blur, and with reduced transparency or motion", () => {
+  it("falls back to solid surfaces without blur, and with reduced transparency", () => {
     expect(css).toContain("@supports not ((backdrop-filter: blur(1px))");
     expect(css).toContain("prefers-reduced-transparency: reduce");
-    expect(css).toContain("prefers-reduced-motion: reduce");
+    // Reduced motion is handled in owner-motion.css, as fades, not as a blanket kill.
+    expect(css).not.toContain("0.01ms");
   });
 });

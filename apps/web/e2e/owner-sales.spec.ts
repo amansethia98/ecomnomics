@@ -106,3 +106,36 @@ for (const width of [1280, 390]) {
     });
   });
 }
+
+// Motion: with reduced motion asked for, nothing moves, and the numbers are there at once.
+test.describe("Sales screen with reduced motion", () => {
+  test.use({ reducedMotion: "reduce", viewport: { width: 1280, height: 900 } });
+
+  test("the bot is still, figures do not roll, and the data is shown at once", async ({ page }) => {
+    let answer: (() => void) | undefined;
+    await page.route("http://snapshot.local/slow.json", async (route) => {
+      await new Promise<void>((resolve) => {
+        answer = resolve;
+      });
+      await route.abort();
+    });
+    await page.goto("/owner-sales?snapshot=http://snapshot.local/slow.json");
+    const bot = page.getByTestId("owner-loading").getByTestId("ecom-bot");
+    await expect(bot).toBeVisible();
+    await expect(bot).toHaveAttribute("data-state", "working");
+    const running = await bot.evaluate((node) =>
+      [node, ...node.querySelectorAll("*")].some(
+        (element) => getComputedStyle(element).animationName !== "none",
+      ),
+    );
+    expect(running).toBe(false);
+    answer?.();
+  });
+
+  test("shows the final figure straight away", async ({ page }) => {
+    await page.goto("/owner-sales");
+    const value = page.getByTestId("kpi-grid").locator("[data-metric='sales_paise']");
+    await expect(value.getByTestId("card-value")).toContainText("₹");
+    await expect(page.getByTestId("card-value-final")).toHaveCount(0);
+  });
+});

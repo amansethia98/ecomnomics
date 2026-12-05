@@ -572,7 +572,7 @@ describe("week table, sparkline and chart", () => {
         missingLabel="No figure for"
       />,
     );
-    expect(chart.querySelectorAll("rect")).toHaveLength(2);
+    expect(chart.querySelectorAll("rect.owner-chart-bar")).toHaveLength(2);
     expect(chart.querySelector("[data-testid='chart-missing']")?.textContent).toBe(
       "No figure for: 6 Jan",
     );

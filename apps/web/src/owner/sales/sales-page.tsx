@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { BrandLockup } from "../brand";
 import { OwnerSidebarNav } from "../frame";
 import "../owner.css";
+import { OwnerLoading, SalesSkeleton } from "../blocks/loader";
 import type { MetricsSource } from "../blocks/source";
 import { resolveSource } from "../blocks/source";
 import { salesFixtureSource } from "./sales-fixture";
@@ -36,11 +37,10 @@ export default function OwnerSalesPage() {
       </p>
     );
   }
-  if (!source) return <p className="m-6 text-body-sm text-muted-foreground">Loading…</p>;
   return <SalesDev source={source} />;
 }
 
-function SalesDev({ source }: { source: MetricsSource }) {
+function SalesDev({ source }: { source: MetricsSource | null }) {
   const { t } = useLingui();
   return (
     <div
@@ -52,7 +52,7 @@ function SalesDev({ source }: { source: MetricsSource }) {
         <OwnerSidebarNav
           base="/owner-sales"
           search=""
-          outletCount={source.context.outlets.length}
+          outletCount={source?.context.outlets.length ?? 0}
           onNavigate={() => false}
         />
       </aside>
@@ -61,7 +61,7 @@ function SalesDev({ source }: { source: MetricsSource }) {
           <h1 className="text-heading3 font-medium">{t`Sales`}</h1>
         </header>
         <main className="min-w-0 flex-1 px-4 pb-24 md:px-8 md:pb-10">
-          <SalesScreen source={source} />
+          {source ? <SalesScreen source={source} /> : <OwnerLoading skeleton={<SalesSkeleton />} />}
         </main>
       </div>
     </div>
