@@ -997,3 +997,35 @@
   padding: 0;
   cursor: pointer;
 }
+
+.owner-dash .ax.part {
+  fill: #47605d;
+  font-size: 9px;
+  opacity: 0.55;
+}
+
+.owner-dash .filter-custom {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+.owner-dash .filter-custom label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #2d4543;
+}
+.owner-dash .filter-custom input {
+  font:
+    500 13px Figtree,
+    system-ui,
+    sans-serif;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgb(11 27 26 / 0.18);
+  color: #0b1b1a;
+  background: #fff;
+}

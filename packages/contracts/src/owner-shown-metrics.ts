@@ -212,8 +212,10 @@ export function formatOwnerDateRange(
   const end = parts(toInclusive);
   const withYear = year === "always";
   if (fromInclusive === toInclusive) return dayLabel(fromInclusive, withYear);
+  // A range that crosses a year always shows both years, even when the caller
+  // asked not to print a year on a same-year compare chip.
   if (start.year !== end.year) {
-    return `${dayLabel(fromInclusive, withYear)} – ${dayLabel(toInclusive, withYear)}`;
+    return `${dayLabel(fromInclusive, true)} – ${dayLabel(toInclusive, true)}`;
   }
   if (start.month === end.month) {
     const month = MONTH_LABELS[end.month - 1] ?? "";
@@ -233,10 +235,26 @@ function previousEqualLength(from: string, to: string): { from: string; to: stri
   return { from: addIsoDays(from, -length), to: from };
 }
 
-function lastCompletedMondaySunday(asOf: string): { from: string; to: string } {
-  // Sunday is 0. Walk back to the Sunday on or before asOf.
+function lastCompletedMondaySunday(
+  asOf: string,
+  availableDays?: readonly string[],
+  firstDataDay?: string,
+): { from: string; to: string } {
+  // Most recent complete Mon–Sun inside the data, with Sunday on or before asOf.
+  // If asOf is a Sunday, that week counts when it is complete.
   let sunday = asOf;
   while (isoWeekday(sunday) !== 0) sunday = addIsoDays(sunday, -1);
+  const available = availableDays ? new Set(availableDays) : undefined;
+  const bounded = Boolean(available || firstDataDay);
+  for (let week = 0; week < 52; week++) {
+    const endSunday = addIsoDays(sunday, -7 * week);
+    const monday = addIsoDays(endSunday, -6);
+    const days = daysBetween(monday, addIsoDays(endSunday, 1));
+    const complete =
+      days.length === 7 && days.every((day) => day <= asOf && dayOk(day, available, firstDataDay));
+    if (complete) return { from: monday, to: addIsoDays(endSunday, 1) };
+    if (!bounded) break;
+  }
   const monday = addIsoDays(sunday, -6);
   return { from: monday, to: addIsoDays(sunday, 1) };
 }
@@ -259,7 +277,7 @@ function currentForPreset(input: ComparisonRangeInput): { from: string; to: stri
     case "last_90":
       return { from: addIsoDays(asOf, -89), to: end };
     case "last_week":
-      return lastCompletedMondaySunday(asOf);
+      return lastCompletedMondaySunday(asOf, input.availableDays, input.firstDataDay);
     case "last_month": {
       const start = monthStart(asOf);
       const from = previousMonthStart(start);
@@ -361,21 +379,39 @@ function applyLikeForLike(
   };
 }
 
+function formatCompareLabel(
+  current: { from: string; to: string },
+  compare: { from: string; to: string },
+  clamped: boolean,
+): string {
+  const from = compare.from;
+  const toInc = inclusiveEnd(compare.to);
+  const crossesYear = parts(from).year !== parts(toInc).year;
+  const differentYears =
+    parts(current.from).year !== parts(from).year ||
+    parts(inclusiveEnd(current.to)).year !== parts(toInc).year;
+  const yearMode = crossesYear || differentYears ? "always" : "never";
+  let label = `vs ${formatOwnerDateRange(from, toInc, yearMode)}`;
+  if (clamped) {
+    const month = MONTH_LABELS[parts(toInc).month - 1] ?? "";
+    label += ` (${month} is shorter)`;
+  }
+  return label;
+}
+
 function resolvePresetRange(input: ComparisonRangeInput): ComparisonRangeResult {
   const compareOff = input.compare === "off";
   const current = currentForPreset(input);
   let compare: { from: string; to: string } | null = null;
   let clamped = false;
-  if (!compareOff) {
-    if (input.preset === "latest_day") {
-      compare = { from: addIsoDays(current.from, -7), to: addIsoDays(current.to, -7) };
-    } else if (input.preset === "last_month" || input.preset === "this_month") {
-      const mapped = sameDayNumbersLastMonth(current.from, current.to);
-      compare = mapped.range;
-      clamped = mapped.clamped;
-    } else {
-      compare = previousEqualLength(current.from, current.to);
-    }
+  if (input.preset === "latest_day") {
+    compare = { from: addIsoDays(current.from, -7), to: addIsoDays(current.to, -7) };
+  } else if (input.preset === "last_month" || input.preset === "this_month") {
+    const mapped = sameDayNumbersLastMonth(current.from, current.to);
+    compare = mapped.range;
+    clamped = mapped.clamped;
+  } else {
+    compare = previousEqualLength(current.from, current.to);
   }
 
   const adjusted = applyLikeForLike(current, compare, input.availableDays, input.firstDataDay);
@@ -383,18 +419,6 @@ function resolvePresetRange(input: ComparisonRangeInput): ComparisonRangeResult 
   const currentIncTo = inclusiveEnd(adjusted.current.to);
   const currentLabel = formatOwnerDateRange(currentIncFrom, currentIncTo, "always");
 
-  if (compareOff) {
-    return {
-      current: adjusted.current,
-      compare: null,
-      currentLabel,
-      compareLabel: "",
-      clamped: false,
-      droppedDays: [],
-      note: "",
-      compareOff: true,
-    };
-  }
   if (adjusted.noEarlier || !adjusted.compare) {
     return {
       current: adjusted.current,
@@ -404,30 +428,25 @@ function resolvePresetRange(input: ComparisonRangeInput): ComparisonRangeResult 
       clamped,
       droppedDays: adjusted.droppedDays,
       note: "No earlier data to compare",
-      compareOff: false,
+      compareOff,
     };
   }
 
-  const compareLabel = `vs ${formatOwnerDateRange(adjusted.compare.from, inclusiveEnd(adjusted.compare.to), "never")}`;
-  const yearNeeded = parts(adjusted.current.from).year !== parts(adjusted.compare.from).year;
-  const compareLabelWithYear = yearNeeded
-    ? `vs ${formatOwnerDateRange(adjusted.compare.from, inclusiveEnd(adjusted.compare.to), "always")}`
-    : compareLabel;
-  const clampNote = clamped ? "The earlier month is shorter, so the last day is clamped." : "";
+  const compareLabel = formatCompareLabel(adjusted.current, adjusted.compare, clamped);
   const dropNote =
     adjusted.droppedDays.length > 0
       ? "Some days are missing on one side, so those days were dropped from both."
       : "";
-  const note = [dropNote, clampNote].filter(Boolean).join(" ");
+  const note = dropNote;
   return {
     current: adjusted.current,
     compare: adjusted.compare,
     currentLabel,
-    compareLabel: compareLabelWithYear,
+    compareLabel,
     clamped,
     droppedDays: adjusted.droppedDays,
     note,
-    compareOff: false,
+    compareOff,
   };
 }
 

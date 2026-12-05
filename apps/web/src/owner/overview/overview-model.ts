@@ -8,7 +8,7 @@ export const OVERVIEW_PRESET_LABELS: Record<OwnerDatePreset, string> = {
   last_week: "Last week",
   last_month: "Last month",
   this_month: "This month so far",
-  last_90: "Last 3 months",
+  last_90: "Last 90 days",
   custom: "Custom",
 };
 

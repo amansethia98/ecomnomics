@@ -30,6 +30,10 @@ describe("formatOwnerDateRange", () => {
     expect(formatOwnerDateRange("2025-12-28", "2026-01-03", "always")).toBe(
       "28 Dec 2025 – 3 Jan 2026",
     );
+    // Year is added when a range crosses a year, even if the caller passed "never".
+    expect(formatOwnerDateRange("2025-12-28", "2026-01-03", "never")).toBe(
+      "28 Dec 2025 – 3 Jan 2026",
+    );
     expect(formatOwnerDateRange("2026-11-25", "2026-12-01", "always")).not.toMatch(
       /\d{4}-\d{2}-\d{2}/,
     );
@@ -124,7 +128,7 @@ describe("comparisonRange preset matrix", () => {
     });
   });
 
-  it("Last week is the Mon–Sun week whose Sunday is on or before asOf, vs the week before", () => {
+  it("Last week is the most recent complete Mon–Sun; a Sunday asOf counts as that week", () => {
     const expectedNov = {
       current: { from: "2026-11-23", to: "2026-11-30" },
       compare: { from: "2026-11-16", to: "2026-11-23" },
@@ -141,6 +145,45 @@ describe("comparisonRange preset matrix", () => {
     expect(iso(presetRange("last_week", ASOF.leap))).toEqual({
       current: { from: "2028-02-21", to: "2028-02-28" },
       compare: { from: "2028-02-14", to: "2028-02-21" },
+      clamped: false,
+    });
+  });
+
+  it("Last week skips an incomplete latest week and uses the most recent complete one in the data", () => {
+    // 23–29 Nov is missing Sunday 29 Nov, so the complete week is 16–22 Nov.
+    const days = [
+      "2026-11-09",
+      "2026-11-10",
+      "2026-11-11",
+      "2026-11-12",
+      "2026-11-13",
+      "2026-11-14",
+      "2026-11-15",
+      "2026-11-16",
+      "2026-11-17",
+      "2026-11-18",
+      "2026-11-19",
+      "2026-11-20",
+      "2026-11-21",
+      "2026-11-22",
+      "2026-11-23",
+      "2026-11-24",
+      "2026-11-25",
+      "2026-11-26",
+      "2026-11-27",
+      "2026-11-28",
+      "2026-11-30",
+      "2026-12-01",
+    ];
+    const result = comparisonRange({
+      preset: "last_week",
+      asOf: "2026-12-01",
+      compare: "on",
+      availableDays: days,
+    });
+    expect(iso(result)).toEqual({
+      current: { from: "2026-11-16", to: "2026-11-23" },
+      compare: { from: "2026-11-09", to: "2026-11-16" },
       clamped: false,
     });
   });
@@ -162,7 +205,7 @@ describe("comparisonRange preset matrix", () => {
       compare: { from: "2026-09-01", to: "2026-10-01" },
       clamped: true,
     });
-    expect(monday.note).toMatch(/clamped/i);
+    expect(monday.compareLabel).toBe("vs 1 – 30 Sep (Sep is shorter)");
     expect(iso(presetRange("last_month", ASOF.sunday))).toEqual(iso(monday));
     expect(iso(presetRange("last_month", ASOF.leap))).toEqual({
       current: { from: "2028-01-01", to: "2028-02-01" },
@@ -183,7 +226,7 @@ describe("comparisonRange preset matrix", () => {
       compare: { from: "2026-02-01", to: "2026-03-01" },
       clamped: true,
     });
-    expect(monthEnd.note).toMatch(/clamped/i);
+    expect(monthEnd.compareLabel).toBe("vs 1 – 28 Feb (Feb is shorter)");
     expect(iso(presetRange("this_month", ASOF.monday))).toEqual({
       current: { from: "2026-11-01", to: "2026-12-01" },
       compare: { from: "2026-10-01", to: "2026-10-31" },
@@ -201,17 +244,23 @@ describe("comparisonRange preset matrix", () => {
     });
   });
 
-  it("Last 3 months is a rolling 90 days vs the previous equal-length block", () => {
-    expect(iso(presetRange("last_90", ASOF.first))).toEqual({
+  it("Last 90 days is a rolling 90 days vs the previous equal-length block", () => {
+    const first = presetRange("last_90", ASOF.first);
+    expect(iso(first)).toEqual({
       current: { from: "2026-09-03", to: "2026-12-02" },
       compare: { from: "2026-06-05", to: "2026-09-03" },
       clamped: false,
     });
-    expect(iso(presetRange("last_90", ASOF.monthEnd))).toEqual({
+    expect(first.currentLabel).toBe("3 Sep – 1 Dec 2026");
+    expect(first.compareLabel).toBe("vs 5 Jun – 2 Sep");
+    const monthEnd = presetRange("last_90", ASOF.monthEnd);
+    expect(iso(monthEnd)).toEqual({
       current: { from: "2026-01-01", to: "2026-04-01" },
       compare: { from: "2025-10-03", to: "2026-01-01" },
       clamped: false,
     });
+    expect(monthEnd.currentLabel).toBe("1 Jan – 31 Mar 2026");
+    expect(monthEnd.compareLabel).toBe("vs 3 Oct – 31 Dec 2025");
     expect(iso(presetRange("last_90", ASOF.monday))).toEqual({
       current: { from: "2026-09-02", to: "2026-12-01" },
       compare: { from: "2026-06-04", to: "2026-09-02" },
@@ -222,11 +271,14 @@ describe("comparisonRange preset matrix", () => {
       compare: { from: "2026-06-03", to: "2026-09-01" },
       clamped: false,
     });
-    expect(iso(presetRange("last_90", ASOF.leap))).toEqual({
+    const leap = presetRange("last_90", ASOF.leap);
+    expect(iso(leap)).toEqual({
       current: { from: "2027-12-02", to: "2028-03-01" },
       compare: { from: "2027-09-03", to: "2027-12-02" },
       clamped: false,
     });
+    expect(leap.currentLabel).toBe("2 Dec 2027 – 29 Feb 2028");
+    expect(leap.compareLabel).toBe("vs 3 Sep – 1 Dec 2027");
   });
 
   it("Custom uses the previous equal-length block and can cross a month", () => {
@@ -286,15 +338,15 @@ describe("comparisonRange preset matrix", () => {
     expect(result.currentLabel).toBe("28 Nov – 1 Dec 2026");
   });
 
-  it("hides the comparison when it is switched off", () => {
+  it("keeps comparison dates when it is switched off, and marks compareOff", () => {
     const result = comparisonRange({
       preset: "last_7",
       asOf: "2026-12-01",
       compare: "off",
     });
-    expect(result.compare).toBeNull();
-    expect(result.compareLabel).toBe("");
     expect(result.compareOff).toBe(true);
+    expect(result.compare).toEqual({ from: "2026-11-18", to: "2026-11-25" });
+    expect(result.compareLabel).toBe("vs 18 – 24 Nov");
     expect(result.currentLabel).toBe("25 Nov – 1 Dec 2026");
     expect(result.current).toEqual({ from: "2026-11-25", to: "2026-12-02" });
   });

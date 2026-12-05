@@ -95,3 +95,62 @@ it("shows the first-payout empty state", () => {
   const host = render(<OverviewScreen data={overviewFixture({ emptyPayout: true })} />);
   expect(host.textContent).toContain("First payout not in yet");
 });
+
+function setInputValue(input: HTMLInputElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+it("keeps comparison dates visible when comparison is off", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} compareDefault="off" />);
+  expect(host.querySelector(".ch")).toBeNull();
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toMatch(/18 – 24 Nov/);
+  expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
+});
+
+it("keeps the last applied range until both custom dates are picked", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  act(() => {
+    host.querySelector(".filters .btn")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const customBtn = [...host.querySelectorAll(".filter-choice")].find((el) =>
+    (el.textContent ?? "").includes("Custom"),
+  );
+  act(() => {
+    customBtn?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("Last 7 Days");
+  expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
+  const start = host.querySelector('input[aria-label="Custom start date"]');
+  expect(start).toBeTruthy();
+  setInputValue(start as HTMLInputElement, "2026-11-01");
+  expect(host.textContent).toContain("Last 7 Days");
+  expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
+  const end = host.querySelector('input[aria-label="Custom end date"]');
+  setInputValue(end as HTMLInputElement, "2026-11-10");
+  expect(host.textContent).toContain("1 – 10 Nov 2026");
+  expect(host.querySelector(".chipsrow")?.textContent).toMatch(/Custom/);
+});
+
+it("labels Last 90 days and marks part weeks on the Weekly grain", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  act(() => {
+    host.querySelector(".filters .btn")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.textContent).toContain("Last 90 days");
+  expect(host.textContent).not.toContain("Last 3 months");
+  act(() => {
+    host.querySelector(".filters .btn")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const weekly = [...host.querySelectorAll(".tools .seg button")].find(
+    (item) => item.textContent === "Weekly",
+  );
+  act(() => {
+    weekly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".plot")?.textContent).toMatch(/part week/);
+});

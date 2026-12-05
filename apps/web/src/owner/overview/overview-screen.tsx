@@ -51,8 +51,13 @@ const MAIN_NAV = [
   "Compare",
 ];
 
-function presetDates(preset: OwnerDatePreset, asOf: string): string {
-  const range = comparisonRange({ preset, asOf, compare: "off" });
+function presetDates(
+  preset: OwnerDatePreset,
+  asOf: string,
+  custom?: { from: string; toInclusive: string },
+): string {
+  if (preset === "custom" && !custom) return "Pick start and end";
+  const range = comparisonRange({ preset, asOf, compare: "off", custom });
   return range.currentLabel;
 }
 
@@ -66,6 +71,9 @@ export function OverviewScreen({
   compareDefault?: "on" | "off";
 }) {
   const [preset, setPreset] = useState<OwnerDatePreset>("last_7");
+  const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>();
+  const [customDraft, setCustomDraft] = useState({ from: "", toInclusive: "" });
+  const [pickingCustom, setPickingCustom] = useState(false);
   const [compare, setCompare] = useState<"on" | "off">(compareDefault);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<OverviewCardKey>("sales");
@@ -88,9 +96,27 @@ export function OverviewScreen({
   }, [selected]);
 
   const range = useMemo(
-    () => comparisonRange({ preset, asOf: data.asOf, compare }),
-    [preset, data.asOf, compare],
+    () => comparisonRange({ preset, asOf: data.asOf, compare, custom }),
+    [preset, data.asOf, compare, custom],
   );
+
+  const applyCustom = (from: string, toInclusive: string) => {
+    if (!from || !toInclusive || from > toInclusive) return;
+    setCustom({ from, toInclusive });
+    setPreset("custom");
+    setPickingCustom(false);
+    setFiltersOpen(false);
+  };
+
+  const onPresetClick = (item: OwnerDatePreset) => {
+    if (item === "custom") {
+      setPickingCustom(true);
+      return;
+    }
+    setPreset(item);
+    setPickingCustom(false);
+    setFiltersOpen(false);
+  };
 
   const share = salesShare(data.platforms);
   const shareLabel = `${Math.round(share.zomato)}/${Math.round(share.swiggy)}`;
@@ -135,16 +161,47 @@ export function OverviewScreen({
                         key={item}
                         type="button"
                         className="filter-choice"
-                        aria-pressed={preset === item}
-                        onClick={() => {
-                          setPreset(item);
-                          setFiltersOpen(false);
-                        }}
+                        aria-pressed={
+                          item === "custom" ? preset === "custom" || pickingCustom : preset === item
+                        }
+                        onClick={() => onPresetClick(item)}
                       >
                         {OVERVIEW_PRESET_LABELS[item]}
-                        <span className="dates">{presetDates(item, data.asOf)}</span>
+                        <span className="dates">{presetDates(item, data.asOf, custom)}</span>
                       </button>
                     ))}
+                    {pickingCustom ? (
+                      <div className="filter-custom">
+                        <label>
+                          Start
+                          <input
+                            type="date"
+                            aria-label="Custom start date"
+                            value={customDraft.from}
+                            onChange={(event) => {
+                              const from = event.target.value;
+                              const next = { ...customDraft, from };
+                              setCustomDraft(next);
+                              applyCustom(next.from, next.toInclusive);
+                            }}
+                          />
+                        </label>
+                        <label>
+                          End
+                          <input
+                            type="date"
+                            aria-label="Custom end date"
+                            value={customDraft.toInclusive}
+                            onChange={(event) => {
+                              const toInclusive = event.target.value;
+                              const next = { ...customDraft, toInclusive };
+                              setCustomDraft(next);
+                              applyCustom(next.from, next.toInclusive);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
                     <label className="filter-toggle">
                       <input
                         type="checkbox"
@@ -167,13 +224,13 @@ export function OverviewScreen({
                 <b>{OVERVIEW_PRESET_LABELS[preset]}</b>
                 <span className="dates">· {range.currentLabel}</span>
               </span>
-              {compare === "off" || !range.compareLabel ? null : (
-                <span className="c">
+              {range.compareLabel ? (
+                <span className="c" data-compare-chip>
                   <CompareIcon />
                   Last Period ·{" "}
                   <span className="dates">{range.compareLabel.replace(/^vs\s/, "")}</span>
                 </span>
-              )}
+              ) : null}
             </div>
             {data.note ? (
               <div className="gap">
