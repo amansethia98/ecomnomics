@@ -334,11 +334,37 @@ export function TrendChart({
   const frame = useRef(0);
   const lastIndex = useRef<number | null>(null);
   const [pulse, setPulse] = useState(0);
+  const dotRefs = useRef<Array<SVGGElement | null>>([]);
+  const lastAt = useRef(0);
+  // Where the crosshair crosses a line: between two whole periods it follows the line;
+  // next to a gap or a part period it holds the nearest period's figure.
+  const lineY = (line: ChartLine, at: number): number | null => {
+    const f = (at - pad.left - slot / 2) / slot;
+    const i0 = Math.floor(f);
+    const whole = (i: number) =>
+      i >= 0 && i < count && line.values[i] != null && !offLine(i)
+        ? (line.values[i] as number)
+        : null;
+    const a = whole(i0);
+    const b = whole(i0 + 1);
+    if (a != null && b != null) return y(a + (b - a) * (f - i0));
+    const near = snapIndex(at, pad.left, slot, count);
+    const value = near == null ? null : line.values[near];
+    return value == null ? null : y(value);
+  };
   const place = (at: number) => {
     const cross = crossRef.current;
     if (!cross) return;
     const clamped = Math.min(width - pad.right, Math.max(pad.left, at));
+    lastAt.current = clamped;
     cross.style.transform = `translateX(${clamped.toFixed(2)}px)`;
+    lines.forEach((line, index) => {
+      const dot = dotRefs.current[index];
+      if (!dot) return;
+      const at = lineY(line, clamped);
+      dot.style.opacity = at == null ? "0" : "1";
+      if (at != null) dot.style.transform = `translateY(${at.toFixed(2)}px)`;
+    });
   };
   const go = (next: number | null, at?: number) => {
     if (next != null) place(at ?? x(next));
@@ -678,25 +704,57 @@ export function TrendChart({
             data-testid="chart-crosshair"
           >
             <line x1={0} x2={0} y1={pad.top} y2={pad.top + plotH} className="owner-chart-cursor" />
+            {tip != null ? (
+              <text
+                x={0}
+                y={11}
+                textAnchor={
+                  x(tip) < pad.left + 40
+                    ? "start"
+                    : x(tip) > width - pad.right - 40
+                      ? "end"
+                      : "middle"
+                }
+                className="owner-chart-tick owner-scrub-label"
+                data-testid="chart-scrub-label"
+              >
+                {(shortLabels ?? labels)[tip]}
+              </text>
+            ) : null}
+            {kind !== "bar" ? (
+              <g
+                className="owner-scrub-dots"
+                data-pulse={pulse > 0 ? "true" : undefined}
+                data-testid="chart-scrub-dots"
+              >
+                {lines.map((line, index) => {
+                  const at = tip == null ? null : lineY(line, lastAt.current);
+                  return (
+                    <g
+                      key={line.id}
+                      ref={(element) => {
+                        dotRefs.current[index] = element;
+                      }}
+                      style={{
+                        opacity: tip == null || at == null ? 0 : 1,
+                        transform: at == null ? undefined : `translateY(${at.toFixed(2)}px)`,
+                      }}
+                    >
+                      <circle
+                        key={pulse}
+                        cx={0}
+                        cy={0}
+                        r={4}
+                        className={`owner-scrub-dot ${tone("owner-chart", line)}`}
+                        data-testid={tip == null ? undefined : "chart-scrub-dot"}
+                      />
+                    </g>
+                  );
+                })}
+              </g>
+            ) : null}
           </g>
-          {tip != null ? (
-            <text
-              x={Math.min(width - pad.right, Math.max(pad.left, x(tip)))}
-              y={11}
-              textAnchor={
-                x(tip) < pad.left + 40
-                  ? "start"
-                  : x(tip) > width - pad.right - 40
-                    ? "end"
-                    : "middle"
-              }
-              className="owner-chart-tick owner-scrub-label"
-              data-testid="chart-scrub-label"
-            >
-              {(shortLabels ?? labels)[tip]}
-            </text>
-          ) : null}
-          {tip != null ? (
+          {tip != null && kind === "bar" ? (
             <g
               key={pulse}
               className="owner-scrub-dots"

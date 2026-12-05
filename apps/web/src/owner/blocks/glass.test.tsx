@@ -105,6 +105,10 @@ describe("glass look · charts", () => {
     expect(label()).toBe("b");
     expect(value()).toBe("20");
     expect(host.querySelectorAll("[data-testid='chart-scrub-dot']")).toHaveLength(1);
+    // The dot rides the crosshair and sits where it crosses the line.
+    const dot = host.querySelector("[data-testid='chart-scrub-dot']")
+      ?.parentElement as unknown as SVGGElement;
+    expect(dot.style.transform).toMatch(/^translateY\(\d+(\.\d+)?px\)$/);
     const cross = host.querySelector("[data-testid='chart-crosshair']") as SVGGElement;
     expect(cross.getAttribute("data-on")).toBe("true");
     expect(cross.style.transform).toMatch(/^translateX\(200(\.00)?px\)$/);
