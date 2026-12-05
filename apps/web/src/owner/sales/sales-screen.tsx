@@ -239,7 +239,8 @@ function SalesBody({ source }: { source: MetricsSource }) {
   const dataNote = note(behind, { today: data.today, hourIst: data.hourIst });
   /** The header says plainly what the figures are compared with ("Previous 90 days"). */
   const compareHeading = (kind: string, from: string, to: string) => {
-    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1;
+    // `to` is the day after the range (exclusive).
+    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
     if (kind === "previous_period") return t`Previous ${days} days`;
     if (kind === "mom") return t`Same ${days} days, a month earlier`;
     if (kind === "wow") return t`Same ${days} days, a week earlier`;

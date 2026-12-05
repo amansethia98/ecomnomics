@@ -19,18 +19,19 @@ for (const width of [1280, 390]) {
       await expect(grid.locator("[data-metric='commission_pct'] [data-platform-line]")).toHaveCount(
         2,
       );
-      // Every card is the same size.
-      const sizes = await grid
-        .locator(".owner-kpi")
-        .evaluateAll((cards) => [
-          ...new Set(
-            cards.map(
-              (c) =>
-                `${Math.round(c.getBoundingClientRect().width)}x${Math.round(c.getBoundingClientRect().height)}`,
-            ),
-          ),
-        ]);
-      expect(sizes).toHaveLength(1);
+      // Every card is the same width, and the cards in a row the same height (round 7: a
+      // row grows together when a footer wraps).
+      const rows = await grid.locator(".owner-kpi").evaluateAll((cards) => {
+        const byRow = new Map<number, string[]>();
+        for (const c of cards) {
+          const box = c.getBoundingClientRect();
+          const list = byRow.get(Math.round(box.top)) ?? [];
+          list.push(`${Math.round(box.width)}x${Math.round(box.height)}`);
+          byRow.set(Math.round(box.top), list);
+        }
+        return [...byRow.values()].map((list) => new Set(list).size);
+      });
+      for (const sizes of rows) expect(sizes).toBe(1);
       await expect(page.getByTestId("platform-compare")).toBeVisible();
       await expect(
         grid.locator("[data-metric='net_payout_paise'] [data-testid='card-note']"),
@@ -82,12 +83,20 @@ for (const width of [1280, 390]) {
       await expect(page.getByTestId("chart-tip")).toHaveCount(0);
     });
 
-    test("a settled-payout row ends with one 'Settled up to' label", async ({ page }) => {
+    test("a settled-payout row ends in dashes that say 'Settled up to'", async ({ page }) => {
       await page.goto("/owner-sales");
       await page.getByRole("button", { name: "Daily", exact: true }).click();
-      const label = page.locator("[data-trailing-gap='payout_pct']:visible").first();
-      await label.scrollIntoViewIfNeeded();
-      await expect(label).toContainText(/Settled up to \d+ Jan/);
+      if (width < 600) {
+        // The phone's period cards keep one quiet line at the end.
+        const line = page.locator("[data-trailing-gap='payout_pct']:visible").first();
+        await line.scrollIntoViewIfNeeded();
+        await expect(line).toContainText(/Settled up to \d+ Jan/);
+        return;
+      }
+      // Round 7: the table uses one empty-cell style, a dash whose reason names the date.
+      const dash = page.getByRole("button", { name: /Settled up to \d+ Jan/ }).first();
+      await dash.scrollIntoViewIfNeeded();
+      await expect(dash).toHaveText("—");
     });
 
     test("leaves the #56 cards out when the service does not have them", async ({ page }) => {

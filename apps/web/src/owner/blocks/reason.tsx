@@ -6,6 +6,19 @@ import { createPortal } from "react-dom";
 const EDGE = 8;
 const GAP = 6;
 
+/**
+ * A reason opens under its dash, so it never covers the card's title or figure above it;
+ * it goes above only when the window has no room below and does have room above.
+ */
+export function tipGoesBelow(
+  box: { top: number; bottom: number },
+  height: number,
+  room: number,
+): boolean {
+  const fitsBelow = !room || box.bottom + GAP + height <= room - EDGE;
+  return fitsBelow || box.top - GAP - height < EDGE;
+}
+
 function pointerIsMouse(event: ReactPointerEvent): boolean {
   return event.pointerType !== "touch" && event.pointerType !== "pen";
 }
@@ -122,8 +135,7 @@ export function FloatingTip({
       Math.max(EDGE, width - own.width - EDGE),
     );
     const room = window.innerHeight || document.documentElement.clientHeight || 0;
-    const fitsBelow = !room || box.bottom + GAP + own.height <= room - EDGE;
-    const below = fitsBelow || box.top - GAP - own.height < EDGE;
+    const below = tipGoesBelow(box, own.height, room);
     setPlace({ left, top: below ? box.bottom + GAP : box.top - GAP - own.height, below });
   }, [anchor, text]);
   if (typeof document === "undefined") return null;

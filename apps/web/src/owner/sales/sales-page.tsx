@@ -76,7 +76,7 @@ function pendingSource(): MetricsSource {
       restaurantName: "",
       today,
       hourIst: 12,
-      outlets: [],
+      outlets: [{ id: "pending", name: "" }],
       platforms: ["zomato", "swiggy"],
       moneyWent: null,
     } as unknown as MetricsSource["context"],

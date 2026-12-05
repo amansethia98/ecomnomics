@@ -37,22 +37,38 @@
         background-repeat: no-repeat;
       }
       .boot-side { display: none; width: 14rem; flex: none; border-right: 1px solid rgb(11 27 26 / 0.08); background: rgb(255 255 255 / 0.7); }
+      /* The first paint is the Sales screen's own loading state, box for box (title,
+         header lines, note, filter, cards, bot panel), so the app takes over without a jump. */
       .boot-main { flex: 1; min-width: 0; padding: 1rem 1rem 6rem; display: flex; flex-direction: column; gap: 1.25rem; }
       .boot-bone { display: block; border-radius: 0.5rem; background: rgb(11 27 26 / 0.07); }
+      .boot-logo { height: 1.5rem; width: 8rem; margin-bottom: -0.75rem; }
+      .boot-title { height: 1.5rem; width: 5rem; margin-bottom: 0.25rem; }
+      .boot-header { height: 5.3125rem; display: flex; flex-direction: column; gap: 0.625rem; padding-top: 0.25rem; }
+      .boot-header .boot-bone { height: 0.75rem; width: 12rem; }
+      .boot-note { height: 2.5rem; }
+      .boot-note .boot-bone { height: 0.75rem; width: 80%; }
+      .boot-filter { height: 11.5625rem; display: flex; flex-direction: column; gap: 1.875rem; padding-top: 1.25rem; }
+      .boot-filter .boot-bone { height: 2rem; width: 11rem; border-radius: 0.75rem; }
       .boot-card { border-radius: 1.25rem; border: 1px solid rgb(255 255 255 / 0.8); background: rgb(255 255 255 / 0.56); padding: 1rem; }
       .boot-panel { display: flex; align-items: center; gap: 1rem; min-height: 7.5rem; }
       .boot-well { width: 5.5rem; height: 5.5rem; border-radius: 1.75rem; flex: none; background: rgb(251 254 253 / 0.66); border: 1px solid rgb(255 255 255 / 0.7); }
       .boot-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; }
-      .boot-grid .boot-card { height: 9.5rem; }
+      .boot-grid .boot-card { height: 9.25rem; }
       @media (min-width: 768px) {
         .boot-side { display: block; }
         .boot-main { padding: 1rem 2rem 2.5rem; }
-        .boot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        .boot-logo { display: none; }
+        .boot-header { height: 2.3125rem; }
+        .boot-note { height: 1.25rem; }
+        .boot-filter { height: 3.5rem; flex-direction: row; gap: 1.5rem; }
+      }
+      @media (min-width: 1024px) {
+        .boot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1rem; }
       }
     </style>
   </head>
   <body>
-    <div id="root"><div class="boot" aria-hidden="true" data-boot="owner"><div class="boot-side"></div><div class="boot-main"><span class="boot-bone" style="height:1.75rem;width:6rem"></span><span class="boot-bone" style="height:1.5rem;width:8rem"></span><span class="boot-bone" style="height:1rem;width:18rem;max-width:100%"></span><div class="boot-card boot-panel"><span class="boot-well"></span><span class="boot-bone" style="height:0.875rem;flex:1"></span></div><div class="boot-grid"><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div></div></div></div></div>
+    <div id="root"><div class="boot" aria-hidden="true" data-boot="owner"><div class="boot-side"></div><div class="boot-main"><span class="boot-bone boot-logo"></span><span class="boot-bone boot-title"></span><div class="boot-header"><span class="boot-bone"></span></div><div class="boot-note"><span class="boot-bone"></span></div><div class="boot-filter"><span class="boot-bone"></span><span class="boot-bone"></span><span class="boot-bone"></span></div><div class="boot-grid"><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div><div class="boot-card"></div></div><div class="boot-card boot-panel"><span class="boot-well"></span><span class="boot-bone" style="height:0.875rem;flex:1"></span></div></div></div></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

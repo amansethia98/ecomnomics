@@ -111,7 +111,7 @@ describe("r7 · 9. one empty-cell style and no white band", () => {
     const table = read("apps/web/src/owner/blocks/week-table.tsx");
     expect(table).not.toContain("colSpan={series.length - gap.start}");
     expect(read("apps/web/src/owner/owner-base.css")).toMatch(
-      /\.owner-table thead \.owner-sticky \{\s*background: transparent/,
+      /\.owner-table thead th \{\s*background: linear-gradient\(var\(--owner-glass-solid\)/,
     );
   });
 });
@@ -129,5 +129,30 @@ describe("r7 · 14. the snapshot route shows the screen's own loading state", ()
     const page = read("apps/web/src/owner/sales/sales-page.tsx");
     expect(page).toContain("source={source ?? pendingSource()}");
     expect(page).not.toContain("SalesSkeleton");
+  });
+});
+
+describe("r7 · 7. a reason opens beside or under its dash, never over the card", () => {
+  it("goes below when there is room, and above only at the foot of the window", async () => {
+    const { tipGoesBelow } = await import("../blocks/reason");
+    // A dash in the middle of the window: the tip opens under it, clear of title and figure.
+    expect(tipGoesBelow({ top: 300, bottom: 316 }, 120, 900)).toBe(true);
+    // A dash near the window's foot: no room under it, so it goes above.
+    expect(tipGoesBelow({ top: 840, bottom: 856 }, 120, 900)).toBe(false);
+    // No room either way: below, so the page can scroll to it.
+    expect(tipGoesBelow({ top: 40, bottom: 56 }, 900, 900)).toBe(true);
+  });
+});
+
+describe("r7 · 15. interface guidelines on the Sales screen", () => {
+  it("keeps controls from double-tap zoom, phone fields at 16px and a 24px dash hit area", () => {
+    const css = readFileSync("apps/web/src/owner/owner-base.css", "utf8");
+    expect(css).toMatch(/touch-action: manipulation/);
+    expect(css).toMatch(
+      /@media \(max-width: 767px\) \{\s*\.ecomnomics select,\s*\.ecomnomics input \{\s*font-size: 16px/,
+    );
+    expect(css).toMatch(
+      /\.owner-dash-reason::after \{\s*content: "";\s*position: absolute;\s*inset: -0\.375rem/,
+    );
   });
 });

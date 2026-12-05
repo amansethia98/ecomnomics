@@ -69,25 +69,22 @@ for (const width of [1280, 390]) {
     }) => {
       await page.goto("/owner-sales");
       await expect(page.getByTestId("platform-compare")).toBeVisible();
+      // Round 7: the comparison folds in the flow, so the block below follows it with no
+      // transform and never overlaps it.
       const moved = await page.evaluate(async () => {
         const zomato = [...document.querySelectorAll("button")].find(
           (button) => button.textContent?.trim() === "Zomato",
         );
         const period = document.querySelector("[data-testid='period-module']") as HTMLElement;
         zomato?.click();
-        // Motion's layout animation writes only a transform on the block that moves.
-        const seen = new Set<string>();
-        for (let i = 0; i < 60; i += 1) {
+        let transform = false;
+        for (let i = 0; i < 40; i += 1) {
           await new Promise((resolve) => requestAnimationFrame(resolve));
-          for (const name of ["transform", "top", "height", "margin-top"]) {
-            const value = period.style.getPropertyValue(name);
-            if (value && value !== "none") seen.add(name);
-          }
+          if (period.style.transform && period.style.transform !== "none") transform = true;
         }
-        return [...seen];
+        return transform;
       });
-      expect(moved).toContain("transform");
-      expect(moved.every((prop) => prop === "transform")).toBe(true);
+      expect(moved).toBe(false);
       await expect(page.getByTestId("platform-compare")).toHaveCount(0);
     });
 
@@ -197,7 +194,9 @@ for (const width of [1280, 390]) {
       await expect(page.locator(".owner-chart-line-part")).toHaveCount(0);
     });
 
-    test("12 · every card's footer sits on one baseline, empty ones too", async ({ page }) => {
+    test("12 · every card's footer in a row starts on one line, empty ones too", async ({
+      page,
+    }) => {
       await page.goto("/owner-sales");
       await page.getByTestId("kpi-grid").waitFor();
       const rows = await page.evaluate(() => {
@@ -208,7 +207,8 @@ for (const width of [1280, 390]) {
           if (!foot) return null;
           byRow.set(top, [
             ...(byRow.get(top) ?? []),
-            Math.round(foot.getBoundingClientRect().bottom),
+            // Round 7: a footer may wrap, so the row lines up the footers' first line.
+            Math.round(foot.getBoundingClientRect().top),
           ]);
         }
         return [...byRow.values()];
