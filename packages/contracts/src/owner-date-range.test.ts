@@ -193,23 +193,26 @@ describe("comparisonRange preset matrix", () => {
     expect(iso(first)).toEqual({
       current: { from: "2026-11-01", to: "2026-12-01" },
       compare: { from: "2026-10-01", to: "2026-11-01" },
-      clamped: true,
+      clamped: false,
     });
-    expect(first.compareLabel).toBe("vs 1 – 31 Oct (Nov is shorter)");
+    expect(first.compareLabel).toBe("vs 1 – 31 Oct");
+    expect(first.compareLabel).not.toMatch(/shorter/);
     const monthEnd = presetRange("last_month", ASOF.monthEnd);
     expect(iso(monthEnd)).toEqual({
       current: { from: "2026-02-01", to: "2026-03-01" },
       compare: { from: "2026-01-01", to: "2026-02-01" },
-      clamped: true,
+      clamped: false,
     });
-    expect(monthEnd.compareLabel).toBe("vs 1 – 31 Jan (Feb is shorter)");
+    expect(monthEnd.compareLabel).toBe("vs 1 – 31 Jan");
+    expect(monthEnd.compareLabel).not.toMatch(/shorter/);
     const monday = presetRange("last_month", ASOF.monday);
     expect(iso(monday)).toEqual({
       current: { from: "2026-10-01", to: "2026-11-01" },
       compare: { from: "2026-09-01", to: "2026-10-01" },
-      clamped: true,
+      clamped: false,
     });
-    expect(monday.compareLabel).toBe("vs 1 – 30 Sep (Sep is shorter)");
+    expect(monday.compareLabel).toBe("vs 1 – 30 Sep");
+    expect(monday.compareLabel).not.toMatch(/shorter/);
     expect(iso(presetRange("last_month", ASOF.sunday))).toEqual(iso(monday));
     expect(iso(presetRange("last_month", ASOF.leap))).toEqual({
       current: { from: "2028-01-01", to: "2028-02-01" },

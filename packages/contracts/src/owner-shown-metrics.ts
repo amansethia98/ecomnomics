@@ -409,15 +409,13 @@ function resolvePresetRange(input: ComparisonRangeInput): ComparisonRangeResult 
   let clamped = false;
   // "Same weekdays" only for Latest day, Last 7 days, and Last week (Engineer, 6 Dec QC).
   // Last 30 / 90 days and Custom use the previous equal-length block. This month so far
-  // keeps same day numbers. Last month compares with the full previous calendar month.
+  // keeps same day numbers; the clamp label applies only when day numbers are cut.
+  // Last month compares with the full previous calendar month and never adds a clamp note.
   if (input.preset === "latest_day") {
     compare = { from: addIsoDays(current.from, -7), to: addIsoDays(current.to, -7) };
   } else if (input.preset === "last_month") {
     const previousStart = previousMonthStart(current.from);
     compare = { from: previousStart, to: current.from };
-    clamped =
-      daysBetween(current.from, current.to).length !==
-      daysBetween(previousStart, current.from).length;
   } else if (input.preset === "this_month") {
     const mapped = sameDayNumbersLastMonth(current.from, current.to);
     compare = mapped.range;

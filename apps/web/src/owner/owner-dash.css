@@ -796,7 +796,7 @@
   font-weight: 600;
   color: #2d4543;
 }
-.owner-dash .card {
+.owner-dash .card:has(.card-hit) {
   cursor: pointer;
 }
 .owner-dash .card:focus-visible,
@@ -1002,10 +1002,10 @@
   cursor: pointer;
   appearance: none;
 }
-.owner-dash .card .t,
-.owner-dash .card .v,
-.owner-dash .card .ch,
-.owner-dash .card .empty {
+.owner-dash .card:has(.card-hit) .t,
+.owner-dash .card:has(.card-hit) .v,
+.owner-dash .card:has(.card-hit) .ch,
+.owner-dash .card:has(.card-hit) .empty {
   pointer-events: none;
   position: relative;
   z-index: 0;

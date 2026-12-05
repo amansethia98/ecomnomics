@@ -75,6 +75,13 @@ const GRAIN_LABELS: Record<TrendGrain, string> = {
   month: "Monthly",
 };
 
+const TREND_CARD_KEYS = ["sales", "orders", "aov"] as const;
+type TrendCardKey = (typeof TREND_CARD_KEYS)[number];
+
+function isTrendCard(key: OverviewCardKey): key is TrendCardKey {
+  return (TREND_CARD_KEYS as readonly string[]).includes(key);
+}
+
 export function trendSubtitle(metric: TrendMetric, grain: TrendGrain): string {
   return `${METRIC_LABELS[metric]} · ${GRAIN_LABELS[grain]} view`;
 }
@@ -108,9 +115,7 @@ export function OverviewScreen({
   }, []);
 
   useEffect(() => {
-    if (selected === "sales" || selected === "orders" || selected === "aov") {
-      setMetric(selected);
-    }
+    if (isTrendCard(selected)) setMetric(selected);
   }, [selected]);
 
   const range = useMemo(
@@ -142,8 +147,9 @@ export function OverviewScreen({
   const subtitle = trendSubtitle(metric, grain);
 
   const onCard = (card: OverviewCard) => {
+    if (!isTrendCard(card.key)) return;
     setSelected(card.key);
-    if (card.key === "sales" || card.key === "orders" || card.key === "aov") setMetric(card.key);
+    setMetric(card.key);
   };
 
   return (
@@ -258,7 +264,7 @@ export function OverviewScreen({
                   <OverviewCardView
                     key={card.key}
                     card={card}
-                    selected={selected === card.key}
+                    selected={isTrendCard(card.key) && selected === card.key}
                     compareOff={compare === "off" || range.compareOff}
                     noEarlier={range.compareLabel === "No earlier data to compare"}
                     onSelect={() => onCard(card)}
@@ -274,7 +280,7 @@ export function OverviewScreen({
                   <OverviewCardView
                     key={card.key}
                     card={card}
-                    selected={selected === card.key}
+                    selected={isTrendCard(card.key) && selected === card.key}
                     compareOff={compare === "off" || range.compareOff}
                     noEarlier={range.compareLabel === "No earlier data to compare"}
                     onSelect={() => onCard(card)}
@@ -414,13 +420,15 @@ function OverviewCardView({
   const empty = card.empty === "no-payout" || card.empty === "add-in-settings";
   return (
     <div className={`card${selected ? " sel" : ""}`} data-card={card.key}>
-      <button
-        type="button"
-        className="card-hit"
-        aria-pressed={selected}
-        aria-label={card.label}
-        onClick={onSelect}
-      />
+      {isTrendCard(card.key) ? (
+        <button
+          type="button"
+          className="card-hit"
+          aria-pressed={selected}
+          aria-label={card.label}
+          onClick={onSelect}
+        />
+      ) : null}
       <div className="t">
         {card.label}
         {card.waiting && !empty ? (

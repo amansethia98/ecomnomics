@@ -185,20 +185,9 @@ it("labels Trends as AOV and follows the grain for Platform and Outlet", () => {
   expect(host.querySelector(".ps")?.textContent).toBe("Platform · Weekly view");
 });
 
-it("lets every figure card be focused, selected, and underlined", () => {
+it("lets Sales, Orders and AOV be focused, selected, and underlined", () => {
   const host = render(<OverviewScreen data={overviewFixture()} />);
-  const keys = [
-    "sales",
-    "orders",
-    "aov",
-    "net_payout",
-    "ad_spend",
-    "platform_charges",
-    "discounts",
-    "refunds",
-    "cancelled_payout",
-    "payout_pct",
-  ];
+  const keys = ["sales", "orders", "aov"] as const;
   for (const key of keys) {
     const card = host.querySelector(`[data-card=${key}]`);
     const hit = host.querySelector(`[data-card=${key}] .card-hit`);
@@ -213,4 +202,36 @@ it("lets every figure card be focused, selected, and underlined", () => {
     expect(hit?.getAttribute("aria-pressed")).toBe("true");
     expect(document.activeElement).toBe(hit);
   }
+  expect(host.querySelector(".ps")?.textContent).toMatch(/AOV/i);
+});
+
+it("does not give the seven non-trend cards a button role or selection", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const keys = [
+    "net_payout",
+    "ad_spend",
+    "platform_charges",
+    "discounts",
+    "refunds",
+    "cancelled_payout",
+    "payout_pct",
+  ];
+  for (const key of keys) {
+    const card = host.querySelector(`[data-card=${key}]`);
+    expect(card, key).toBeTruthy();
+    expect(card?.querySelector(".card-hit"), key).toBeNull();
+    expect(card?.className, key).not.toContain("sel");
+    expect(card?.getAttribute("role"), key).not.toBe("button");
+    expect(card?.getAttribute("aria-pressed"), key).toBeNull();
+    const roles = [...(card?.querySelectorAll('[role="button"], button') ?? [])].filter(
+      (el) => !el.classList.contains("i"),
+    );
+    expect(roles, key).toEqual([]);
+    act(() => {
+      card?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(card?.className, key).not.toContain("sel");
+  }
+  expect(host.querySelector("[data-card=sales]")?.className).toContain("sel");
+  expect(host.querySelector(".ps")?.textContent).toMatch(/Sales/i);
 });
