@@ -4,21 +4,9 @@
  * `ownerLooks` / `OWNER_LOOK`), so one change there restyles every owner screen.
  */
 @font-face {
-  font-family: "Geist Variable";
-  src: url("/fonts/geist-latin-wght.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Inter Variable";
-  src: url("/fonts/inter-latin-opsz-wght.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Plus Jakarta Sans Variable";
-  src: url("/fonts/plus-jakarta-sans-latin-wght.woff2") format("woff2-variations");
-  font-weight: 200 800;
+  font-family: "Figtree Variable";
+  src: url("/fonts/figtree-latin-wght.woff2") format("woff2-variations");
+  font-weight: 400 700;
   font-display: swap;
 }
 
@@ -29,8 +17,10 @@ div.ecomnomics {
   background-repeat: no-repeat;
   color: var(--owner-ink);
   font-family: var(--owner-font-body);
-  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
+  /* Tabular figures for every number on the owner screens, so widths never jump. */
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
 }
 .ecomnomics .owner-title,
 .ecomnomics .owner-kpi-value,
@@ -46,9 +36,7 @@ div.ecomnomics {
 .ecomnomics .owner-table,
 .ecomnomics .owner-chart-tick {
   font-variant-numeric: tabular-nums;
-  font-feature-settings:
-    "tnum" 1,
-    "cv11" 1;
+  font-feature-settings: "tnum" 1;
 }
 
 /* Frosted surfaces. Few of them: the sidebar, one panel per block. */

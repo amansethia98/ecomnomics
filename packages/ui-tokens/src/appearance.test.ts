@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import type { ColorTokens, OwnerLookId } from "./index.js";
@@ -8,6 +8,7 @@ import {
   darkTokens,
   lightTokens,
   normalizeAppearancePreference,
+  OWNER_FONT,
   OWNER_LOOK,
   ownerLooks,
   persistAppearancePreference,
@@ -371,5 +372,29 @@ describe("owner looks", () => {
     const css = renderTokensCss();
     const shell = css.slice(css.indexOf(".ecomnomics {\n  --owner-font-display"));
     expect(shell).toContain(`--owner-accent: ${ownerLooks[OWNER_LOOK].accent};`);
+  });
+});
+
+describe("owner font", () => {
+  it("is one token, Figtree, used by every look for headings, figures and body", () => {
+    expect(OWNER_FONT).toContain("Figtree");
+    for (const look of Object.values(ownerLooks)) {
+      expect(look.fontDisplay).toBe(OWNER_FONT);
+      expect(look.fontBody).toBe(OWNER_FONT);
+    }
+  });
+
+  it("ships only the Figtree file and its licence, with tabular figures on for the owner screens", () => {
+    const fonts = readdirSync(
+      fileURLToPath(new URL("../../../apps/web/public/fonts", import.meta.url)),
+    );
+    expect(fonts.sort()).toEqual(["FONTS.md", "OFL-Figtree.txt", "figtree-latin-wght.woff2"]);
+    const css = readFileSync(
+      fileURLToPath(new URL("../../../apps/web/src/owner/owner-glass.css", import.meta.url)),
+      "utf8",
+    );
+    expect(css.match(/@font-face/g)).toHaveLength(1);
+    expect(css).toContain("/fonts/figtree-latin-wght.woff2");
+    expect(css).toMatch(/div\.ecomnomics \{[^}]*font-feature-settings: "tnum" 1/);
   });
 });

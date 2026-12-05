@@ -94,6 +94,35 @@ describe("Sales screen · the figures", () => {
     }
   });
 
+  it("the two-value cards show only the arrow and the change; single-value cards keep 'vs last period'", async () => {
+    const host = await renderScreen(salesFixtureSource());
+    for (const key of ["charges_pct", "commission_pct", "avg_discount_per_order_paise"]) {
+      const deltas = card(host, key)?.querySelectorAll("[data-testid='card-delta']") ?? [];
+      expect(deltas.length, key).toBe(2);
+      for (const one of deltas) expect(one.textContent, key).not.toContain("vs ");
+    }
+    const sales = card(host, SALES_KEY)?.querySelector("[data-testid='card-delta']");
+    expect(sales?.textContent).toContain("vs last period");
+  });
+
+  it("both values of a two-value card are one size, 24px, and stack, never shrink", () => {
+    const css = readFileSync("apps/web/src/owner/owner-base.css", "utf8");
+    expect(css).toMatch(/\.owner-kpi-line \{[^}]*font-size: 1\.5rem/);
+    // One rule sizes both values, so they cannot differ.
+    expect(css.match(/^\.ecomnomics \.owner-kpi-line \{[^}]*font-size/gm)).toHaveLength(1);
+    expect(css).toMatch(/\.owner-kpi\[data-pair\] \.owner-kpi-hero \{[^}]*grid-row: 2 \/ 4/);
+    // A narrow card never gets a smaller font: the stack keeps the same size.
+    expect(css).not.toMatch(/data-pair\][^}]*font-size/);
+  });
+
+  it("Payout has no hole: with no change to show it says so quietly in the change row", async () => {
+    const host = await renderScreen(salesFixtureSource());
+    const payout = card(host, "net_payout_paise");
+    expect(payout?.querySelector("[data-testid='card-delta']")).toBeNull();
+    expect(payout?.querySelector(".owner-kpi-change")?.textContent).toBe("Still settling");
+    expect(payout?.querySelector("[data-testid='share-bar']")).toBeNull();
+  });
+
   it("Payout has no share bar (the service gives one all-platform total)", async () => {
     const host = await renderScreen(salesFixtureSource());
     const payout = card(host, "net_payout_paise");

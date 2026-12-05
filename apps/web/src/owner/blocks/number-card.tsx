@@ -48,6 +48,7 @@ export function NumberCard({
   compareName,
   note,
   share,
+  changeNote,
 }: {
   label: string;
   metricKey: string;
@@ -62,6 +63,8 @@ export function NumberCard({
   note?: string;
   /** Draw a thin Zomato/Swiggy share bar under the total when both have a figure. */
   share?: boolean;
+  /** Said quietly in the change row when the card has no change to show, e.g. "Still settling". */
+  changeNote?: string;
 }) {
   const { t } = useLingui();
   const picked = pickValue(values, metricKey, platform);
@@ -115,6 +118,7 @@ export function NumberCard({
           unit={unit}
           lowerIsBetter={LOWER_IS_BETTER.has(metricKey)}
           compareName={compareName}
+          brief={brief}
         />
       ) : (
         <NoEarlierData brief={brief} />
@@ -122,7 +126,7 @@ export function NumberCard({
     ) : null;
 
   return (
-    <article className="owner-kpi" data-metric={metricKey}>
+    <article className="owner-kpi" data-metric={metricKey} data-pair={pair ? "" : undefined}>
       <h3 className="owner-kpi-label">{label}</h3>
       <div className="owner-kpi-hero">
         {pair ? (
@@ -138,12 +142,12 @@ export function NumberCard({
                   role="img"
                   aria-label={value.platform === "swiggy" ? names.swiggy : names.zomato}
                 />
-                {formatValue(value)}
+                <Figure value={value} className="owner-kpi-line-figure" />
               </li>
             ))}
           </ul>
         ) : (
-          <Hero value={single} />
+          <Figure value={single} className="owner-kpi-value" testId="card-value" />
         )}
       </div>
       <div className="owner-kpi-change">
@@ -154,7 +158,12 @@ export function NumberCard({
             ))}
           </ul>
         ) : single ? (
-          change(delta, single.unit)
+          (change(delta, single.unit) ??
+          (changeNote && okNumber(single) != null ? (
+            <p className="owner-quiet" data-testid="change-note">
+              {changeNote}
+            </p>
+          ) : null))
         ) : null}
       </div>
       <div className="owner-kpi-bar">
@@ -197,12 +206,21 @@ export function NumberCard({
 }
 
 /**
- * The hero number: one size on every card. If the full figure would not fit the
- * card it falls back to the short form (₹4.8L), never to a smaller font.
+ * A figure that fits its box: the full number, or the short form (₹4.8L) when the
+ * full one would not fit, and never a smaller font. The hero and each value of a
+ * two-value card use it.
  */
-function Hero({ value }: { value: OwnerMetricValue | null }) {
+function Figure({
+  value,
+  className,
+  testId,
+}: {
+  value: OwnerMetricValue | null;
+  className: string;
+  testId?: string;
+}) {
   const full = formatValue(value);
-  const frame = useRef<HTMLDivElement>(null);
+  const frame = useRef<HTMLSpanElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
   const [short, setShort] = useState(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-measure when the text changes
@@ -218,18 +236,18 @@ function Hero({ value }: { value: OwnerMetricValue | null }) {
     return () => watch.disconnect();
   }, [full]);
   return (
-    <div ref={frame} className="owner-kpi-hero-frame">
-      <p className="owner-kpi-value tabular-nums" data-testid="card-value">
+    <span ref={frame} className="owner-kpi-hero-frame">
+      <span className={`${className} tabular-nums`} data-testid={testId}>
         {okNumber(value) == null ? <Dash /> : short ? formatCompactValue(value) : full}
-      </p>
+      </span>
       <span
         ref={measure}
-        className="owner-kpi-ruler owner-kpi-value tabular-nums"
+        className={`owner-kpi-ruler ${className} tabular-nums`}
         aria-hidden="true"
       >
         {full}
       </span>
-    </div>
+    </span>
   );
 }
 
@@ -256,11 +274,14 @@ function DeltaLine({
   unit,
   lowerIsBetter,
   compareName,
+  brief = false,
 }: {
   delta: OwnerMetricDelta;
   unit: string;
   lowerIsBetter: boolean;
   compareName?: string;
+  /** Arrow and change only, no comparison words: for the two-value cards. */
+  brief?: boolean;
 }) {
   const { t } = useLingui();
   // No figure on either side is no change at all, never a change from zero.
@@ -279,11 +300,13 @@ function DeltaLine({
   // The service sends a fraction (-0.31 is -31%). Ratios change in points.
   const amount =
     unit === "pct"
-      ? t`${formatNumber(Math.abs(change), "count")} pts`
+      ? `${formatNumber(Math.abs(change), "count")} ${t`pts`}`
       : delta.deltaPct != null
         ? formatNumber(Math.abs(delta.deltaPct) * 100, "pct")
         : formatNumber(Math.abs(change), unit);
   const text = change === 0 ? t`No change` : `${sign}${amount}`;
+  // In the narrow two-value card the unit word gives way; the sign and arrow carry the change.
+  const [figure, unitWord] = brief && unit === "pct" ? text.split(" ") : [text, ""];
   return (
     <p className="owner-kpi-delta tabular-nums" data-testid="card-delta">
       <span
@@ -294,9 +317,12 @@ function DeltaLine({
         ) : (
           <ArrowDownRight aria-hidden="true" className="size-3.5" />
         )}
-        {text}
+        {figure}
+        {unitWord ? <span className="owner-kpi-pts">{`\u00a0${unitWord}`}</span> : null}
       </span>
-      <span className="owner-quiet owner-kpi-vs">{compareName ?? t`vs last period`}</span>
+      {brief ? null : (
+        <span className="owner-quiet owner-kpi-vs">{compareName ?? t`vs last period`}</span>
+      )}
     </p>
   );
 }

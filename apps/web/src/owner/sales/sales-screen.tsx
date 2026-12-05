@@ -91,6 +91,11 @@ function SalesBody({ source }: { source: MetricsSource }) {
       ? t`Zomato ops sales + Swiggy net sales`
       : undefined;
 
+  // The change on settled payouts waits until every platform has settled the whole window.
+  const settling =
+    filter.compare !== "none" &&
+    compare != null &&
+    !(deltas ?? []).some((delta) => delta.key === "net_payout_paise");
   const combinedAov = values.some((value) => value.key === "aov_paise" && value.platform === "all");
   const aovNote = combinedAov ? t`Total sales ÷ orders` : undefined;
 
@@ -199,7 +204,12 @@ function SalesBody({ source }: { source: MetricsSource }) {
             { key: "ad_spend_paise", label: t`Ad spend`, share: true },
           ],
           [
-            { key: "net_payout_paise", label: t`Payout`, note: payoutNote },
+            {
+              key: "net_payout_paise",
+              label: t`Payout`,
+              note: payoutNote,
+              changeNote: settling ? t`Still settling` : undefined,
+            },
             { key: "avg_discount_per_order_paise", label: t`Discount per order` },
             { key: "charges_pct", label: t`Platform charges %` },
             { key: "commission_pct", label: t`Commission %` },

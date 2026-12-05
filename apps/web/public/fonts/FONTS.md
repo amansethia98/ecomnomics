@@ -1,10 +1,12 @@
 # Owner app fonts
 
-Self-hosted variable fonts (Latin subset, from Fontsource), all under the SIL Open Font License 1.1.
+The owner screens use one font, **Figtree**, for headings, figures and body text.
 
-- Geist, Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font)
-- Inter, Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
-- Plus Jakarta Sans, Copyright 2020 The Plus Jakarta Sans Project Authors (https://github.com/tokotype/PlusJakartaSans)
+- `figtree-latin-wght.woff2` is a Latin variable subset (weights 400 to 700, about 18 kB): basic Latin,
+  Latin-1, common punctuation, the rupee sign (U+20B9) and the euro sign, with the `tnum` (tabular
+  figures) feature kept. Made with fontTools from the Google Fonts release of Figtree.
+- Figtree is Copyright 2022 The Figtree Project Authors (https://github.com/erikdkennedy/figtree),
+  licensed under the SIL Open Font License 1.1. The licence text is in `OFL-Figtree.txt`.
 
-License text: https://openfontlicense.org (OFL-1.1). Which one the owner screens use is set in
-`packages/ui-tokens/src/index.ts` (`OWNER_LOOK`).
+The font is a single token: `OWNER_FONT` in `packages/ui-tokens/src/index.ts`. To switch, change that
+value and the `@font-face` at the top of `apps/web/src/owner/owner-glass.css`.

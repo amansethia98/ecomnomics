@@ -528,6 +528,13 @@ export const ownerPalette = {
 } as const;
 
 /**
+ * The one font the owner screens use, for headings, figures and body alike. Self-hosted
+ * Figtree (OFL), a Latin variable subset with the rupee sign, in apps/web/public/fonts.
+ * To switch fonts, change this value and the @font-face in owner-glass.css.
+ */
+export const OWNER_FONT = '"Figtree Variable", "Figtree", system-ui, sans-serif';
+
+/**
  * The owner app's look, in one place. Every font, colour, glass surface and chart
  * colour the owner screens draw comes from these tokens, as `--owner-*` CSS
  * variables, so picking another look is changing `OWNER_LOOK` (or a value below)
@@ -576,8 +583,8 @@ const glassShadow =
 export const ownerLooks = {
   frost: {
     name: "Frost",
-    fontDisplay: '"Geist Variable", "Geist", system-ui, sans-serif',
-    fontBody: '"Geist Variable", "Geist", system-ui, sans-serif',
+    fontDisplay: OWNER_FONT,
+    fontBody: OWNER_FONT,
     bg: "#eaf0fa",
     backdrop:
       "radial-gradient(60% 50% at 10% 0%, #c6dafe 0%, transparent 70%), radial-gradient(50% 45% at 92% 6%, #e2d7ff 0%, transparent 70%), radial-gradient(60% 50% at 70% 100%, #c8eeff 0%, transparent 70%), linear-gradient(#f3f7fd, #e8eef9)",
@@ -603,8 +610,8 @@ export const ownerLooks = {
   },
   aurora: {
     name: "Aurora",
-    fontDisplay: '"Inter Variable", "Inter", system-ui, sans-serif',
-    fontBody: '"Inter Variable", "Inter", system-ui, sans-serif',
+    fontDisplay: OWNER_FONT,
+    fontBody: OWNER_FONT,
     bg: "#e7f3f0",
     backdrop:
       "radial-gradient(55% 50% at 8% 4%, #bfeade 0%, transparent 70%), radial-gradient(50% 45% at 95% 10%, #ffdcc7 0%, transparent 70%), radial-gradient(60% 55% at 60% 100%, #cde5f7 0%, transparent 70%), linear-gradient(#f1f8f6, #e5f1ee)",
@@ -630,8 +637,8 @@ export const ownerLooks = {
   },
   peony: {
     name: "Peony",
-    fontDisplay: '"Plus Jakarta Sans Variable", "Plus Jakarta Sans", system-ui, sans-serif',
-    fontBody: '"Inter Variable", "Inter", system-ui, sans-serif',
+    fontDisplay: OWNER_FONT,
+    fontBody: OWNER_FONT,
     bg: "#f5eef3",
     backdrop:
       "radial-gradient(55% 50% at 6% 2%, #f6d2e1 0%, transparent 70%), radial-gradient(50% 45% at 94% 8%, #dcd2fa 0%, transparent 70%), radial-gradient(60% 55% at 65% 100%, #ffe6c0 0%, transparent 70%), linear-gradient(#faf4f8, #f3eaf1)",

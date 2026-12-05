@@ -10,6 +10,8 @@ export interface KpiSpec {
   note?: string;
   /** Show a Zomato/Swiggy share bar under the total. */
   share?: boolean;
+  /** Said quietly when the card has no change to show. */
+  changeNote?: string;
 }
 
 /**
@@ -61,6 +63,7 @@ export function KpiGrid({
             compareName={compareName}
             note={card.note}
             share={card.share}
+            changeNote={card.changeNote}
           />
         ))}
     </section>
