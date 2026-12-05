@@ -210,6 +210,15 @@ export const DERIVED_METRIC_KEYS = [
   "fees_incl_gst_paise",
   "ops_aov_paise",
   "gross_aov_paise",
+  "charges_pct",
+  "commission_pct",
+  "avg_discount_per_order_paise",
+  "ad_days",
+  "avg_ad_spend_per_ad_day_paise",
+  "ad_day_sales_paise",
+  "non_ad_day_sales_paise",
+  "weekday_sales_paise",
+  "weekend_sales_paise",
 ] as const;
 
 const METRIC_KEY_SET = new Set<string>(METRIC_KEYS);

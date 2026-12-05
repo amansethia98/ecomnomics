@@ -1,4 +1,4 @@
-import { addIsoDays, daysBetween } from "./metric-dates.js";
+import { addIsoDays, daysBetween, isoWeekday } from "./metric-dates.js";
 import type {
   AggregationKind,
   MetricAccuracy,
@@ -134,6 +134,9 @@ export function rollupMetrics(
     DERIVED_RATIOS.some((item) => keep(item.key) || keep("burn_pct") || keep("fees_incl_gst_paise"))
   ) {
     values.push(...derivedPayouts(platform, index).filter((value) => keep(value.key)));
+  }
+  if (platform !== "combined" && DERIVED_FIGURE_KEYS.some((key) => keep(key))) {
+    values.push(...derivedFigures(platform, index).filter((value) => keep(value.key)));
   }
   return applyPayout(
     { basis: query.basis, from: query.from, to: query.to, provisional, values },
@@ -834,6 +837,150 @@ function feeSum(platform: MetricPlatform, index: DayIndex): RollupValue {
     missingDays: missing,
     status: "ok",
   };
+}
+
+/**
+ * Stage 5 figures rebuilt from stored day facts. Each is per platform. A day
+ * whose inputs are not all stored is left out and listed as missing; it never
+ * counts as a zero day.
+ */
+export const DERIVED_FIGURE_KEYS = [
+  "charges_pct",
+  "commission_pct",
+  "avg_discount_per_order_paise",
+  "ad_days",
+  "avg_ad_spend_per_ad_day_paise",
+  "ad_day_sales_paise",
+  "non_ad_day_sales_paise",
+  "weekday_sales_paise",
+  "weekend_sales_paise",
+] as const;
+
+const CHARGE_PARTS = ["commission_paise", "platform_fees_paise", "taxes_paise"] as const;
+
+function derivedFigures(platform: MetricPlatform, index: DayIndex): RollupValue[] {
+  const values: RollupValue[] = [];
+  values.push(chargesPct(platform, index));
+  values.push(
+    divideParts(
+      shell("commission_pct", platform, "pct", "ratio", "exact", index.days),
+      index,
+      platform,
+      "commission_paise",
+      "gross_sales_paise",
+      true,
+    ),
+  );
+  values.push(
+    divideParts(
+      shell("avg_discount_per_order_paise", platform, "paise", "ratio", "exact", index.days),
+      index,
+      platform,
+      "discount_paise",
+      "delivered_orders",
+      false,
+    ),
+  );
+  values.push(...adDayFigures(platform, index));
+  values.push(...dayTypeSales(platform, index));
+  return values;
+}
+
+function chargesPct(platform: MetricPlatform, index: DayIndex): RollupValue {
+  const base = shell("charges_pct", platform, "pct", "ratio", "exact", index.days);
+  let charges = 0;
+  let sales = 0;
+  let covered = 0;
+  const missing: string[] = [];
+  for (const day of index.days) {
+    const parts = CHARGE_PARTS.map((key) => fact(index, platform, day, key));
+    const gross = fact(index, platform, day, "gross_sales_paise");
+    if (gross == null || parts.some((value) => value == null)) {
+      missing.push(day);
+      continue;
+    }
+    charges += parts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+    sales += gross;
+    covered += 1;
+  }
+  if (covered === 0 || sales === 0) {
+    return { ...base, value: null, coverageDays: covered, missingDays: missing, status: "ok" };
+  }
+  return {
+    ...base,
+    value: round4((charges / sales) * 100),
+    coverageDays: covered,
+    missingDays: missing,
+    status: "ok",
+  };
+}
+
+function adDayFigures(platform: MetricPlatform, index: DayIndex): RollupValue[] {
+  let adDays = 0;
+  let spend = 0;
+  let adSales = 0;
+  let plainSales = 0;
+  let covered = 0;
+  const missing: string[] = [];
+  for (const day of index.days) {
+    const daySpend = fact(index, platform, day, "ad_spend_paise");
+    const gross = fact(index, platform, day, "gross_sales_paise");
+    if (daySpend == null || gross == null) {
+      missing.push(day);
+      continue;
+    }
+    covered += 1;
+    if (daySpend > 0) {
+      adDays += 1;
+      spend += daySpend;
+      adSales += gross;
+    } else {
+      plainSales += gross;
+    }
+  }
+  const make = (key: string, unit: MetricUnit, value: number | null): RollupValue => ({
+    ...shell(key, platform, unit, "ratio", "exact", index.days),
+    value: covered === 0 ? null : value,
+    coverageDays: covered,
+    missingDays: missing,
+    status: "ok",
+  });
+  return [
+    make("ad_days", "count", adDays),
+    make("avg_ad_spend_per_ad_day_paise", "paise", adDays === 0 ? null : round4(spend / adDays)),
+    make("ad_day_sales_paise", "paise", round4(adSales)),
+    make("non_ad_day_sales_paise", "paise", round4(plainSales)),
+  ];
+}
+
+function dayTypeSales(platform: MetricPlatform, index: DayIndex): RollupValue[] {
+  const totals = { weekday: 0, weekend: 0 };
+  const covered = { weekday: 0, weekend: 0 };
+  const missing = { weekday: [] as string[], weekend: [] as string[] };
+  for (const day of index.days) {
+    const weekday = isoWeekday(day);
+    const type = weekday === 0 || weekday === 6 ? "weekend" : "weekday";
+    const gross = fact(index, platform, day, "gross_sales_paise");
+    if (gross == null) {
+      missing[type].push(day);
+      continue;
+    }
+    totals[type] += gross;
+    covered[type] += 1;
+  }
+  return (["weekday", "weekend"] as const).map((type) => {
+    const days = index.days.filter((day) => {
+      const weekday = isoWeekday(day);
+      return (weekday === 0 || weekday === 6) === (type === "weekend");
+    });
+    return {
+      ...shell(`${type}_sales_paise`, platform, "paise", "sum", "exact", days),
+      value: covered[type] === 0 ? null : round4(totals[type]),
+      coverageDays: covered[type],
+      missingDays: missing[type],
+      status: "ok" as const,
+    };
+  });
 }
 
 function settlementValues(platform: RollupQuery["platform"], days: string[]): RollupValue[] {
