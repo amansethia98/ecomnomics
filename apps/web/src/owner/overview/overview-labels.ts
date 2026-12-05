@@ -16,7 +16,7 @@ const MONTHS = [
   "Dec",
 ] as const;
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-const WEEKDAY_INITIAL = ["S", "M", "T", "W", "T", "F", "S"] as const;
+const WEEKDAY_SHORT = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"] as const;
 
 const METRIC_LABELS: Record<TrendMetric, string> = {
   sales: "Sales",
@@ -59,7 +59,7 @@ export function mondayOf(iso: string): string {
 
 export type AxisLabel = { primary: string; secondary: string | null };
 
-/** Daily: '25 Nov' over 'Wed' on desktop; day number over the weekday initial at 390. Year only when the range crosses a year. */
+/** Daily: '25 Nov' over 'Wed' on desktop; day number over the two-letter weekday (Mo, Tu, …) at 390. Year only when the range crosses a year. */
 export function dailyAxisLabel(
   iso: string,
   options: { narrow: boolean; withYear: boolean },
@@ -69,7 +69,7 @@ export function dailyAxisLabel(
   if (options.narrow) {
     return {
       primary: options.withYear ? `${day} ${MONTHS[month - 1]} ${year}` : String(day),
-      secondary: WEEKDAY_INITIAL[weekday] ?? "",
+      secondary: WEEKDAY_SHORT[weekday] ?? "",
     };
   }
   const date = options.withYear
@@ -78,25 +78,42 @@ export function dailyAxisLabel(
   return { primary: date, secondary: WEEKDAYS[weekday] ?? "" };
 }
 
-/** Weekly Mon–Sun range, e.g. '16–22 Nov', with 'part week' when the bucket is partial. */
+/** Weekly Mon–Sun range, e.g. '16–22 Nov'. A part week ends at the last day with data, e.g. '30 Nov – 1 Dec' over 'part week'. */
 export function weeklyAxisLabel(
   monday: string,
-  options: { part: boolean; withYear: boolean },
+  options: { part: boolean; withYear: boolean; toInclusive?: string },
 ): AxisLabel {
-  const sunday = addIsoDays(monday, 6);
-  const raw = formatOwnerDateRange(monday, sunday, options.withYear ? "always" : "never");
+  const end = options.part && options.toInclusive ? options.toInclusive : addIsoDays(monday, 6);
+  const raw = formatOwnerDateRange(monday, end, options.withYear ? "always" : "never");
   return {
-    primary: options.withYear ? raw : raw.replace(/ – /g, "–"),
+    primary: options.part || options.withYear ? raw : raw.replace(/ – /g, "–"),
     secondary: options.part ? "part week" : null,
   };
 }
 
-/** Monthly: 'Nov 2026', with 'so far' for the month that contains asOf. */
-export function monthlyAxisLabel(yearMonth: string, options: { asOf: string }): AxisLabel {
+/**
+ * Monthly: 'Nov 2026' for a complete month. A so-far month uses the dates through the
+ * data end: '1 Dec' when only that day is in, or '1 – 15 Dec' when it runs further, over 'so far'.
+ */
+export function monthlyAxisLabel(
+  yearMonth: string,
+  options: { asOf: string; toInclusive?: string },
+): AxisLabel {
   const [year = 0, month = 1] = yearMonth.split("-").map(Number);
+  const soFar = options.asOf.startsWith(yearMonth);
+  if (!soFar) {
+    return { primary: `${MONTHS[month - 1]} ${year}`, secondary: null };
+  }
+  const from = `${yearMonth}-01`;
+  const endCandidate = options.toInclusive?.startsWith(yearMonth)
+    ? options.toInclusive
+    : options.asOf;
+  const monthEndDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const monthEnd = `${yearMonth}-${String(monthEndDay).padStart(2, "0")}`;
+  const to = endCandidate > monthEnd ? monthEnd : endCandidate;
   return {
-    primary: `${MONTHS[month - 1]} ${year}`,
-    secondary: options.asOf.startsWith(yearMonth) ? "so far" : null,
+    primary: formatOwnerDateRange(from, to, "never"),
+    secondary: "so far",
   };
 }
 
@@ -149,4 +166,45 @@ export function trendSubtitle(input: {
   return parts.join(" · ");
 }
 
-export { GRAIN_LABELS, METRIC_LABELS };
+/** Inclusive daily slice used to feed the chart for a grain's own history window. */
+export function sliceDaily<T extends { date: string }>(
+  daily: readonly T[],
+  fromInclusive: string,
+  toInclusive: string,
+): T[] {
+  return daily.filter((point) => point.date >= fromInclusive && point.date <= toInclusive);
+}
+
+/**
+ * History window owned by the grain, ending at the selected range end.
+ * Weekly: Monday 8 weeks before the current week's Monday, through the range end
+ * (8 complete weeks plus the current part week when the end is mid-week).
+ * Monthly: first day of the month 5 months before the end's month, through the range end (6 months).
+ * Daily is the selected range itself; this helper still returns a 1-day fallback.
+ */
+export function trendGrainRange(
+  grain: TrendGrain,
+  rangeEndInclusive: string,
+): { from: string; toInclusive: string } {
+  if (grain === "week") {
+    return { from: addIsoDays(mondayOf(rangeEndInclusive), -56), toInclusive: rangeEndInclusive };
+  }
+  if (grain === "month") {
+    const { year, month } = parts(rangeEndInclusive);
+    const startIndex = year * 12 + (month - 1) - 5;
+    const startYear = Math.floor(startIndex / 12);
+    const startMonth = (startIndex % 12) + 1;
+    return {
+      from: `${startYear}-${String(startMonth).padStart(2, "0")}-01`,
+      toInclusive: rangeEndInclusive,
+    };
+  }
+  return { from: rangeEndInclusive, toInclusive: rangeEndInclusive };
+}
+
+/** Weekly and Monthly already show earlier buckets on the line, so they have no last-period compare. */
+export function grainShowsCompare(grain: TrendGrain, compareOff: boolean): boolean {
+  return grain === "day" && !compareOff;
+}
+
+export { GRAIN_LABELS, METRIC_LABELS, WEEKDAY_SHORT };

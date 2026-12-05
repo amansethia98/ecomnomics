@@ -365,6 +365,10 @@
   gap: 12px;
   margin-top: 22px;
 }
+.owner-dash .plats.single,
+.owner-dash .plats:has(> .plat:only-child) {
+  grid-template-columns: 1fr;
+}
 .owner-dash .plat {
   background: rgb(255 255 255 / 0.5);
   border: 1px solid rgb(255 255 255 / 0.85);

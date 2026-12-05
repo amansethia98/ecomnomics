@@ -139,27 +139,27 @@ function cards(
 }
 
 const ZOMATO_PREV = {
-  salesPaise: 10_026_751,
-  orders: 206,
-  adsPaise: 1_564_500,
-  chargesPaise: 4_472_789,
-  discountsPaise: 2_299_408,
+  salesPaise: 9_480_000,
+  orders: 190,
+  adsPaise: 1_800_000,
+  chargesPaise: 2_800_000,
+  discountsPaise: 2_800_000,
   refundsPaise: 0,
-  netPayoutPaise: 9_158_201,
-  cancelledPayoutPaise: 44_208,
-  grossSalesPaise: 20_916_216,
+  netPayoutPaise: 5_500_000,
+  cancelledPayoutPaise: 25_000,
+  grossSalesPaise: 19_000_000,
 };
 
 const SWIGGY_PREV = {
-  salesPaise: 7_379_049,
-  orders: 156,
+  salesPaise: 7_925_800,
+  orders: 172,
   adsPaise: 1_680_000,
-  chargesPaise: 4_243_611,
-  discountsPaise: 2_874_092,
+  chargesPaise: 5_916_400,
+  discountsPaise: 2_373_500,
   refundsPaise: 137_500,
-  netPayoutPaise: 7_007_899,
-  cancelledPayoutPaise: 37_892,
-  grossSalesPaise: 16_017_721,
+  netPayoutPaise: 10_666_100,
+  cancelledPayoutPaise: 57_100,
+  grossSalesPaise: 17_933_937,
 };
 
 const PLATFORMS: PlatformBlock[] = [
@@ -383,6 +383,43 @@ for (const item of MORE_OUTLETS) {
 }
 
 /** Made-up Salt Lake fixture used by the Overview DEV page and tests. Not live restaurant data. */
+
+function addDays(iso: string, days: number): string {
+  const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function historyPoint(date: string): OverviewPoint {
+  const [year = 0, month = 1, day = 1] = date.split("-").map(Number);
+  const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+  const index = Math.round((Date.UTC(year, month - 1, day) - Date.UTC(2026, 6, 1)) / 86_400_000);
+  const sales = 2_050_000 + (weekday % 6) * 90_000 + (index % 11) * 15_000;
+  const orders = 38 + (weekday % 5) + (index % 4);
+  const zShare = 0.56 + ((index % 7) - 3) * 0.01;
+  const zSales = Math.round(sales * zShare);
+  const zOrders = Math.min(orders, Math.max(0, Math.round(orders * zShare)));
+  return {
+    date,
+    salesPaise: sales,
+    orders,
+    zomato: { salesPaise: zSales, orders: zOrders },
+    swiggy: { salesPaise: sales - zSales, orders: orders - zOrders },
+  };
+}
+
+function buildHistoryDaily(): OverviewPoint[] {
+  const override = new Map(DAILY.map((point) => [point.date, point]));
+  const out: OverviewPoint[] = [];
+  for (let date = "2026-07-01"; date <= "2026-12-01"; date = addDays(date, 1)) {
+    out.push(override.get(date) ?? historyPoint(date));
+  }
+  return out;
+}
+
+const HISTORY_DAILY = buildHistoryDaily();
+
 export function overviewFixture(options?: {
   outlets?: number;
   platforms?: Array<"zomato" | "swiggy">;
@@ -441,6 +478,7 @@ export function overviewFixture(options?: {
     ),
     daily: DAILY,
     compareDaily: COMPARE_DAILY,
+    historyDaily: HISTORY_DAILY,
     payoutWeekLabel: "16–22 Nov",
   };
 }

@@ -212,9 +212,7 @@ it("labels Trends as AOV and follows the grain for Platform and Outlet", () => {
     platform?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     weekly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  expect(host.querySelector(".ps")?.textContent).toBe(
-    "Platform · Weekly · 25 Nov – 1 Dec 2026 · vs 18 – 24 Nov",
-  );
+  expect(host.querySelector(".ps")?.textContent).toBe("Platform · Weekly · 5 Oct – 1 Dec 2026");
 });
 
 it("lets Sales, Orders and AOV be focused, selected, and underlined", () => {
@@ -370,4 +368,105 @@ it("toggles a Trends legend line off and back on", () => {
   });
   expect(swiggy?.getAttribute("aria-pressed")).toBe("true");
   expect(host.querySelector(".leg")?.textContent).toMatch(/Last period/);
+});
+
+it("closes the Filters panel on Escape and returns focus to the Filters button", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const button = host.querySelector("[data-testid=filters-btn]") as HTMLButtonElement | null;
+  expect(button).toBeTruthy();
+  act(() => {
+    button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".filter-panel")).toBeTruthy();
+  act(() => {
+    button?.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(host.querySelector(".filter-panel")).toBeNull();
+  expect(document.activeElement).toBe(button);
+});
+
+it("shows different change percentages for Zomato-only than for All", () => {
+  const allHost = render(<OverviewScreen data={overviewFixture()} />);
+  const allChanges: Record<string, string> = {};
+  for (const key of ["sales", "net_payout", "platform_charges", "discounts", "cancelled_payout"]) {
+    allChanges[key] = allHost.querySelector(`[data-card=${key}] .ch`)?.textContent ?? "";
+  }
+  expect(allChanges.sales).toContain("+2.1%");
+  expect(allChanges.net_payout).toContain("-34.2%");
+  expect(allChanges.platform_charges).toContain("-29.4%");
+  expect(allChanges.discounts).toContain("+4.3%");
+  expect(allChanges.cancelled_payout).toContain("-52.5%");
+  act(() => root?.unmount());
+  root = null;
+  document.body.replaceChildren();
+
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  act(() => {
+    host
+      .querySelector("[data-testid=filters-btn]")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const zomato = [...host.querySelectorAll(".filter-panel button")].find(
+    (item) => item.textContent === "Zomato",
+  );
+  act(() => {
+    zomato?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  for (const key of Object.keys(allChanges)) {
+    const next = host.querySelector(`[data-card=${key}] .ch`)?.textContent ?? "";
+    expect(next, key).not.toBe(allChanges[key]);
+  }
+  expect(host.querySelector("[data-card=sales] .ch")?.textContent).toContain("+8.0%");
+  expect(host.querySelector(".plats")?.className).toContain("single");
+  expect(host.querySelectorAll(".plat")).toHaveLength(1);
+});
+
+it("gives Weekly and Monthly their own history, no last-period line, and clipped part labels", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const weekly = [...host.querySelectorAll(".tools .seg button")].find(
+    (item) => item.textContent === "Weekly",
+  );
+  act(() => {
+    weekly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".ps")?.textContent).toBe("Sales · Weekly · 5 Oct – 1 Dec 2026");
+  expect(host.querySelector(".leg")?.textContent).not.toMatch(/Last period/);
+  expect(host.querySelectorAll("circle[data-series=compare]")).toHaveLength(0);
+  expect(host.querySelectorAll("circle[data-series=total]")).toHaveLength(9);
+  const weeklyPlot = host.querySelector(".plot")?.textContent ?? "";
+  expect(weeklyPlot).toContain("30 Nov – 1 Dec");
+  expect(weeklyPlot).toContain("part week");
+  expect(weeklyPlot).not.toMatch(/30 Nov–6 Dec/);
+  expect(weeklyPlot).not.toMatch(/30 Nov – 6 Dec/);
+
+  const monthly = [...host.querySelectorAll(".tools .seg button")].find(
+    (item) => item.textContent === "Monthly",
+  );
+  act(() => {
+    monthly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".ps")?.textContent).toBe("Sales · Monthly · 1 Jul – 1 Dec 2026");
+  expect(host.querySelector(".leg")?.textContent).not.toMatch(/Last period/);
+  expect(host.querySelectorAll("circle[data-series=compare]")).toHaveLength(0);
+  expect(host.querySelectorAll("circle[data-series=total]")).toHaveLength(6);
+  const monthlyPlot = host.querySelector(".plot")?.textContent ?? "";
+  expect(monthlyPlot).toContain("Nov 2026");
+  expect(monthlyPlot).toContain("1 Dec");
+  expect(monthlyPlot).toContain("so far");
+  expect(monthlyPlot).not.toContain("Dec 2026");
+
+  const about = host.querySelector("[aria-label='About Trends weeks']");
+  expect(about?.getAttribute("title")).toMatch(/last 8 weeks/i);
+  expect(about?.getAttribute("title")).toMatch(/last 6 months/i);
+  expect(about?.getAttribute("title")).toMatch(/no last-period line/i);
+});
+
+it("keeps Daily compare and the selected 7-day subtitle", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  expect(host.querySelector(".ps")?.textContent).toBe(
+    "Sales · Daily · 25 Nov – 1 Dec 2026 · vs 18 – 24 Nov",
+  );
+  expect(host.querySelector(".leg")?.textContent).toMatch(/Last period/);
+  expect(host.querySelectorAll("circle[data-series=compare]").length).toBeGreaterThan(0);
 });

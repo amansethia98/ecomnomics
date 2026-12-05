@@ -118,6 +118,8 @@ export type OverviewData = {
   platforms: PlatformBlock[];
   daily: OverviewPoint[];
   compareDaily: OverviewPoint[];
+  /** Optional longer daily history used by Weekly (last 8 weeks) and Monthly (last 6 months). */
+  historyDaily?: OverviewPoint[];
   payoutWeekLabel: string;
 };
 

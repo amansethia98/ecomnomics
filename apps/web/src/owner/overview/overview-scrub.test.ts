@@ -66,19 +66,56 @@ it("lists only the filtered app's line on a single-app filter", () => {
   expect(content.compare).toBeNull();
 });
 
+it("titles a part week with the data end, not the coming Sunday", () => {
+  const content = buildTrendTooltip({
+    point: {
+      ...weekPoint,
+      labelDate: "2026-11-30",
+      endDate: "2026-12-01",
+      part: "week",
+    },
+    grain: "week",
+    metric: "sales",
+    visible: ["total"],
+    compareOff: true,
+  });
+  expect(content.title).toBe("30 Nov – 1 Dec (part week)");
+  expect(content.title).not.toMatch(/6 Dec/);
+});
+
+it("titles a so-far month with the dates through the data end", () => {
+  const content = buildTrendTooltip({
+    point: {
+      ...weekPoint,
+      labelDate: "2026-12-01",
+      endDate: "2026-12-01",
+      part: "month",
+    },
+    grain: "month",
+    metric: "sales",
+    visible: ["total"],
+    compareOff: true,
+  });
+  expect(content.title).toBe("1 Dec (part month)");
+  expect(content.title).not.toMatch(/31 Dec/);
+});
+
 it("keeps the tooltip inside the plot at both edges and at 390", () => {
   const wide = 910;
   const tip = 200;
-  expect(placeTooltip(58, wide, tip).left).toBe(8);
-  expect(placeTooltip(58, wide, tip).align).toBe("left");
+  const leftEdge = placeTooltip(58, wide, tip, { insetLeft: 58 });
+  expect(leftEdge.left).toBe(66);
+  expect(leftEdge.left).toBeGreaterThanOrEqual(58);
+  expect(leftEdge.align).toBe("left");
   const right = placeTooltip(886, wide, tip);
   expect(right.left + tip).toBeLessThanOrEqual(wide - 8);
   expect(right.align).toBe("right");
   const mid = placeTooltip(455, wide, tip);
   expect(mid.left).toBeCloseTo(455 - 100, 0);
-  const phone = placeTooltip(20, 330, 200);
-  expect(phone.left).toBeGreaterThanOrEqual(8);
-  expect(phone.left + 200).toBeLessThanOrEqual(330);
+  const phone = placeTooltip(40, 330, 168, { insetLeft: 40 });
+  expect(phone.left).toBe(48);
+  expect(phone.left).toBeGreaterThanOrEqual(40);
+  expect(phone.left + 168).toBeLessThanOrEqual(330);
   const tight = placeTooltip(160, 330, 320);
   expect(tight.left).toBeGreaterThanOrEqual(0);
   expect(tight.left + 320).toBeLessThanOrEqual(330);

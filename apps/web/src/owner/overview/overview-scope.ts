@@ -199,6 +199,7 @@ export function scopeOverview(
   platforms: PlatformBlock[];
   daily: OverviewPoint[];
   compareDaily: OverviewPoint[];
+  historyDaily: OverviewPoint[];
   outletLabel: string;
   platformLabel: string | null;
   apps: AppDataSpan[];
@@ -209,16 +210,18 @@ export function scopeOverview(
     filter.platform === "all"
       ? scaled
       : scaled.filter((block) => block.platform === filter.platform);
-  const daily = data.daily.map((point) => pickPoint(scalePoint(point, num, den), filter.platform));
-  const compareDaily = data.compareDaily.map((point) =>
-    pickPoint(scalePoint(point, num, den), filter.platform),
-  );
+  const scaleSeries = (point: OverviewPoint) =>
+    pickPoint(scalePoint(point, num, den), filter.platform);
+  const daily = data.daily.map(scaleSeries);
+  const compareDaily = data.compareDaily.map(scaleSeries);
+  const historyDaily = (data.historyDaily ?? data.daily).map(scaleSeries);
   const unfiltered = filter.platform === "all" && num === den;
   return {
     cards: unfiltered ? data.cards : cardsFromPlatforms(data.cards, platforms, filter.platform),
     platforms,
     daily,
     compareDaily,
+    historyDaily,
     outletLabel: outletScopeLabel(data.outlets, filter.outletIds),
     platformLabel: platformOnlyLabel(filter.platform),
     apps: appsFromPlatforms(platforms),

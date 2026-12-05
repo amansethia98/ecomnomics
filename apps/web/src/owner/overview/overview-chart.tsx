@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { areaSegments, bucketize, mondayOf, pathsForSegments } from "./overview-chart-path";
 import {
   dailyAxisLabel,
+  grainShowsCompare,
   monthlyAxisLabel,
   rangeCrossesYear,
   thinAxisIndexes,
@@ -67,7 +68,8 @@ export function OverviewChart({
 
   const single = platform === "zomato" || platform === "swiggy" ? platform : null;
   const show = (id: TrendSeriesId) => {
-    if (id === "compare") return !compareOff && !single && !off.compare && !off.total;
+    if (id === "compare")
+      return grainShowsCompare(grain, compareOff) && !single && !off.compare && !off.total;
     if (!splitLines) return id === "total" && !off.total;
     if (single) return id === single;
     return !off[id];
@@ -84,7 +86,7 @@ export function OverviewChart({
   );
   const compare = useMemo(
     () =>
-      !compareOff && compareDaily && compareDaily.length > 0
+      grainShowsCompare(grain, compareOff) && compareDaily && compareDaily.length > 0
         ? valuesOf(compareDaily, grain, metric, "total")
         : [],
     [compareDaily, compareOff, grain, metric],
@@ -115,7 +117,7 @@ export function OverviewChart({
   const to = series[series.length - 1]?.end ?? asOf;
   const withYear = rangeCrossesYear(from, to);
   const plotWidth = right - left;
-  const labelWidth = narrow ? (grain === "day" ? 22 : 48) : grain === "day" ? 42 : 72;
+  const labelWidth = narrow ? (grain === "day" ? 30 : 64) : grain === "day" ? 42 : 92;
   const shownLabels = new Set(thinAxisIndexes(series.length, plotWidth, labelWidth));
 
   const pointsFor = (buckets: typeof total) =>
@@ -137,7 +139,7 @@ export function OverviewChart({
 
   const scrubPoints: ScrubPoint[] = series.map((item, i) => ({
     labelDate: grain === "week" ? mondayOf(item.start) : item.start,
-    endDate: grain === "week" ? /* sunday */ item.end : item.end,
+    endDate: item.end,
     part: item.part,
     total: total[i]?.value ?? null,
     zomato: zomato[i]?.value ?? null,
@@ -150,17 +152,6 @@ export function OverviewChart({
       : null,
     compareEndDate: compare[i]?.end ?? null,
   }));
-  // Weekly tooltip should use Mon–Sun. mondayOf(start) + end might be last present day.
-  if (grain === "week") {
-    for (const point of scrubPoints) {
-      // endDate stays the bucket end; title uses labelDate..endDate. Use Mon–Sun for title.
-      const monday = point.labelDate;
-      const sunday = new Date(`${monday}T00:00:00Z`);
-      sunday.setUTCDate(sunday.getUTCDate() + 6);
-      point.endDate = sunday.toISOString().slice(0, 10);
-    }
-  }
-
   const visibleIds = (["total", "zomato", "swiggy", "compare"] as const).filter((id) => show(id));
   const tooltip =
     active != null && scrubPoints[active]
@@ -174,7 +165,9 @@ export function OverviewChart({
         })
       : null;
   const tipBox =
-    tooltip && active != null ? placeTooltip(xs[active] ?? 0, width, narrow ? 168 : 200) : null;
+    tooltip && active != null
+      ? placeTooltip(xs[active] ?? 0, width, narrow ? 168 : 200, { insetLeft: left })
+      : null;
 
   const onMove = (clientX: number, currentTarget: Element) => {
     const box = currentTarget.getBoundingClientRect();
@@ -214,7 +207,7 @@ export function OverviewChart({
               {item.label}
             </button>
           ))}
-          {!compareOff && !single ? (
+          {grainShowsCompare(grain, compareOff) && !single ? (
             <button
               type="button"
               className={show("compare") ? "on" : "off"}
@@ -344,6 +337,7 @@ export function OverviewChart({
               return pointsFor(buckets).map((point, i) => (
                 <circle
                   key={`${item.id}-dot-${i}`}
+                  data-series={item.id}
                   cx={point.x}
                   cy={point.y}
                   r={2.2}
@@ -357,6 +351,7 @@ export function OverviewChart({
             ? pointsFor(compare).map((point, i) => (
                 <circle
                   key={`compare-dot-${i}`}
+                  data-series="compare"
                   cx={point.x}
                   cy={point.y}
                   r={2}
@@ -372,8 +367,12 @@ export function OverviewChart({
               grain === "day"
                 ? dailyAxisLabel(item.label, { narrow, withYear })
                 : grain === "week"
-                  ? weeklyAxisLabel(mondayOf(item.start), { part: item.part === "week", withYear })
-                  : monthlyAxisLabel(item.start.slice(0, 7), { asOf });
+                  ? weeklyAxisLabel(mondayOf(item.start), {
+                      part: item.part === "week",
+                      withYear,
+                      toInclusive: item.end,
+                    })
+                  : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end });
             const anchor =
               i === 0 && series.length > 1 ? "start" : i === series.length - 1 ? "end" : "middle";
             return (

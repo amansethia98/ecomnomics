@@ -103,18 +103,21 @@ export function formatTooltipText(content: TooltipContent): string {
   return lines.join("\n");
 }
 
-/** Keep the tooltip box inside the plot, including at the left/right edges and at 390. */
+/** Keep the tooltip box inside the plot and to the right of the y-axis. */
 export function placeTooltip(
   x: number,
   plotWidth: number,
   tipWidth: number,
-  padding = 8,
+  options: { padding?: number; insetLeft?: number } = {},
 ): { left: number; align: "left" | "center" | "right" } {
+  const padding = options.padding ?? 8;
+  const minLeft = Math.max(padding, (options.insetLeft ?? 0) + padding);
   const half = tipWidth / 2;
-  if (plotWidth <= tipWidth + padding * 2) {
-    return { left: Math.max(padding, (plotWidth - tipWidth) / 2), align: "center" };
+  if (plotWidth <= tipWidth + minLeft + padding) {
+    const left = Math.max(0, Math.min(minLeft, plotWidth - tipWidth));
+    return { left, align: "center" };
   }
-  if (x - half < padding) return { left: padding, align: "left" };
+  if (x - half < minLeft) return { left: minLeft, align: "left" };
   if (x + half > plotWidth - padding)
     return { left: plotWidth - padding - tipWidth, align: "right" };
   return { left: x - half, align: "center" };

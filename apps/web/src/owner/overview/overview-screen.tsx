@@ -1,13 +1,13 @@
 import type { OwnerDatePreset } from "@rakazo/contracts";
-import { comparisonRange } from "@rakazo/contracts";
-import { useEffect, useMemo, useState } from "react";
+import { addIsoDays, comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerPageHeader } from "../blocks/page-header";
 import { OverviewChart } from "./overview-chart";
 import { overviewFixture } from "./overview-fixture";
-import { trendSubtitle } from "./overview-labels";
+import { grainShowsCompare, sliceDaily, trendGrainRange, trendSubtitle } from "./overview-labels";
 import type {
   OverviewCard,
   OverviewCardKey,
@@ -94,6 +94,7 @@ export function OverviewScreen({
   const [platform, setPlatform] = useState<OverviewPlatformFilter>("all");
   const [outletIds, setOutletIds] = useState<string[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersBtnRef = useRef<HTMLButtonElement>(null);
   const [outletPickerOpen, setOutletPickerOpen] = useState(false);
   const [selected, setSelected] = useState<OverviewCardKey>("sales");
   const [grain, setGrain] = useState<TrendGrain>("day");
@@ -140,15 +141,41 @@ export function OverviewScreen({
     setFiltersOpen(false);
   };
 
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setFiltersOpen(false);
+      filtersBtnRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [filtersOpen]);
+
   const share = salesShare(scoped.platforms);
   const shareLabel = `${Math.round(share.zomato)}/${Math.round(share.swiggy)}`;
   const outletCount = data.outlets.length;
+  const rangeEnd = addIsoDays(range.current.to, -1);
+  const grainRange =
+    grain === "day"
+      ? { from: range.current.from, toInclusive: rangeEnd }
+      : trendGrainRange(grain, rangeEnd);
+  const trendDaily = sliceDaily(
+    grain === "day" ? scoped.daily : scoped.historyDaily,
+    grainRange.from,
+    grainRange.toInclusive,
+  );
+  const grainCompareOff = !grainShowsCompare(grain, compare === "off" || range.compareOff);
   const subtitle = trendSubtitle({
     metric,
     grain,
-    currentLabel: range.currentLabel,
+    currentLabel:
+      grain === "day"
+        ? range.currentLabel
+        : formatOwnerDateRange(grainRange.from, grainRange.toInclusive, "always"),
     compareLabel: range.compareLabel,
-    compareOff: compare === "off" || range.compareOff,
+    compareOff: grainCompareOff,
     platform,
   });
 
@@ -178,8 +205,11 @@ export function OverviewScreen({
               <div className="filters">
                 <button
                   type="button"
+                  ref={filtersBtnRef}
                   className="btn"
+                  data-testid="filters-btn"
                   aria-expanded={filtersOpen}
+                  aria-controls="overview-filters"
                   onClick={() => {
                     setFiltersOpen((open) => {
                       const next = !open;
@@ -191,7 +221,12 @@ export function OverviewScreen({
                   ⚲ Filters
                 </button>
                 {filtersOpen ? (
-                  <div className="filter-panel" role="dialog" aria-label="Filters">
+                  <div
+                    id="overview-filters"
+                    className="filter-panel"
+                    role="dialog"
+                    aria-label="Filters"
+                  >
                     {data.platforms.length > 1 ? (
                       <Segmented
                         label="Platform"
@@ -339,7 +374,7 @@ export function OverviewScreen({
                     </div>
                   ) : null}
                 </div>
-                <div className="plats">
+                <div className={scoped.platforms.length === 1 ? "plats single" : "plats"}>
                   {scoped.platforms.map((block) => (
                     <div key={block.platform} className="plat">
                       <div className="top">
@@ -386,7 +421,7 @@ export function OverviewScreen({
                       type="button"
                       className="i week-i"
                       aria-label="About Trends weeks"
-                      title="Weeks run Monday to Sunday (Zomato week), the same week used for Last week in the date comparison."
+                      title="Daily follows the selected date range and can compare with the previous period. Weekly shows the last 8 weeks ending at this range, Monday to Sunday (the Zomato week used for Last week). Monthly shows the last 6 months ending at this range. Weekly and Monthly have no last-period line, because earlier buckets are already on the line."
                     >
                       i
                     </button>
@@ -429,13 +464,13 @@ export function OverviewScreen({
                 </div>
               </div>
               <OverviewChart
-                daily={scoped.daily}
-                compareDaily={scoped.compareDaily}
+                daily={trendDaily}
+                compareDaily={grainCompareOff ? [] : scoped.compareDaily}
                 metric={metric}
                 grain={grain}
                 narrow={narrow}
                 asOf={data.asOf}
-                compareOff={compare === "off" || range.compareOff}
+                compareOff={grainCompareOff}
                 platform={platform}
                 compareRangeLabel={range.compareLabel}
               />
