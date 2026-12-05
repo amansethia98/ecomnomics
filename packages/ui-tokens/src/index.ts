@@ -660,7 +660,7 @@ export const ownerLooks = {
 export type OwnerLookId = keyof typeof ownerLooks;
 
 /** The look the owner app ships with. The one place to change it. */
-export const OWNER_LOOK: OwnerLookId = "frost";
+export const OWNER_LOOK: OwnerLookId = "aurora";
 
 function lookLines(look: OwnerLook): string[] {
   const kebab = (key: string) => key.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`);

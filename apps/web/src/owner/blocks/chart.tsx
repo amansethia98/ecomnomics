@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { PlatformDot } from "../marks";
 import type { NamedPlatform } from "./format";
 import { formatNumber } from "./format";
@@ -107,6 +107,7 @@ export function TrendChart({
   const { t } = useLingui();
   const gradient = useId().replace(/:/g, "");
   const [hover, setHover] = useState<number | null>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const height = 270;
   const pad = { top: 18, right: 16, bottom: 34, left: 90 };
   const known = lines.flatMap((line) =>
@@ -140,6 +141,15 @@ export function TrendChart({
     setHover(Math.min(count - 1, Math.max(0, Math.floor((at - pad.left) / slot))));
   };
   const tip = hover == null ? null : hover;
+  // A finger lifts as soon as the tap ends, so the tooltip stays until a tap lands elsewhere.
+  useEffect(() => {
+    if (hover == null) return;
+    const away = (event: PointerEvent) => {
+      if (!svgRef.current?.contains(event.target as Node)) setHover(null);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [hover]);
   return (
     <figure className={`owner-card relative flex min-w-0 flex-col gap-2 ${className}`}>
       <figcaption className="flex flex-wrap items-center justify-between gap-2 text-body font-medium">
@@ -153,13 +163,17 @@ export function TrendChart({
         ) : null}
       </figcaption>
       <svg
+        ref={svgRef}
         role="img"
         aria-label={title}
         viewBox={`0 0 ${width} ${height}`}
         className="owner-chart h-auto w-full touch-pan-y"
         onPointerMove={moveTo}
         onPointerDown={moveTo}
-        onPointerLeave={() => setHover(null)}
+        onPointerLeave={(event) => {
+          if (event.pointerType === "mouse") setHover(null);
+        }}
+        onPointerCancel={() => setHover(null)}
       >
         <defs>
           {lines.map((line) => (
@@ -296,7 +310,8 @@ export function TrendChart({
         <dl
           className="owner-chart-tip"
           style={{
-            left: `${(x(tip) / width) * 100}%`,
+            // Kept inside the chart's edges so it is never cut off on a narrow screen.
+            left: `clamp(5rem, ${(x(tip) / width) * 100}%, calc(100% - 5rem))`,
             top: "2.5rem",
           }}
           data-testid="chart-tip"
