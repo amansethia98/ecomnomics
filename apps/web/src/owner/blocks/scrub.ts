@@ -53,6 +53,16 @@ export function scrubKey(
   }
 }
 
+export type ScrubPointer = "touch" | "fine";
+
+/**
+ * A haptic tick goes to a finger only. Desktop Chrome and Edge also have `navigator.vibrate`,
+ * but a mouse or pen gets the dot pulse instead (a keyboard counts as fine, too).
+ */
+export function pointerKind(pointerType: string | undefined): ScrubPointer {
+  return pointerType === "touch" ? "touch" : "fine";
+}
+
 export type ScrubFeedback = "vibrate" | "pulse" | null;
 
 /**

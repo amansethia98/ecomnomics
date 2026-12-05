@@ -5,18 +5,133 @@ import { createPortal } from "react-dom";
 /** Space kept between a tooltip and the screen's edge, and between it and its anchor. */
 const EDGE = 8;
 const GAP = 6;
+const STAND_OFF = 8;
+
+export interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  /** Small text (a label), which a tip should cover last. */
+  label?: boolean;
+}
+export type TipSide = "below" | "above" | "right" | "left";
+
+const overlapArea = (a: Box, b: Box) =>
+  Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) *
+  Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
 
 /**
- * A reason opens under its dash, so it never covers the card's title or figure above it;
- * it goes above only when the window has no room below and does have room above.
+ * Where a reason opens: under its dash first, then above, then beside it, taking the first
+ * side that fits the window and covers none of the owner card's own text (`obstacles`); if every
+ * side covers something, the one that covers least. It never lands on the card's title or figures.
  */
-export function tipGoesBelow(
-  box: { top: number; bottom: number },
-  height: number,
-  room: number,
-): boolean {
-  const fitsBelow = !room || box.bottom + GAP + height <= room - EDGE;
-  return fitsBelow || box.top - GAP - height < EDGE;
+export function placeTip(
+  anchor: Box,
+  size: { width: number; height: number },
+  view: { width: number; height: number },
+  obstacles: readonly Box[],
+): { left: number; top: number; side: TipSide } {
+  const clamp = (value: number, low: number, high: number) =>
+    Math.min(Math.max(low, value), Math.max(low, high));
+  const centreX = anchor.left + (anchor.right - anchor.left) / 2 - size.width / 2;
+  const centreY = anchor.top + (anchor.bottom - anchor.top) / 2 - size.height / 2;
+  const horizontal = clamp(centreX, EDGE, view.width - size.width - EDGE);
+  const vertical = clamp(centreY, EDGE, view.height - size.height - EDGE);
+  const spots: Array<{ side: TipSide; left: number; top: number; fits: boolean }> = [
+    {
+      side: "below",
+      left: horizontal,
+      top: anchor.bottom + GAP,
+      fits: !view.height || anchor.bottom + GAP + size.height <= view.height - EDGE,
+    },
+    {
+      side: "above",
+      left: horizontal,
+      top: anchor.top - GAP - size.height,
+      fits: anchor.top - GAP - size.height >= EDGE,
+    },
+    {
+      side: "right",
+      left: anchor.right + GAP,
+      top: vertical,
+      fits: anchor.right + GAP + size.width <= view.width - EDGE,
+    },
+    {
+      side: "left",
+      left: anchor.left - GAP - size.width,
+      top: vertical,
+      fits: anchor.left - GAP - size.width >= EDGE,
+    },
+  ];
+  const covered = (spot: { left: number; top: number }) => {
+    const box = {
+      left: spot.left,
+      top: spot.top,
+      right: spot.left + size.width,
+      bottom: spot.top + size.height,
+    };
+    // Words hidden count first, a label ten times a figure (a tip over a label is worse than one
+    // over a figure), then how much of them.
+    return obstacles.reduce((sum, item) => {
+      const area = overlapArea(box, item);
+      return area > 0 ? sum + (item.label ? 10_000_000 : 1_000_000) + area : sum;
+    }, 0);
+  };
+  const fitting = spots.filter((spot) => spot.fits);
+  const pool = fitting.length > 0 ? fitting : spots.slice(0, 1);
+  const best = pool.reduce((pick, spot) => (covered(spot) < covered(pick) ? spot : pick));
+  if (covered(best) === 0) return { left: best.left, top: best.top, side: best.side };
+  // Every side lands on words (a packed table row): stand off from the dash, up or down, until
+  // the tip sits in clear space.
+  for (let away = STAND_OFF; away <= STAND_OFF * 12; away += STAND_OFF) {
+    for (const side of ["above", "below"] as const) {
+      const base = spots.find((spot) => spot.side === side);
+      if (!base) continue;
+      const top = side === "above" ? base.top - away : base.top + away;
+      const inside = top >= EDGE && top + size.height <= view.height - EDGE;
+      if (inside && covered({ left: base.left, top }) === 0) return { left: base.left, top, side };
+    }
+  }
+  return { left: best.left, top: best.top, side: best.side };
+}
+
+/**
+ * The rectangles of the words on screen around an anchor (its card's and its neighbours'
+ * labels and figures, wherever they sit on the screen), so a tip can stay off them. A bare dash is
+ * a placeholder, not a word, and is left out.
+ */
+function textBoxesAround(anchor: HTMLElement): Box[] {
+  const card =
+    anchor.closest<HTMLElement>("[data-testid='sales-screen']") ??
+    anchor.closest<HTMLElement>(".ecomnomics") ??
+    anchor.closest<HTMLElement>(".owner-kpi, tr, li, article");
+  if (!card || typeof document.createRange !== "function") return [];
+  const boxes: Box[] = [];
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const words = node.nodeValue?.trim();
+    if (!words || words === "—" || anchor.contains(node)) continue;
+    const owner = node.parentElement;
+    const labelSize = owner ? Number.parseFloat(getComputedStyle(owner).fontSize) <= 14.5 : false;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    if (typeof range.getClientRects !== "function") return [];
+    for (const rect of range.getClientRects()) {
+      const onScreen =
+        rect.bottom > 0 && rect.top < (window.innerHeight || Number.MAX_SAFE_INTEGER);
+      if (rect.width > 1 && rect.height > 1 && onScreen) {
+        boxes.push({
+          left: rect.left,
+          right: rect.right,
+          top: rect.top,
+          bottom: rect.bottom,
+          label: labelSize,
+        });
+      }
+    }
+  }
+  return boxes;
 }
 
 function pointerIsMouse(event: ReactPointerEvent): boolean {
@@ -124,19 +239,17 @@ export function FloatingTip({
   text: string;
 }) {
   const tip = useRef<HTMLSpanElement>(null);
-  const [place, setPlace] = useState<{ left: number; top: number; below: boolean } | null>(null);
+  const [place, setPlace] = useState<{ left: number; top: number; side: TipSide } | null>(null);
   useLayoutEffect(() => {
-    const box = anchor.current?.getBoundingClientRect();
+    const element = anchor.current;
+    const box = element?.getBoundingClientRect();
     const own = tip.current?.getBoundingClientRect();
-    if (!box || !own) return;
-    const width = window.innerWidth;
-    const left = Math.min(
-      Math.max(EDGE, box.left + box.width / 2 - own.width / 2),
-      Math.max(EDGE, width - own.width - EDGE),
-    );
-    const room = window.innerHeight || document.documentElement.clientHeight || 0;
-    const below = tipGoesBelow(box, own.height, room);
-    setPlace({ left, top: below ? box.bottom + GAP : box.top - GAP - own.height, below });
+    if (!element || !box || !own) return;
+    const view = {
+      width: window.innerWidth,
+      height: window.innerHeight || document.documentElement.clientHeight || 0,
+    };
+    setPlace(placeTip(box, own, view, textBoxesAround(element)));
   }, [anchor, text]);
   if (typeof document === "undefined") return null;
   const host = anchor.current?.closest<HTMLElement>(".ecomnomics") ?? document.body;
@@ -147,7 +260,7 @@ export function FloatingTip({
       role="tooltip"
       className="owner-tooltip"
       data-testid="owner-tooltip"
-      data-side={place?.below ? "below" : "above"}
+      data-side={place?.side ?? "below"}
       style={
         place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }
       }

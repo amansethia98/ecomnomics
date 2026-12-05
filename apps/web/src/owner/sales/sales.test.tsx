@@ -94,7 +94,7 @@ describe("Sales screen · the figures", () => {
     }
   });
 
-  it("the two-value cards show only the arrow and the change; single-value cards keep 'vs last period'", async () => {
+  it("the two-value cards show only the arrow and the change; single-value cards say what they compare with", async () => {
     const host = await renderScreen(salesFixtureSource());
     for (const key of ["charges_pct", "commission_pct", "avg_discount_per_order_paise"]) {
       const deltas = card(host, key)?.querySelectorAll("[data-testid='card-delta']") ?? [];
@@ -102,7 +102,7 @@ describe("Sales screen · the figures", () => {
       for (const one of deltas) expect(one.textContent, key).not.toContain("vs ");
     }
     const sales = card(host, SALES_KEY)?.querySelector("[data-testid='card-delta']");
-    expect(sales?.textContent).toContain("vs last period");
+    expect(sales?.textContent).toContain("vs previous 28 days");
   });
 
   it("both values of a two-value card are one size, 24px, and stack, never shrink", () => {
@@ -155,7 +155,7 @@ describe("Sales screen · the figures", () => {
     // every width, with no empty bottom, and every footer sits on one line.
     // Round 7: the card's rows are the grid's rows (subgrid), shared across a row of cards.
     expect(css).toMatch(/\.owner-kpi \{[^}]*grid-template-rows: subgrid/);
-    expect(css).toMatch(/\.owner-kpi-foot \{[^}]*align-self: start/);
+    expect(css).toMatch(/\.owner-kpi-foot \{[^}]*align-self: end/);
     expect(css.match(/\.owner-kpi-value \{[^}]*font-size: 1\.75rem/)).not.toBeNull();
   });
 

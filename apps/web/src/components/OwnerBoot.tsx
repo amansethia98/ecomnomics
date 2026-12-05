@@ -1,3 +1,5 @@
+import { BOOT_INNER } from "./boot-markup";
+
 /**
  * The owner screens' still first-paint skeleton, as React draws it while a page
  * chunk or the session is still loading: the same markup index.html paints
@@ -17,23 +19,9 @@ export function OwnerBoot({
       aria-busy="true"
       aria-label={label || undefined}
       data-boot="owner"
-    >
-      <div className="boot-side" />
-      <div className="boot-main">
-        <span className="boot-bone" style={{ height: "1.75rem", width: "6rem" }} />
-        <span className="boot-bone" style={{ height: "1.5rem", width: "8rem" }} />
-        <span className="boot-bone" style={{ height: "1rem", width: "18rem", maxWidth: "100%" }} />
-        <div className="boot-card boot-panel">
-          <span className="boot-well" />
-          <span className="boot-bone" style={{ height: "0.875rem", flex: 1 }} />
-        </div>
-        <div className="boot-grid">
-          {["a", "b", "c", "d", "e", "f", "g", "h"].map((id) => (
-            <div key={id} className="boot-card" />
-          ))}
-        </div>
-      </div>
-    </div>
+      // biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed, static string (boot-markup.ts), never user input.
+      dangerouslySetInnerHTML={{ __html: BOOT_INNER }}
+    />
   );
 }
 

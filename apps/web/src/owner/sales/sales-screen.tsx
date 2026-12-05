@@ -6,6 +6,7 @@ import { AnimatePresence, LayoutGroup, m } from "motion/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { PartialMark } from "../blocks/chart";
 import { TrendChart } from "../blocks/chart";
+import { useCompareWords, windowDays } from "../blocks/compare-words";
 import { downloadXlsx, metricsSheet } from "../blocks/excel";
 import type { MetricsFilter } from "../blocks/filter";
 import { defaultFilter } from "../blocks/filter";
@@ -90,6 +91,7 @@ function SalesBody({ source }: { source: MetricsSource }) {
   };
   const { exiting, setExiting, arrivedNow } = useSkeletonExit(data != null);
   const nameOf = usePlatformName();
+  const compareWords = useCompareWords();
   const enter = canEnter();
   const periodNames = {
     daily: t`Daily`,
@@ -237,23 +239,9 @@ function SalesBody({ source }: { source: MetricsSource }) {
     ]),
   );
   const dataNote = note(behind, { today: data.today, hourIst: data.hourIst });
-  /** The header says plainly what the figures are compared with ("Previous 90 days"). */
-  const compareHeading = (kind: string, from: string, to: string) => {
-    // `to` is the day after the range (exclusive).
-    const days = Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
-    if (kind === "previous_period") return t`Previous ${days} days`;
-    if (kind === "mom") return t`Same dates, a month earlier`;
-    if (kind === "wow") return t`Same dates, a week earlier`;
-    if (kind === "same_weekday_last_week") return t`Same weekday last week`;
-    return t`Compared with`;
-  };
-  const compareName = {
-    none: "",
-    previous_period: t`vs last period`,
-    same_weekday_last_week: t`vs same weekday last week`,
-    wow: t`vs week before`,
-    mom: t`vs month before`,
-  }[filter.compare];
+  // One source for the dropdown, the header line and every card's "vs ...".
+  const rangeDays = windowDays(data.metrics.from, data.metrics.to);
+  const compareName = compareWords(filter.compare, rangeDays).vs;
   const labels = series.map((point) => periodLabel(point));
   // Short axis labels ("Nov", "23 Nov"); the full range is in the tooltip.
   const shortLabels = series.map((point) => periodShortLabel(point, data.metrics.grain));
@@ -317,7 +305,7 @@ function SalesBody({ source }: { source: MetricsSource }) {
           compare={
             compare
               ? {
-                  name: compareHeading(filter.compare, compare.from, compare.to),
+                  name: compareWords(filter.compare, rangeDays).name,
                   from: compare.from,
                   to: compare.to,
                 }
@@ -432,9 +420,11 @@ function SalesBody({ source }: { source: MetricsSource }) {
                   ref={stageRef}
                   style={stageMin ? { minHeight: stageMin } : undefined}
                 >
-                  <AnimatePresence initial={false}>
+                  {/* Out, then in: one view's text is gone before the other's shows, so the two
+                      never overlap. New figures for the same view replace it at once. */}
+                  <AnimatePresence initial={false} mode="wait">
                     <m.div
-                      key={`${view}-${arrival}`}
+                      key={view}
                       className="owner-stage-layer"
                       variants={blockIn}
                       initial="hidden"

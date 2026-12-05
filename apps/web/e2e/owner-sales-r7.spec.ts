@@ -81,7 +81,7 @@ for (const width of [1280, 390]) {
           const list = byRow.get(Math.round(box.top)) ?? [];
           list.push({
             h: Math.round(box.height),
-            foot: Math.round(foot.getBoundingClientRect().top),
+            foot: Math.round(foot.getBoundingClientRect().bottom),
             cut: foot.scrollWidth > foot.clientWidth + 1 || /…$/.test(foot.textContent ?? ""),
           });
           byRow.set(Math.round(box.top), list);
@@ -105,8 +105,9 @@ for (const width of [1280, 390]) {
       await page.waitForTimeout(300);
       const before = await section.evaluate((element) => element.getBoundingClientRect().top);
       await tap(page, "Charts");
+      // Round 8: the table leaves first, then the chart comes in already drawn, with no wipe.
+      await page.locator("[data-view='charts'] .owner-chart-line").first().waitFor();
       const drawn = await page.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(resolve));
         await new Promise((resolve) => requestAnimationFrame(resolve));
         const path = document.querySelector("[data-view='charts'] .owner-chart-line");
         return path ? path.getBoundingClientRect().width : 0;

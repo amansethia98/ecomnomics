@@ -263,12 +263,20 @@ for (const width of [1280, 390]) {
       await expect(page.getByTestId("platforms-module")).toHaveCount(0);
       await tap(page, "All");
       await expect(page.getByTestId("platforms-module")).toHaveCount(1);
-      // Charts/Table: both views are in the page for a moment, one fading over the other.
+      // Charts/Table (round 8): one leaves, then the other comes in; never both in the page.
       await tap(page, "Charts");
-      const views = await page.evaluate(
-        () => document.querySelectorAll("[data-testid='period-module'] [data-view]").length,
-      );
-      expect(views).toBe(2);
+      const most = await page.evaluate(async () => {
+        let worst = 0;
+        for (let i = 0; i < 40; i += 1) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          worst = Math.max(
+            worst,
+            document.querySelectorAll("[data-testid='period-module'] [data-view]").length,
+          );
+        }
+        return worst;
+      });
+      expect(most).toBe(1);
       await expect(page.locator("[data-testid='period-module'] [data-view]")).toHaveCount(1);
     });
 

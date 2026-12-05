@@ -3,14 +3,7 @@ import type { OwnerMetricDelta, OwnerMetricValue } from "@rakazo/contracts";
 import { ArrowDownRight, ArrowUpRight } from "lucide-react";
 import { m } from "motion/react";
 import { useLayoutEffect, useRef, useState } from "react";
-import {
-  formatCompactValue,
-  formatNumber,
-  formatValue,
-  hasChange,
-  okNumber,
-  pickValue,
-} from "./format";
+import { formatNumber, formatValue, hasChange, okNumber, pickValue } from "./format";
 
 import { canEnter, cardIn } from "./owner-motion";
 import type { BlockPlatform, NamedPlatform } from "./platforms";
@@ -288,26 +281,33 @@ function Figure({
   const full = formatValue(value);
   const frame = useRef<HTMLSpanElement>(null);
   const measure = useRef<HTMLSpanElement>(null);
-  const [short, setShort] = useState(false);
+  // A figure too wide for its card is set smaller, never abbreviated (no "L" or "K").
+  const [fit, setFit] = useState(1);
   useLayoutEffect(() => {
     const box = frame.current;
     const ruler = measure.current;
     if (!box || !ruler) return;
-    const check = () => setShort(ruler.offsetWidth > box.clientWidth && box.clientWidth > 0);
+    const check = () =>
+      setFit(
+        box.clientWidth > 0 && ruler.offsetWidth > box.clientWidth
+          ? Math.max(0.55, box.clientWidth / ruler.offsetWidth)
+          : 1,
+      );
     check();
     if (typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(check);
     watch.observe(box);
     return () => watch.disconnect();
   }, [full]);
-  const finalText = target == null ? null : short ? formatCompactValue(value) : full;
+  const finalText = target == null ? null : full;
   return (
     <span ref={frame} className="owner-kpi-hero-frame">
       <span
         className={`${className} tabular-nums`}
         data-testid={testId}
         data-value={finalText ?? undefined}
-        data-form={short ? "short" : "full"}
+        data-form={fit < 1 ? "fit" : "full"}
+        style={fit < 1 ? { zoom: Number(fit.toFixed(3)) } : undefined}
       >
         {finalText == null ? (
           <Dash />

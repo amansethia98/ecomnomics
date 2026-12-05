@@ -35,11 +35,15 @@ export function canEnter(): boolean {
   );
 }
 
-/** A block that comes in: fades and rises a few pixels (transform and opacity only). */
+/**
+ * A block that comes in: a fade, never a slide, so nothing moves on first load. Going
+ * out is a quick fade, and an incoming block waits for it (mode "wait"), so the old and
+ * the new never show text over each other.
+ */
 export const blockIn: Variants = {
-  hidden: { opacity: 0, y: 8 },
-  shown: { opacity: 1, y: 0 },
-  gone: { opacity: 0, y: -4, transition: { duration: 0.2 } },
+  hidden: { opacity: 0 },
+  shown: { opacity: 1, transition: { duration: 0.16 } },
+  gone: { opacity: 0, transition: { duration: 0.1 } },
 };
 
 /** The headline cards come in one after another, 40 ms apart. */
@@ -49,8 +53,8 @@ export const cardsIn: Variants = {
   shown: { transition: { staggerChildren: CARD_STAGGER } },
 };
 export const cardIn: Variants = {
-  hidden: { opacity: 0, y: 6, scale: 0.98 },
-  shown: { opacity: 1, y: 0, scale: 1 },
+  hidden: { opacity: 0 },
+  shown: { opacity: 1 },
 };
 
 /** A module that a filter adds or removes (Platform comparison). */

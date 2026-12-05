@@ -144,15 +144,15 @@
   background: var(--background);
 }
 .ecomnomics .owner-col-metric {
-  width: 9rem;
-  min-width: 9rem;
-  max-width: 9rem;
+  width: 8rem;
+  min-width: 8rem;
+  max-width: 8rem;
   white-space: normal;
 }
 .ecomnomics .owner-col-trend {
-  left: 9rem;
-  width: 7rem;
-  min-width: 7rem;
+  left: 8rem;
+  width: 6rem;
+  min-width: 6rem;
   border-right: 1px solid var(--border);
 }
 .ecomnomics .owner-col-period {
@@ -384,6 +384,18 @@
     --owner-kpi-space: 1rem;
   }
 }
+/* The skeleton card is as tall as a loaded one (a phone wraps the footer to two lines), so the
+   rows below don't move when the figures arrive. The boot card in index.html holds the same. */
+.ecomnomics .owner-kpi.owner-kpi-skel {
+  grid-row: auto;
+  grid-template-rows: none;
+  height: 11.625rem;
+}
+@media (min-width: 768px) {
+  .ecomnomics .owner-kpi.owner-kpi-skel {
+    height: 10.625rem;
+  }
+}
 .ecomnomics .owner-kpi {
   /* No container on the card itself: size containment would switch its subgrid off.
      The hero is the container for the narrow two-value layout. */
@@ -601,8 +613,9 @@
   gap: 0.25rem;
 }
 .ecomnomics .owner-kpi-foot {
-  /* Never cut: a long footer wraps to a second line, and the row's footers share one line. */
-  align-self: start;
+  /* Never cut: a long footer wraps to a second line. Footers sit on the card's bottom edge, so
+     every card in a row ends on the same line and any slack is above the footer. */
+  align-self: end;
   display: block;
   margin: 0;
   padding-top: 0.25rem;
@@ -648,7 +661,7 @@
 }
 .ecomnomics .owner-table th,
 .ecomnomics .owner-table td {
-  padding: 0.75rem 0.875rem;
+  padding: 0.75rem 0.75rem;
   vertical-align: middle;
   border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
 }
@@ -960,13 +973,13 @@
   max-width: none;
 }
 .ecomnomics .owner-col-metric {
-  width: 13rem;
-  min-width: 13rem;
-  max-width: 13rem;
+  width: 11rem;
+  min-width: 11rem;
+  max-width: 11rem;
   white-space: nowrap;
 }
 .ecomnomics .owner-col-trend {
-  left: 13rem;
+  left: 11rem;
   width: 8rem;
   min-width: 8rem;
   max-width: 8rem;
@@ -977,10 +990,10 @@
   padding-right: 1rem;
 }
 .ecomnomics .owner-scroll {
-  scroll-padding-left: 21rem;
+  scroll-padding-left: 19rem;
 }
 .ecomnomics .owner-fade-left {
-  left: 21rem;
+  left: 19rem;
 }
 @media (max-width: 767px) {
   .ecomnomics .owner-fade-left {

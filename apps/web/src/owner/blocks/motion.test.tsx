@@ -211,9 +211,8 @@ describe("motion · the loader never holds data back", () => {
     expect(state()).toBe("waking");
     act(() => vi.advanceTimersByTime(1000));
     expect(state()).toBe("working");
-    expect(strip(css)).toMatch(
-      /\.owner-loading-well \{[^}]*animation: owner-fade 300ms[^;]* 200ms both/,
-    );
+    // Round 8: the well is there from the first frame (the boot paints it), never faded in.
+    expect(strip(css)).not.toMatch(/\.owner-loading-well \{[^}]*animation:/);
   });
   it("a block keyed on arrival replays only when new data arrives", () => {
     function Probe({ data }: { data: object | null }) {

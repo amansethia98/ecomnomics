@@ -2,7 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import type { OwnerMetricValue } from "@rakazo/contracts";
 import { isSettledPayoutKey } from "@rakazo/contracts";
 import { useState } from "react";
-import { formatCompactValue, formatValue, okNumber, pickValue } from "./format";
+import { formatValue, okNumber, pickValue } from "./format";
 import type { NamedPlatform } from "./platforms";
 import { toneClass, usePlatformName } from "./platforms";
 import { Dash } from "./reason";
@@ -155,8 +155,12 @@ export function PlatformCompare({
   );
 }
 
-/** A big figure (₹1,23,45,67,890) in its short form (₹12.3Cr); the full figure is in the tooltip. */
+/** A big figure always in full (₹1,23,45,67,890); a very long one is set a little smaller, never abbreviated. */
 function FitNumber({ value }: { value: OwnerMetricValue | null }) {
   const full = formatValue(value);
-  return <>{full.length > 11 ? formatCompactValue(value) : full}</>;
+  return full.length > 11 ? (
+    <span style={{ fontSize: `${Math.max(0.7, 11 / full.length).toFixed(2)}em` }}>{full}</span>
+  ) : (
+    <>{full}</>
+  );
 }

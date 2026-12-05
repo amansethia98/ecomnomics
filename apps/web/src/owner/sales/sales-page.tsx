@@ -52,8 +52,9 @@ export default function OwnerSalesPage() {
       </p>
     );
   }
-  if (source && new URLSearchParams(window.location.search).get("frame") === "app") {
-    return <SalesInAppFrame source={source} />;
+  if (new URLSearchParams(window.location.search).get("frame") === "app") {
+    // The frame is drawn from the first render; the screen inside shows its loading state.
+    return <SalesInAppFrame source={source ?? pendingSource()} pending={!source} />;
   }
   return <SalesDev source={source} />;
 }
@@ -102,7 +103,13 @@ function devProfile(source: MetricsSource): OwnerProfile {
 }
 
 /** The Sales screen inside the real owner app frame, as the signed-in app draws it. */
-function SalesInAppFrame({ source }: { source: MetricsSource }) {
+function SalesInAppFrame({
+  source,
+  pending = false,
+}: {
+  source: MetricsSource;
+  pending?: boolean;
+}) {
   const today = source.context.today;
   const [view, setView] = useState<OwnerView>(() => ({
     range: "7d",
@@ -120,7 +127,7 @@ function SalesInAppFrame({ source }: { source: MetricsSource }) {
       onView={setView}
       confirmLeave={() => true}
     >
-      <SalesScreen source={source} />
+      <SalesScreen key={pending ? "pending" : "ready"} source={source} />
     </OwnerFrame>
   );
 }

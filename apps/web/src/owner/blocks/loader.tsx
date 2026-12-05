@@ -161,6 +161,7 @@ export function KpiSkeleton({ count = 8 }: { count?: number }) {
           </div>
           <div className="owner-kpi-foot">
             <Bone className="h-3 w-2/3" />
+            <Bone className="mt-1 h-3 w-1/2" />
           </div>
         </div>
       ))}

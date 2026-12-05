@@ -23,7 +23,7 @@ vi.mock("@lingui/react/macro", () => ({
 
 import { axisLabels, partLabels, TrendChart } from "../blocks/chart";
 import { metricValue } from "../blocks/fixtures";
-import { formatCompactValue, formatValue, periodShortLabel } from "../blocks/format";
+import { formatValue, periodShortLabel } from "../blocks/format";
 import { forgetShownFigures } from "../blocks/motion";
 import { PlatformCompare } from "../blocks/platform-compare";
 import { Dash } from "../blocks/reason";
@@ -71,12 +71,14 @@ describe("r6 · 1. a part period is a marker off the line, never a dip", () => {
       />,
     );
     // A huge running month does not stretch the scale (and a small one could not dip the line).
-    const ticks = [...host.querySelectorAll(".owner-chart-tick")].map((tick) => tick.textContent);
+    const ticks = [...host.querySelectorAll(".owner-chart-tick:not(.owner-chart-part-label)")].map(
+      (tick) => tick.textContent,
+    );
     expect(ticks.join(" ")).not.toMatch(/9,00,000|10,00,000/);
     const marker = host.querySelector("[data-testid='chart-part-marker']");
     expect(marker?.getAttribute("data-part")).toBe("so_far");
     expect(host.querySelector("[data-testid='chart-part-label']")?.textContent).toBe(
-      "so far · ₹9L",
+      "so far · ₹9,00,000",
     );
   });
   it("with no whole period at all, the part bucket stays on the line", () => {
@@ -236,7 +238,7 @@ describe("r6 · 5 and 11. the table fills its card and shows whole labels", () =
     expect(body).toMatch(
       /\.owner-period-range,\s*\.ecomnomics \.owner-period-qualifier \{[^}]*display: block/,
     );
-    expect(body).toMatch(/\.owner-col-metric \{[^}]*width: 13rem;[^}]*white-space: nowrap/);
+    expect(body).toMatch(/\.owner-col-metric \{[^}]*width: 11rem;[^}]*white-space: nowrap/);
     expect(body).toMatch(/\.owner-table\[data-few="true"\] \{\s*width: 100%/);
     expect(body).toMatch(/\.owner-table td\.owner-col-trend,[^{]*\{[^}]*padding-left: 1rem/);
   });
@@ -284,8 +286,8 @@ describe("r6 · 7 / r7 · 11. one formatter for every figure, ₹ with no space"
     const money = (value: number) => metricValue("x", "all", "paise", "sum", value);
     expect(formatValue(money(28_00))).toBe("₹28");
     expect(formatValue(money(6_17_205_00))).toBe("₹6,17,205");
-    expect(formatCompactValue(money(10_90_000_00))).toMatch(/^₹\d/);
-    for (const text of [formatValue(money(28_00)), formatCompactValue(money(10_90_000_00))]) {
+    expect(formatValue(money(10_90_000_00))).toBe("₹10,90,000");
+    for (const text of [formatValue(money(28_00)), formatValue(money(10_90_000_00))]) {
       expect(text).not.toMatch(/₹\s/);
     }
   });
@@ -300,7 +302,7 @@ describe("r6 · 8. motion: Motion layout, crossfade and stagger, and the data ne
     );
     const screen = read("apps/web/src/owner/sales/sales-screen.tsx");
     expect(screen).toContain('data-testid="skeleton-exit"');
-    expect(screen).toMatch(/key=\{`\$\{view\}-\$\{arrival\}`\}/);
+    expect(screen).toMatch(/mode="wait"[\s\S]{0,80}key=\{view\}/);
   });
   it("the figures are in the page the moment the data is, under the fading skeleton", async () => {
     const host = render(<SalesScreen source={salesFixtureSource()} />);

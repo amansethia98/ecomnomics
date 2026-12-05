@@ -4,10 +4,11 @@ import NumberFlow from "@number-flow/react";
 import { useReducedMotion } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { NamedPlatform } from "./format";
-import { formatCompactValue, formatNumber } from "./format";
+import { formatNumber } from "./format";
 import { canAnimate } from "./motion";
 import { toneClass, usePlatformName } from "./platforms";
-import { legendValue, scrubFeedback, scrubHaptic, scrubKey, snapIndex } from "./scrub";
+import type { ScrubPointer } from "./scrub";
+import { legendValue, pointerKind, scrubFeedback, scrubHaptic, scrubKey, snapIndex } from "./scrub";
 
 /** One fixed format per unit for the live legend figure, so a scrub never changes its shape. */
 function flowFigure(value: number, unit: string): { value: number; format: Format } {
@@ -159,7 +160,7 @@ export function axisLabels(
 }
 
 /**
- * The words over part buckets ("so far · ₹4.2L", "part month"), placed like the
+ * The words over part buckets ("so far · ₹4,20,000", "part month"), placed like the
  * axis labels so they never touch: with their figures if all fit, else the words
  * alone, else the newest ones that fit.
  */
@@ -178,17 +179,6 @@ export function partLabels(
   const full = place(items.map((item) => item.full));
   if (full.length === items.length) return full;
   return place(items.map((item) => item.word));
-}
-
-/** A figure in its short form (₹4.2L) for a label at the top of a chart. */
-function formatShort(value: number, unit: string): string {
-  return formatCompactValue({
-    key: "",
-    platform: "all",
-    unit,
-    value,
-    status: "ok",
-  } as unknown as Parameters<typeof formatCompactValue>[0]);
 }
 
 /** A smooth path through the points (monotone cubic, so it never overshoots a peak or dips below a trough). */
@@ -366,9 +356,9 @@ export function TrendChart({
       if (at != null) dot.style.transform = `translateY(${at.toFixed(2)}px)`;
     });
   };
-  const go = (next: number | null, at?: number) => {
+  const go = (next: number | null, at?: number, pointer: ScrubPointer = "fine") => {
     if (next != null) place(at ?? x(next));
-    const haptic = scrubHaptic();
+    const haptic = pointer === "touch" ? scrubHaptic() : null;
     const feedback = scrubFeedback(lastIndex.current, next, {
       canVibrate: haptic != null,
       reducedMotion: reduced,
@@ -382,10 +372,11 @@ export function TrendChart({
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width === 0 || count === 0) return;
     const clientX = event.clientX;
+    const pointer = pointerKind(event.pointerType);
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
       const at = ((clientX - rect.left) / rect.width) * width;
-      go(snapIndex(at, pad.left, slot, count), at);
+      go(snapIndex(at, pad.left, slot, count), at, pointer);
     });
   };
   const letGo = () => {
@@ -442,6 +433,9 @@ export function TrendChart({
                   value={figure.value}
                   format={figure.format}
                   locales="en-IN"
+                  // While scrubbing the figure is set in the same frame as the period label (a
+                  // roll would lag and blur the digits); it rolls only when the scrub lets go.
+                  animated={tip == null}
                   // Quick enough to follow a scrub; one fixed format, so the shape never jumps.
                   transformTiming={{ duration: 220, easing: "ease-out" }}
                   spinTiming={{ duration: 220, easing: "ease-out" }}
@@ -651,7 +645,7 @@ export function TrendChart({
                   const value = lines[0]?.values[index];
                   const full =
                     offLine(index) && lines.length === 1 && value != null
-                      ? `${word} · ${formatShort(value, unit)}`
+                      ? `${word} · ${formatNumber(value, unit)}`
                       : word;
                   return [{ index, full, word }];
                 }),

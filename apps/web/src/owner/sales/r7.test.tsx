@@ -98,10 +98,11 @@ describe("r7 · 6. the split-bar legend runs in the bar's order", () => {
 describe("r7 · 8. the header says plainly what is compared", () => {
   it("names the comparison by its length, not 'Month before'", () => {
     const screen = read("apps/web/src/owner/sales/sales-screen.tsx");
-    expect(screen).toContain("t`Previous ${days} days`");
-    expect(screen).toContain("t`Same dates, a month earlier`");
-    expect(read("apps/web/src/owner/blocks/filter-bar.tsx")).toContain(
-      "t`Same days, a month earlier`",
+    expect(read("apps/web/src/owner/blocks/compare-words.ts")).toContain(
+      "t`Previous ${days} days`",
+    );
+    expect(read("apps/web/src/owner/blocks/compare-words.ts")).toContain(
+      "t`Same dates, a month earlier`",
     );
   });
 });
@@ -134,13 +135,12 @@ describe("r7 · 14. the snapshot route shows the screen's own loading state", ()
 
 describe("r7 · 7. a reason opens beside or under its dash, never over the card", () => {
   it("goes below when there is room, and above only at the foot of the window", async () => {
-    const { tipGoesBelow } = await import("../blocks/reason");
-    // A dash in the middle of the window: the tip opens under it, clear of title and figure.
-    expect(tipGoesBelow({ top: 300, bottom: 316 }, 120, 900)).toBe(true);
-    // A dash near the window's foot: no room under it, so it goes above.
-    expect(tipGoesBelow({ top: 840, bottom: 856 }, 120, 900)).toBe(false);
-    // No room either way: below, so the page can scroll to it.
-    expect(tipGoesBelow({ top: 40, bottom: 56 }, 900, 900)).toBe(true);
+    const { placeTip } = await import("../blocks/reason");
+    const view = { width: 400, height: 900 };
+    const size = { width: 200, height: 120 };
+    const dash = (top: number) => ({ left: 100, right: 116, top, bottom: top + 16 });
+    expect(placeTip(dash(300), size, view, []).side).toBe("below");
+    expect(placeTip(dash(840), size, view, []).side).toBe("above");
   });
 });
 

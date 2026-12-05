@@ -20,7 +20,7 @@ import {
   Wallet,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 import { BrandLockup, PhoneBrand } from "./brand";
 import { PlatformDot } from "./marks";
@@ -148,6 +148,12 @@ export function OwnerFrame({
 
   const navigate = useNavigate();
   const [moreOpen, setMoreOpen] = useState(false);
+  // A screen fades in when you go to it, but not the first one: the boot behind it already
+  // shows its shape, so a fade from nothing would blink. (Set while rendering, so it is the same
+  // on every render of a screen and the fade is never cut off.)
+  const firstScreen = useRef(screen);
+  const moved = useRef(false);
+  if (screen !== firstScreen.current) moved.current = true;
   const go = (next: OwnerView) => {
     if (!confirmLeave()) return;
     onView(next);
@@ -244,7 +250,7 @@ export function OwnerFrame({
           </p>
         ) : null}
         <main className="relative z-0 min-w-0 flex-1 overflow-x-clip px-4 pb-24 md:px-8 md:pb-10">
-          <div key={screen} className="owner-enter">
+          <div key={screen} className={moved.current ? "owner-enter" : undefined}>
             {children}
           </div>
         </main>

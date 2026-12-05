@@ -199,9 +199,7 @@ for (const width of [1280, 390]) {
       await expect(page.locator(".owner-chart-line-part")).toHaveCount(0);
     });
 
-    test("12 · every card's footer in a row starts on one line, empty ones too", async ({
-      page,
-    }) => {
+    test("12 · every card's footer in a row ends on one line, empty ones too", async ({ page }) => {
       await page.goto("/owner-sales");
       await page.getByTestId("kpi-grid").waitFor();
       const rows = await page.evaluate(() => {
@@ -212,8 +210,8 @@ for (const width of [1280, 390]) {
           if (!foot) return null;
           byRow.set(top, [
             ...(byRow.get(top) ?? []),
-            // Round 7: a footer may wrap, so the row lines up the footers' first line.
-            Math.round(foot.getBoundingClientRect().top),
+            // Round 8: a footer may wrap, so the row lines up the footers' last line.
+            Math.round(foot.getBoundingClientRect().bottom),
           ]);
         }
         return [...byRow.values()];

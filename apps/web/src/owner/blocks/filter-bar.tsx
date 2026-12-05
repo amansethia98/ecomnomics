@@ -3,6 +3,7 @@ import { addIsoDays } from "@rakazo/contracts";
 import { Button } from "@rakazo/ui-web";
 import { RotateCcw } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useCompareWords, windowDays } from "./compare-words";
 import type { FilterCompare, FilterPeriod, MetricsFilter } from "./filter";
 import { periodFilter } from "./filter";
 import type { NamedPlatform } from "./platforms";
@@ -16,6 +17,14 @@ interface Outlet {
 
 /** Up to this many platforms are buttons; more become one list. */
 const MAX_PLATFORM_BUTTONS = 4;
+
+const COMPARE_KINDS: FilterCompare[] = [
+  "none",
+  "previous_period",
+  "same_weekday_last_week",
+  "wow",
+  "mom",
+];
 
 /**
  * Outlets, platform, period and compare-with. Every pick applies at once; only
@@ -53,13 +62,9 @@ export function FilterBar({
     monthly: t`Monthly`,
     custom: t`Custom`,
   };
-  const compareLabel: Record<FilterCompare, string> = {
-    none: t`No comparison`,
-    previous_period: t`Previous period`,
-    same_weekday_last_week: t`Same weekday last week`,
-    wow: t`Week before`,
-    mom: t`Same days, a month earlier`,
-  };
+  const compareWords = useCompareWords();
+  const rangeDays = windowDays(value.from, value.to);
+  const compareLabel = (kind: FilterCompare) => compareWords(kind, rangeDays).name;
   const choosePeriod = (period: FilterPeriod) => {
     if (period === "custom") {
       setCustomOpen(true);
@@ -164,9 +169,9 @@ export function FilterBar({
               onChange({ ...value, compare: event.target.value as FilterCompare })
             }
           >
-            {(Object.keys(compareLabel) as FilterCompare[]).map((id) => (
+            {COMPARE_KINDS.map((id) => (
               <option key={id} value={id}>
-                {compareLabel[id]}
+                {compareLabel(id)}
               </option>
             ))}
           </select>
