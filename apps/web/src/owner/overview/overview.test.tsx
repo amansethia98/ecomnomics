@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it } from "vitest";
 import { overviewFixture } from "./overview-fixture";
-import { OverviewScreen } from "./overview-screen";
+import { OverviewScreen, trendSubtitle } from "./overview-screen";
 
 let root: Root | null = null;
 
@@ -105,10 +105,11 @@ function setInputValue(input: HTMLInputElement, value: string) {
   });
 }
 
-it("keeps comparison dates visible when comparison is off", () => {
+it("hides the Last Period chip and every change line when comparison is off", () => {
   const host = render(<OverviewScreen data={overviewFixture()} compareDefault="off" />);
   expect(host.querySelector(".ch")).toBeNull();
-  expect(host.querySelector("[data-compare-chip]")?.textContent).toMatch(/18 – 24 Nov/);
+  expect(host.querySelector("[data-compare-chip]")).toBeNull();
+  expect(host.textContent).not.toMatch(/Last Period/);
   expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
 });
 
@@ -153,4 +154,63 @@ it("labels Last 90 days and marks part weeks on the Weekly grain", () => {
     weekly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
   expect(host.querySelector(".plot")?.textContent).toMatch(/part week/);
+});
+
+it("labels Trends as AOV and follows the grain for Platform and Outlet", () => {
+  expect(trendSubtitle("aov", "day")).toBe("AOV · Daily view");
+  expect(trendSubtitle("aov", "week")).toBe("AOV · Weekly view");
+  expect(trendSubtitle("platform", "week")).toBe("Platform · Weekly view");
+  expect(trendSubtitle("platform", "month")).toBe("Platform · Monthly view");
+  expect(trendSubtitle("outlet", "week")).toBe("Outlet · Weekly view");
+  expect(trendSubtitle("sales", "day")).toBe("Sales · Daily view");
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const aov = [...host.querySelectorAll(".seg.big button")].find(
+    (item) => item.textContent === "AOV",
+  );
+  act(() => {
+    aov?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".ps")?.textContent).toBe("AOV · Daily view");
+  expect(host.querySelector(".ps")?.textContent).not.toMatch(/AOVov/);
+  const platform = [...host.querySelectorAll(".seg.big button")].find(
+    (item) => item.textContent === "Platform",
+  );
+  const weekly = [...host.querySelectorAll(".tools .seg button")].find(
+    (item) => item.textContent === "Weekly",
+  );
+  act(() => {
+    platform?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    weekly?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  expect(host.querySelector(".ps")?.textContent).toBe("Platform · Weekly view");
+});
+
+it("lets every figure card be focused, selected, and underlined", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const keys = [
+    "sales",
+    "orders",
+    "aov",
+    "net_payout",
+    "ad_spend",
+    "platform_charges",
+    "discounts",
+    "refunds",
+    "cancelled_payout",
+    "payout_pct",
+  ];
+  for (const key of keys) {
+    const card = host.querySelector(`[data-card=${key}]`);
+    const hit = host.querySelector(`[data-card=${key}] .card-hit`);
+    expect(hit, key).toBeTruthy();
+    expect(hit?.tagName).toBe("BUTTON");
+    expect(hit?.getAttribute("aria-label")).toBeTruthy();
+    act(() => {
+      (hit as HTMLButtonElement | null)?.focus();
+      hit?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    expect(card?.className, key).toContain("sel");
+    expect(hit?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.activeElement).toBe(hit);
+  }
 });

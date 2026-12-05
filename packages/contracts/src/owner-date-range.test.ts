@@ -188,17 +188,21 @@ describe("comparisonRange preset matrix", () => {
     });
   });
 
-  it("Last month uses same day numbers of the previous month, clamped at month end", () => {
-    expect(iso(presetRange("last_month", ASOF.first))).toEqual({
+  it("Last month compares with the full previous calendar month, not same day numbers", () => {
+    const first = presetRange("last_month", ASOF.first);
+    expect(iso(first)).toEqual({
       current: { from: "2026-11-01", to: "2026-12-01" },
-      compare: { from: "2026-10-01", to: "2026-10-31" },
-      clamped: false,
+      compare: { from: "2026-10-01", to: "2026-11-01" },
+      clamped: true,
     });
-    expect(iso(presetRange("last_month", ASOF.monthEnd))).toEqual({
+    expect(first.compareLabel).toBe("vs 1 – 31 Oct (Nov is shorter)");
+    const monthEnd = presetRange("last_month", ASOF.monthEnd);
+    expect(iso(monthEnd)).toEqual({
       current: { from: "2026-02-01", to: "2026-03-01" },
-      compare: { from: "2026-01-01", to: "2026-01-29" },
-      clamped: false,
+      compare: { from: "2026-01-01", to: "2026-02-01" },
+      clamped: true,
     });
+    expect(monthEnd.compareLabel).toBe("vs 1 – 31 Jan (Feb is shorter)");
     const monday = presetRange("last_month", ASOF.monday);
     expect(iso(monday)).toEqual({
       current: { from: "2026-10-01", to: "2026-11-01" },

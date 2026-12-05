@@ -61,6 +61,24 @@ function presetDates(
   return range.currentLabel;
 }
 
+const METRIC_LABELS: Record<TrendMetric, string> = {
+  sales: "Sales",
+  orders: "Orders",
+  aov: "AOV",
+  platform: "Platform",
+  outlet: "Outlet",
+};
+
+const GRAIN_LABELS: Record<TrendGrain, string> = {
+  day: "Daily",
+  week: "Weekly",
+  month: "Monthly",
+};
+
+export function trendSubtitle(metric: TrendMetric, grain: TrendGrain): string {
+  return `${METRIC_LABELS[metric]} · ${GRAIN_LABELS[grain]} view`;
+}
+
 export function OverviewScreen({
   data,
   showSidebar = false,
@@ -121,12 +139,7 @@ export function OverviewScreen({
   const share = salesShare(data.platforms);
   const shareLabel = `${Math.round(share.zomato)}/${Math.round(share.swiggy)}`;
   const outletCount = data.outlets.length;
-  const trendSubtitle =
-    metric === "platform"
-      ? "Platform · Daily view"
-      : metric === "outlet"
-        ? "Outlet · Daily view"
-        : `${metric === "aov" ? "AOV" : metric[0]?.toUpperCase()}${metric.slice(1)} · ${grain === "day" ? "Daily" : grain === "week" ? "Weekly" : "Monthly"} view`;
+  const subtitle = trendSubtitle(metric, grain);
 
   const onCard = (card: OverviewCard) => {
     setSelected(card.key);
@@ -224,7 +237,7 @@ export function OverviewScreen({
                 <b>{OVERVIEW_PRESET_LABELS[preset]}</b>
                 <span className="dates">· {range.currentLabel}</span>
               </span>
-              {range.compareLabel ? (
+              {!range.compareOff && range.compareLabel ? (
                 <span className="c" data-compare-chip>
                   <CompareIcon />
                   Last Period ·{" "}
@@ -332,7 +345,7 @@ export function OverviewScreen({
               <div className="ph">
                 <div>
                   <div className="pt">Trends</div>
-                  <div className="ps">{trendSubtitle}</div>
+                  <div className="ps">{subtitle}</div>
                 </div>
                 <div className="tools">
                   <div className="seg">
@@ -401,34 +414,39 @@ function OverviewCardView({
   const empty = card.empty === "no-payout" || card.empty === "add-in-settings";
   return (
     <div className={`card${selected ? " sel" : ""}`} data-card={card.key}>
-      <button type="button" className="card-hit" aria-pressed={selected} onClick={onSelect}>
-        <div className="t">
-          {card.label}
-          {card.waiting && !empty ? (
-            <i className="odot" style={{ marginLeft: 9 }} title="Latest week not in yet" />
-          ) : null}
+      <button
+        type="button"
+        className="card-hit"
+        aria-pressed={selected}
+        aria-label={card.label}
+        onClick={onSelect}
+      />
+      <div className="t">
+        {card.label}
+        {card.waiting && !empty ? (
+          <i className="odot" style={{ marginLeft: 9 }} title="Latest week not in yet" />
+        ) : null}
+      </div>
+      {empty ? (
+        <div className="empty">
+          {card.empty === "add-in-settings" ? "Add in settings" : "First payout not in yet"}
+          <i className="odot" />
         </div>
-        {empty ? (
-          <div className="empty">
-            {card.empty === "add-in-settings" ? "Add in settings" : "First payout not in yet"}
-            <i className="odot" />
-          </div>
-        ) : (
-          <>
-            <div className="v">{formatCardValue(card)}</div>
-            {!compareOff && !noEarlier && pct && vs ? (
-              <div className="ch">
-                <span className={tone === "bad" ? "dn" : "up"}>
-                  {changeArrow(tone)} {pct}
-                </span>{" "}
-                {vs}
-              </div>
-            ) : noEarlier && !compareOff ? (
-              <div className="ch">No earlier data to compare</div>
-            ) : null}
-          </>
-        )}
-      </button>
+      ) : (
+        <>
+          <div className="v">{formatCardValue(card)}</div>
+          {!compareOff && !noEarlier && pct && vs ? (
+            <div className="ch">
+              <span className={tone === "bad" ? "dn" : "up"}>
+                {changeArrow(tone)} {pct}
+              </span>{" "}
+              {vs}
+            </div>
+          ) : noEarlier && !compareOff ? (
+            <div className="ch">No earlier data to compare</div>
+          ) : null}
+        </>
+      )}
       <button
         type="button"
         className="i"
