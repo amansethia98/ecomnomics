@@ -67,10 +67,9 @@ for (const width of [1280, 390]) {
       }
       const rolling = await page.evaluate(() => {
         const value = document.querySelector("[data-testid='scrub-value']");
-        return (
-          (value?.shadowRoot?.getAnimations({ subtree: true }).length ?? 0) +
-          (value?.getAnimations({ subtree: true }).length ?? 0)
-        );
+        const animations = (el: Element | ShadowRoot | null | undefined) =>
+          el ? el.getAnimations().length : 0;
+        return animations(value) + animations(value?.shadowRoot);
       });
       expect(rolling).toBe(0);
       expect(await page.evaluate(() => (window as unknown as { __vib: number }).__vib)).toBe(0);

@@ -97,7 +97,6 @@ describe("r7 · 6. the split-bar legend runs in the bar's order", () => {
 
 describe("r7 · 8. the header says plainly what is compared", () => {
   it("names the comparison by its length, not 'Month before'", () => {
-    const screen = read("apps/web/src/owner/sales/sales-screen.tsx");
     expect(read("apps/web/src/owner/blocks/compare-words.ts")).toContain(
       "t`Previous ${days} days`",
     );
