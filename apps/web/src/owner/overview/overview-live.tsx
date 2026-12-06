@@ -3,8 +3,8 @@ import type { OverviewData } from "@rakazo/contracts";
 import { OVERVIEW_LIVE_OFF_CODE } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { OverviewLiveQuery } from "./overview-screen";
-import { OverviewScreen } from "./overview-screen";
+import type { OverviewLiveQuery, OverviewSidebarLinks } from "./overview-screen";
+import { OverviewChrome, OverviewScreen } from "./overview-screen";
 
 const DEFAULT_QUERY: OverviewLiveQuery = {
   preset: "last_7",
@@ -44,10 +44,13 @@ export function LiveOverview({
   restaurantId,
   readOnly = false,
   fallback,
+  sidebarLinks,
 }: {
   restaurantId: string;
   readOnly?: boolean;
   fallback: ReactNode;
+  /** When given, the page draws the approved sidebar itself (the owner frame stays out of the way). */
+  sidebarLinks?: OverviewSidebarLinks;
 }) {
   const { t } = useLingui();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
@@ -103,26 +106,30 @@ export function LiveOverview({
   const onRetry = useCallback(() => setAttempt((count) => count + 1), []);
 
   if (state.kind === "off") return <>{fallback}</>;
+  const inChrome = (node: ReactNode) =>
+    sidebarLinks ? <OverviewChrome links={sidebarLinks}>{node}</OverviewChrome> : node;
   if (state.kind === "loading") {
-    return (
+    return inChrome(
       <p className="p-8 text-muted-foreground" data-testid="overview-loading">
         {t`Loading figures…`}
-      </p>
+      </p>,
     );
   }
   if (state.kind === "failed") {
-    return (
+    return inChrome(
       <div className="p-8 text-body" data-testid="overview-failed" role="alert">
         <p>{t`Couldn't load your figures. Try again.`}</p>
         <button type="button" className="btn mt-3" onClick={onRetry} disabled={updating}>
           {t`Try again`}
         </button>
-      </div>
+      </div>,
     );
   }
   return (
     <OverviewScreen
       data={state.data}
+      showSidebar={Boolean(sidebarLinks)}
+      sidebarLinks={sidebarLinks}
       live={{ onQuery, loading: updating, error: updateFailed, onRetry }}
     />
   );

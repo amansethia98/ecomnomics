@@ -330,3 +330,26 @@ it("sends Exit on a read-only visit back to the admin panel", () => {
   expect(exit).toBeTruthy();
   expect(exit?.getAttribute("href")).toBe("/platform-admin");
 });
+
+it("draws no top bar or sidebar of its own when the screen brings the approved page", () => {
+  const host = render(
+    <OwnerFrame
+      restaurantId="r1"
+      profile={profile}
+      screen="overview"
+      view={view}
+      today="2026-11-16"
+      onView={() => {}}
+      confirmLeave={() => true}
+      bare
+    >
+      <main data-testid="approved-page">page</main>
+    </OwnerFrame>,
+  );
+  expect(host.querySelector("aside")).toBeNull();
+  expect(host.querySelector("header")).toBeNull();
+  expect(host.querySelector("select")).toBeNull();
+  expect(host.querySelectorAll("main")).toHaveLength(1);
+  // The phone tab bar stays, with room under the page for it.
+  expect(host.querySelector(".owner-tabbar")).not.toBeNull();
+});

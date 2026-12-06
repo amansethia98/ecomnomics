@@ -1,6 +1,8 @@
 import type { OwnerDatePreset } from "@rakazo/contracts";
 import { addIsoDays, comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
@@ -96,14 +98,19 @@ export type OverviewLiveState = {
   onRetry: () => void;
 };
 
+/** Sidebar entries that go somewhere, by name. The rest are pages still to come and stay plain. */
+export type OverviewSidebarLinks = Partial<Record<string, string>>;
+
 export function OverviewScreen({
   data,
   showSidebar = false,
+  sidebarLinks,
   compareDefault = "on",
   live,
 }: {
   data: OverviewData;
   showSidebar?: boolean;
+  sidebarLinks?: OverviewSidebarLinks;
   compareDefault?: "on" | "off";
   live?: OverviewLiveState;
 }) {
@@ -251,7 +258,7 @@ export function OverviewScreen({
       aria-busy={live?.loading ? true : undefined}
     >
       <div className="app">
-        {showSidebar ? <OverviewSidebar current="Overview" /> : null}
+        {showSidebar ? <OverviewSidebar current="Overview" links={sidebarLinks} /> : null}
         <main>
           <div className="wrap">
             <OwnerPageHeader title="Overview" subtitle="Business performance overview">
@@ -648,7 +655,25 @@ function Metric({ label, value, emphasis }: { label: string; value: string; emph
   );
 }
 
-function OverviewSidebar({ current }: { current: string }) {
+function OverviewSidebar({ current, links }: { current: string; links?: OverviewSidebarLinks }) {
+  const entry = (item: string) => {
+    const to = links?.[item];
+    const className = item === current ? "it on" : "it";
+    return to ? (
+      <Link
+        key={item}
+        to={to}
+        className={className}
+        aria-current={item === current ? "page" : undefined}
+      >
+        {item}
+      </Link>
+    ) : (
+      <div key={item} className={className}>
+        {item}
+      </div>
+    );
+  };
   return (
     <div className="side">
       <div className="brand">
@@ -656,13 +681,32 @@ function OverviewSidebar({ current }: { current: string }) {
         Ecomnomics
       </div>
       <div className="cap">MAIN</div>
-      {MAIN_NAV.map((item) => (
-        <div key={item} className={item === current ? "it on" : "it"}>
-          {item}
-        </div>
-      ))}
+      {MAIN_NAV.map(entry)}
       <div className="cap">ACCOUNT</div>
-      <div className="it">Settings</div>
+      {entry("Settings")}
+    </div>
+  );
+}
+
+/**
+ * The approved page frame (sidebar + content column) around a message, for the states before
+ * there are figures to show, so the sidebar does not vanish while loading or after a failure.
+ */
+export function OverviewChrome({
+  links,
+  children,
+}: {
+  links?: OverviewSidebarLinks;
+  children: ReactNode;
+}) {
+  return (
+    <div className="owner-dash ecomnomics" data-theme="light" data-testid="owner-overview-chrome">
+      <div className="app">
+        <OverviewSidebar current="Overview" links={links} />
+        <main>
+          <div className="wrap">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }
