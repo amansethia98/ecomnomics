@@ -1343,6 +1343,15 @@
   font-variant-numeric: tabular-nums;
   color: #0b1b1a;
 }
+/* Others is a legend figure only: no swatch, not a toggle, not drawn on the plot. */
+.owner-dash .leg .owner-scrub-more {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+  padding: 0;
+}
 .owner-dash .sr-only {
   position: absolute;
   width: 1px;

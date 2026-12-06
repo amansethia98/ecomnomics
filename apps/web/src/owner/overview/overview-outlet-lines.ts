@@ -4,11 +4,18 @@ import type { OverviewOutlet, OverviewPoint, PlatformSeries, TrendMetric } from 
 export const OUTLET_LINE_CAP = 5;
 export const OTHERS_ID = "others";
 
+/** Legend label for the outlets not drawn: "20 more outlets", or "1 more outlet". */
+export function othersLegendLabel(count: number): string {
+  return count === 1 ? "1 more outlet" : `${count} more outlets`;
+}
+
 export type OutletChartLine = {
   id: string;
   name: string;
   color: string;
   memberIds: string[];
+  /** False for the Others summary: it stays in the legend, but is not drawn. */
+  plotted: boolean;
 };
 
 const emptySeries = (): PlatformSeries => ({ salesPaise: 0, orders: 0 });
@@ -65,10 +72,11 @@ export function rankOutlets(
 }
 
 /**
- * Lines for the Outlet tab: the top `cap` outlets by the period's sales, plus one Others
- * line that sums the rest when there are more than `cap`. Colours follow the fixed
- * outlet palette, in the same order as the legend (top seller first, Others last).
- * One selected outlet is a single line. There is never a Total line.
+ * Lines for the Outlet tab: the top `cap` outlets by the period's sales, plus (when
+ * there are more than `cap`) one Others row that sums the rest. Others is kept for
+ * the legend and the readout, but is not plotted. Colours follow the fixed outlet
+ * palette, in legend order (top seller first). One selected outlet is a single line.
+ * There is never a Total line.
  */
 export function groupOutletLines(
   outlets: readonly OverviewOutlet[],
@@ -86,6 +94,7 @@ export function groupOutletLines(
       name: item.name,
       color: colour(index),
       memberIds: [item.id],
+      plotted: true,
     }));
   }
   const top = ranked.slice(0, cap);
@@ -96,12 +105,14 @@ export function groupOutletLines(
       name: item.name,
       color: colour(index),
       memberIds: [item.id],
+      plotted: true,
     })),
     {
       id: OTHERS_ID,
-      name: "Others",
-      color: colour(cap),
+      name: othersLegendLabel(rest.length),
+      color: "",
       memberIds: rest.map((item) => item.id),
+      plotted: false,
     },
   ];
 }

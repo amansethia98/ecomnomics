@@ -283,6 +283,7 @@ it("draws one line per selected outlet, with its legend and no Total or last-per
   expect(legend).toContain("Howrah");
   expect(legend).not.toContain("Total");
   expect(legend).not.toContain("Last period");
+  expect(legend).not.toContain("more outlet");
   const names = [...host.querySelectorAll(".leg .owner-scrub-name")].map(
     (item) => item.textContent,
   );
@@ -305,24 +306,80 @@ it("keeps a single Outlet line when only one outlet is selected", () => {
   expect(legend).not.toContain("Others");
 });
 
-it("groups a 25-outlet Outlet tab into the top 5 plus Others, in palette order", () => {
+it("groups a 25-outlet Outlet tab into the top 5 plus a text-only Others row", () => {
   const data = overviewFixture({ outlets: 25 });
   const host = chart({ metric: "outlet", daily: data.daily, outlets: data.outlets });
   const names = [...host.querySelectorAll(".leg .owner-scrub-name")].map(
     (item) => item.textContent,
   );
   expect(names).toHaveLength(6);
-  expect(names[5]).toBe("Others");
-  expect(names.slice(0, 5).every((name) => name && name !== "Others" && name !== "Total")).toBe(
-    true,
-  );
-  expect(circles(host, "others")).toHaveLength(7);
+  expect(names[5]).toBe("20 more outlets");
+  expect(
+    names.slice(0, 5).every((name) => name && !name.includes("more outlet") && name !== "Total"),
+  ).toBe(true);
+  expect(circles(host, "others")).toHaveLength(0);
   expect(circles(host, "total")).toHaveLength(0);
   expect(circles(host, "compare")).toHaveLength(0);
-  const swatches = [...host.querySelectorAll(".leg .owner-scrub-name i")].map(
+  const others = host.querySelector("[data-testid=outlet-others]");
+  expect(others).toBeTruthy();
+  expect(others?.querySelector("i")).toBeNull();
+  expect(others?.closest("button")).toBeNull();
+  expect(others?.querySelector("[data-testid=scrub-value]")?.textContent).toMatch(/₹/);
+  const swatches = [...host.querySelectorAll(".leg button .owner-scrub-name i")].map(
     (item) => (item as HTMLElement).style.background,
   );
-  expect(new Set(swatches).size).toBe(6);
+  expect(swatches).toHaveLength(5);
+  expect(new Set(swatches).size).toBe(5);
+  // The y-axis is fitted to the five plotted lines, not to the Others sum.
+  const plottedIds = [
+    ...new Set(
+      [...host.querySelectorAll(".plot circle[data-series]")].map(
+        (el) => el.getAttribute("data-series") ?? "",
+      ),
+    ),
+  ].filter(Boolean);
+  expect(plottedIds).toHaveLength(5);
+  const rupeesOn = (ids: readonly string[], mode: "each" | "sum") =>
+    Math.max(
+      0,
+      ...data.daily.map((point) => {
+        const values = ids.map((id) => (point.outlets?.[id]?.salesPaise ?? 0) / 100);
+        return mode === "sum"
+          ? values.reduce((sum, value) => sum + value, 0)
+          : Math.max(0, ...values);
+      }),
+    );
+  const othersIds = data.outlets.map((item) => item.id).filter((id) => !plottedIds.includes(id));
+  const ticks = [...host.querySelectorAll("[data-testid=y-tick]")].map(
+    (item) => item.textContent ?? "",
+  );
+  const topLabel = ticks.at(-1) ?? "";
+  const topTick = topLabel.includes("K")
+    ? Number(topLabel.replace(/[₹,K]/g, "")) * 1000
+    : Number(topLabel.replace(/[₹,]/g, ""));
+  expect(topTick).toBeGreaterThanOrEqual(rupeesOn(plottedIds, "each"));
+  expect(topTick).toBeLessThan(rupeesOn(othersIds, "sum"));
+});
+
+it("scrubs the five plotted outlet lines and still reads the Others figure", () => {
+  const data = overviewFixture({ outlets: 25 });
+  const host = chart({ metric: "outlet", daily: data.daily, outlets: data.outlets });
+  const svg = sized(host);
+  pointer(svg, "pointerdown", { clientX: 450, pointerType: "touch" });
+  expect(host.querySelectorAll("[data-testid=chart-scrub-dot]")).toHaveLength(5);
+  const heard = host.querySelector("[data-testid=chart-heard]")?.textContent ?? "";
+  expect(heard).toMatch(/20 more outlets/);
+  expect(
+    host.querySelector("[data-testid=outlet-others] [data-testid=scrub-value]")?.textContent,
+  ).toMatch(/₹/);
+  const idleOthers = host.querySelector(
+    "[data-testid=outlet-others] [data-testid=scrub-value]",
+  )?.textContent;
+  pointer(svg, "pointermove", { clientX: 200, pointerType: "touch" });
+  // The Others figure follows the finger even though it is not plotted.
+  expect(
+    host.querySelector("[data-testid=outlet-others] [data-testid=scrub-value]")?.textContent,
+  ).not.toBe(idleOthers);
 });
 
 it("lets an Outlet line toggle off and always keeps one", () => {

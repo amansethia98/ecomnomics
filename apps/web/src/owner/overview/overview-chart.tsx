@@ -75,7 +75,7 @@ export function OverviewChart({
   compareRangeLabel?: string;
   /** The apps that are linked. Only these get a line and a legend entry. */
   apps?: readonly ("zomato" | "swiggy")[];
-  /** The selected outlets. The Outlet tab draws one line each (top 5 + Others). */
+  /** The selected outlets. The Outlet tab draws one line each (top 5; Others is legend-only). */
   outlets?: readonly OverviewOutlet[];
 }) {
   const gradId = useId();
@@ -83,7 +83,7 @@ export function OverviewChart({
   const splitLines = metric === "sales" || metric === "orders" || metric === "aov";
   // Platform: one line per linked app and no Total line (spec 3.1).
   const perApp = metric === "platform";
-  // Outlet: one line per selected outlet (top 5 + Others), no Total, no last-period line.
+  // Outlet: one line per selected outlet (top 5 plotted; Others is a legend row), no Total, no last-period line.
   const perOutlet = metric === "outlet";
   const [off, setOff] = useState<Record<string, boolean>>({});
   const outletLines = useMemo(
@@ -156,9 +156,13 @@ export function OverviewChart({
   const height = 262;
   const top = 14;
   const baseline = 216;
-  const visibleOutlet = perOutlet ? outletLines.filter((line) => !off[line.id]) : [];
+  const plottedOutlet = perOutlet
+    ? outletLines.filter((line) => line.plotted && !off[line.id])
+    : [];
+  const othersLine = perOutlet ? outletLines.find((line) => !line.plotted) : undefined;
+  // The y-axis is fitted only to the plotted outlet lines: Others is excluded.
   const visibleValues = perOutlet
-    ? visibleOutlet.flatMap((line) => (outletBuckets.get(line.id) ?? []).map((item) => item.value))
+    ? plottedOutlet.flatMap((line) => (outletBuckets.get(line.id) ?? []).map((item) => item.value))
     : [
         ...(show("total") ? total.map((item) => item.value) : []),
         ...(show("zomato") ? zomato.map((item) => item.value) : []),
@@ -208,7 +212,7 @@ export function OverviewChart({
   };
 
   const drawn = perOutlet
-    ? visibleOutlet.map((line) => ({ id: line.id, label: line.name, color: line.color }))
+    ? plottedOutlet.map((line) => ({ id: line.id, label: line.name, color: line.color }))
     : SERIES.filter((item) => show(item.id) && (item.id === "total" || drawsLines));
   const showCompare = show("compare");
   // One dot per drawn line (and the last-period line), riding the painted curve.
@@ -243,7 +247,9 @@ export function OverviewChart({
     setOff((current) => {
       const next = { ...current, [id]: !current[id] };
       if (perOutlet) {
-        if (outletLines.every((line) => next[line.id])) return current;
+        if (!outletLines.some((line) => line.plotted && line.id === id)) return current;
+        const plotted = outletLines.filter((line) => line.plotted);
+        if (plotted.every((line) => next[line.id])) return current;
         return next;
       }
       const ids = perApp ? SERIES.filter((item) => item.id !== "total") : SERIES;
@@ -299,6 +305,17 @@ export function OverviewChart({
               name: item.label,
               value: formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
             })),
+            ...(othersLine
+              ? [
+                  {
+                    name: othersLine.name,
+                    value: formatChartValue(
+                      bucketsOf(othersLine.id)[active]?.value ?? null,
+                      metric,
+                    ),
+                  },
+                ]
+              : []),
             ...(showCompare
               ? [
                   {
@@ -324,7 +341,12 @@ export function OverviewChart({
   );
   const placedLabels = layoutAxisLabels(axisLabels, xs);
   const legendSeries = perOutlet
-    ? outletLines.map((line) => ({ id: line.id, label: line.name, color: line.color }))
+    ? outletLines.map((line) => ({
+        id: line.id,
+        label: line.name,
+        color: line.color,
+        plotted: line.plotted,
+      }))
     : SERIES.filter((item) => {
         if (!drawsLines) return item.id === "total";
         if (single) return item.id === single;
@@ -338,6 +360,19 @@ export function OverviewChart({
         <fieldset className="leg" data-testid="chart-legend">
           <legend className="sr-only">Trends legend</legend>
           {legendSeries.map((item) => {
+            const value = (
+              <span className="owner-scrub-value" data-testid="scrub-value">
+                {formatChartValue(figureFor(item.id), metric)}
+              </span>
+            );
+            if ("plotted" in item && item.plotted === false) {
+              return (
+                <div key={item.id} className="owner-scrub-more" data-testid="outlet-others">
+                  <span className="owner-scrub-name">{item.label}</span>
+                  {value}
+                </div>
+              );
+            }
             const on = perOutlet ? !off[item.id] : show(item.id as TrendSeriesId);
             return (
               <button
@@ -351,9 +386,7 @@ export function OverviewChart({
                   <i style={{ background: item.color }} />
                   {item.label}
                 </span>
-                <span className="owner-scrub-value" data-testid="scrub-value">
-                  {formatChartValue(figureFor(item.id), metric)}
-                </span>
+                {value}
               </button>
             );
           })}

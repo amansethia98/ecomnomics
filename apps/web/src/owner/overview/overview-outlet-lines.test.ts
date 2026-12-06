@@ -5,6 +5,7 @@ import {
   groupOutletLines,
   OTHERS_ID,
   OUTLET_LINE_CAP,
+  othersLegendLabel,
   outletDaily,
   outletMetricValue,
   rankOutlets,
@@ -81,11 +82,12 @@ describe("groupOutletLines", () => {
         name: "Salt Lake",
         color: ownerOutletColorVars[0],
         memberIds: ["outlet-salt-lake"],
+        plotted: true,
       },
     ]);
   });
 
-  it("shows the top 5 plus one Others line when there are more than 5, in palette order", () => {
+  it("shows the top 5 plus a text-only Others row when there are more than 5", () => {
     const list = outlets("A", "B", "C", "D", "E", "F", "G", "H");
     // Sales: H 800, G 700, F 600, E 500, D 400, C 300, B 200, A 100
     const daily = [
@@ -102,15 +104,22 @@ describe("groupOutletLines", () => {
     ];
     const lines = groupOutletLines(list, daily);
     expect(lines).toHaveLength(OUTLET_LINE_CAP + 1);
-    expect(lines.map((line) => line.name)).toEqual(["H", "G", "F", "E", "D", "Others"]);
-    expect(lines.map((line) => line.color)).toEqual([...ownerOutletColorVars]);
+    expect(lines.map((line) => line.name)).toEqual(["H", "G", "F", "E", "D", "3 more outlets"]);
+    expect(lines.filter((line) => line.plotted).map((line) => line.color)).toEqual([
+      ...ownerOutletColorVars.slice(0, 5),
+    ]);
     expect(lines[5]?.id).toBe(OTHERS_ID);
+    expect(lines[5]?.plotted).toBe(false);
+    expect(lines[5]?.color).toBe("");
     expect(lines[5]?.memberIds).toEqual(["outlet-c", "outlet-b", "outlet-a"]);
-    // Palette: 6 unique slots, first five are the top sellers, last is Others; never Zomato/Swiggy.
-    expect(new Set(lines.map((line) => line.color)).size).toBe(6);
     const hex = ownerOutletPalette.map((colour) => colour.toLowerCase());
     expect(hex).not.toContain(ownerPalette.zomato.toLowerCase());
     expect(hex).not.toContain(ownerPalette.swiggy.toLowerCase());
+  });
+
+  it("names the Others row with a singular or plural count", () => {
+    expect(othersLegendLabel(20)).toBe("20 more outlets");
+    expect(othersLegendLabel(1)).toBe("1 more outlet");
   });
 
   it("breaks a sales tie by name so the rank is stable", () => {

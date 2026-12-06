@@ -24,6 +24,29 @@ import {
   webTokensForAppearance,
 } from "./index.js";
 
+/** CIE76 ΔE in Lab, used to prove the Outlet palette colours are clearly distinct. */
+function colourDistance(a: string, b: string): number {
+  const toLab = (hex: string): [number, number, number] => {
+    const raw = hex.replace("#", "");
+    const toLinear = (channel: number) => {
+      const s = channel / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    const r = toLinear(Number.parseInt(raw.slice(0, 2), 16));
+    const g = toLinear(Number.parseInt(raw.slice(2, 4), 16));
+    const b = toLinear(Number.parseInt(raw.slice(4, 6), 16));
+    const x = (r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047;
+    const y = r * 0.2126729 + g * 0.7151522 + b * 0.072175;
+    const z = (r * 0.0193339 + g * 0.119192 + b * 0.9503041) / 1.08883;
+    const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const fy = f(y);
+    return [116 * fy - 16, 500 * (f(x) - fy), 200 * (fy - f(z))];
+  };
+  const left = toLab(a);
+  const right = toLab(b);
+  return Math.hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
+}
+
 describe("appearance preference", () => {
   it("defaults unknown values to system", () => {
     expect(normalizeAppearancePreference(null)).toBe("system");
@@ -234,8 +257,8 @@ describe("tokens.css", () => {
     expect(shell).toContain("--owner-accent: #0a7a72;");
     expect(shell).toContain("--primary: #4f46e5;");
     expect(css.slice(0, css.indexOf(".ecomnomics"))).not.toContain("--owner-act-now");
-    expect(shell).toContain("--owner-outlet-1: #1f4ead;");
-    expect(shell).toContain("--owner-outlet-6: #3e5468;");
+    expect(shell).toContain("--owner-outlet-1: #0072b2;");
+    expect(shell).toContain("--owner-outlet-6: #e69f00;");
   });
 
   it("gives the Outlet chart six unique colours, none of them Zomato or Swiggy", () => {
@@ -244,6 +267,16 @@ describe("tokens.css", () => {
     expect(new Set(colours).size).toBe(6);
     expect(colours).not.toContain(ownerPalette.zomato.toLowerCase());
     expect(colours).not.toContain(ownerPalette.swiggy.toLowerCase());
+    // CIE76 ΔE: clearly distinct from each other (20 is a comfortable gap).
+    const minPair = 20;
+    for (let i = 0; i < colours.length; i += 1) {
+      for (let j = i + 1; j < colours.length; j += 1) {
+        expect(
+          colourDistance(colours[i] ?? "", colours[j] ?? ""),
+          `${colours[i]} vs ${colours[j]}`,
+        ).toBeGreaterThanOrEqual(minPair);
+      }
+    }
     expect(ownerOutletColorVars).toEqual([
       "var(--owner-outlet-1)",
       "var(--owner-outlet-2)",
