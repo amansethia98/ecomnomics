@@ -548,6 +548,98 @@ describePostgres("live Overview (PostgreSQL)", () => {
     expect(swiggy).toMatchObject({ adsWeekly: true, adsPaise: 3 * 3_000 });
   });
 
+  it("uses Zomato's or Swiggy's own newest paid week when that platform is selected alone", async () => {
+    const swiggyOnly = await overview("platform=swiggy");
+    expect(swiggyOnly.platforms.map((block) => block.platform)).toEqual(["swiggy"]);
+    expect(swiggyOnly.platforms[0]?.latestPaidWeek).toEqual({
+      from: "2026-02-22",
+      toInclusive: "2026-02-28",
+    });
+    expect(swiggyOnly.asOf).toBe(SWIGGY_LAST);
+    expect(cardOf(swiggyOnly, "net_payout").value).toBe(3 * 42_000);
+    expect(cardOf(swiggyOnly, "net_payout").previous).toBe(3 * 41_000);
+
+    // Pay the last Zomato week at both outlets so Zomato-only can use it; Both stays aligned to Swiggy.
+    await runAsSystem("overview zomato newest week", () =>
+      ownerDb.payoutCycle.updateMany({
+        where: {
+          restaurantId: restaurant.a,
+          platform: "zomato",
+          cycleStart: new Date("2026-03-02T00:00:00.000Z"),
+        },
+        data: { settlementStatus: "settled", paidAmountPaise: 53_000 },
+      }),
+    );
+    try {
+      const zomatoOnly = await overview("platform=zomato");
+      expect(zomatoOnly.platforms.map((block) => block.platform)).toEqual(["zomato"]);
+      expect(zomatoOnly.platforms[0]?.latestPaidWeek).toEqual({
+        from: "2026-03-02",
+        toInclusive: "2026-03-08",
+      });
+      expect(zomatoOnly.payoutWeekLabel).toBe(
+        formatOwnerDateRange("2026-03-02", "2026-03-08", "never"),
+      );
+      // Swiggy's two-day lag no longer holds the Zomato-only daily range back.
+      expect(zomatoOnly.asOf).toBe(ZOMATO_LAST);
+      expect(cardOf(zomatoOnly, "net_payout").value).toBe(53_000 + 53_000);
+      expect(cardOf(zomatoOnly, "net_payout").previous).toBe(3 * 52_000);
+      expect(zomatoOnly.platforms[0]?.pendingWeek).toBeNull();
+
+      const both = await overview();
+      expect(both.platforms.find((block) => block.platform === "zomato")?.latestPaidWeek).toEqual({
+        from: "2026-02-23",
+        toInclusive: "2026-03-01",
+      });
+      expect(both.platforms.find((block) => block.platform === "swiggy")?.latestPaidWeek).toEqual({
+        from: "2026-02-22",
+        toInclusive: "2026-02-28",
+      });
+      expect(both.asOf).toBe(SWIGGY_LAST);
+    } finally {
+      await runAsSystem("overview zomato newest week restore", () =>
+        ownerDb.payoutCycle.updateMany({
+          where: {
+            restaurantId: restaurant.a,
+            outletId: outlet.two,
+            platform: "zomato",
+            cycleStart: new Date("2026-03-02T00:00:00.000Z"),
+          },
+          data: { settlementStatus: "pending", paidAmountPaise: null },
+        }),
+      );
+      // Alpha's 2–8 Mar week was already paid in the fixture; leave it settled.
+      await runAsSystem("overview zomato alpha week restore", async () => {
+        const values = week("zomato", 3, FACTOR.one);
+        await ownerDb.payoutCycle.updateMany({
+          where: {
+            restaurantId: restaurant.a,
+            outletId: outlet.one,
+            platform: "zomato",
+            cycleStart: new Date("2026-03-02T00:00:00.000Z"),
+          },
+          data: {
+            settlementStatus: "settled",
+            paidAmountPaise: values.paidAmountPaise,
+          },
+        });
+      });
+    }
+  });
+
+  it("names a selected platform with no paid week and does not invent a week for it", async () => {
+    const empty = await overview(`platform=swiggy&outletIds=${outlet.empty}`);
+    expect(empty.platforms.every((block) => block.latestPaidWeek === null)).toBe(true);
+    expect(cardOf(empty, "net_payout")).toMatchObject({ value: null, empty: "no-payout" });
+    expect(empty.note).toContain("Payout figures will appear once a paid week is in.");
+    expect(empty.payoutWeekLabel).toBe("");
+    // An outlet that does have Zomato weeks still has none when we ask for Swiggy only
+    // if that outlet was never paid on Swiggy — the empty outlet is the clear case.
+    const bothEmpty = await overview(`outletIds=${outlet.empty}`);
+    expect(bothEmpty.platforms.every((block) => block.latestPaidWeek === null)).toBe(true);
+    expect(cardOf(bothEmpty, "net_payout").empty).toBe("no-payout");
+  });
+
   it("counts payout for cancelled orders from non-delivered order rows only", async () => {
     const data = await overview();
     // Zomato: 1,500 cancelled + 500 rejected; Swiggy: 300 cancelled. The delivered 99,999 is left out.

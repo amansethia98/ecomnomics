@@ -9,6 +9,7 @@ import { OverviewChrome, OverviewScreen } from "./overview-screen";
 const DEFAULT_QUERY: OverviewLiveQuery = {
   preset: "last_7",
   compare: "on",
+  platform: "all",
   outletIds: null,
   grain: "day",
 };
@@ -22,6 +23,7 @@ export function overviewQueryString(query: OverviewLiveQuery): string {
     params.set("toInclusive", query.custom.toInclusive);
   }
   params.set("compare", query.compare);
+  if (query.platform && query.platform !== "all") params.set("platform", query.platform);
   params.set("grain", query.grain);
   if (query.outletIds && query.outletIds.length > 0) {
     params.set("outletIds", query.outletIds.join(","));

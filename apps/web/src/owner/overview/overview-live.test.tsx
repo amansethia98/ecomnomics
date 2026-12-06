@@ -52,6 +52,15 @@ it("builds the API query from the screen's choices", () => {
   ).toBe("preset=last_7&compare=on&grain=day");
   expect(
     overviewQueryString({
+      preset: "last_7",
+      compare: "on",
+      platform: "zomato",
+      outletIds: null,
+      grain: "day",
+    }),
+  ).toBe("preset=last_7&compare=on&platform=zomato&grain=day");
+  expect(
+    overviewQueryString({
       preset: "custom",
       custom: { from: "2026-02-01", toInclusive: "2026-02-10" },
       compare: "off",

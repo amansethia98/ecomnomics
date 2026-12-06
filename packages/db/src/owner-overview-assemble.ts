@@ -427,8 +427,12 @@ export function paidWeeks(cycles: readonly OverviewCycleRow[], app: OverviewApp)
 }
 
 /**
- * The latest week every app with a paid week has paid: each app's newest paid
- * week that starts on or before the earliest "newest paid week" end across apps.
+ * Aligns payout weeks only across the platforms in `apps` (the ones the page is
+ * showing). One app: that app's newest paid week. Several apps: the latest week
+ * every one of those apps that has a paid week has already paid. An app with no
+ * paid week is left with chosen=null and does not hold the others back. Pending
+ * is the newest unpaid week after the chosen one (or the newest unpaid week if
+ * none is chosen).
  */
 export function chooseWeeks(
   cycles: readonly OverviewCycleRow[],
@@ -506,18 +510,27 @@ export type OverviewAssembleInput = {
 export function assembleOverview(input: OverviewAssembleInput): OverviewData {
   const { request } = input;
   const selected = new Set(input.selectedOutletIds);
-  const spans = input.spans.filter((span) => selected.has(span.outletId));
-  const asOf = overviewAsOf(spans, input.today);
-  const live = liveFeeds(spans);
   const linked = new Set<OverviewApp>();
   for (const outlet of input.outlets) {
     if (selected.has(outlet.id)) for (const app of outlet.linked) linked.add(app);
   }
-  for (const span of spans) linked.add(span.platform);
-  for (const cycle of input.cycles) linked.add(cycle.platform);
+  for (const span of input.spans) {
+    if (selected.has(span.outletId)) linked.add(span.platform);
+  }
+  for (const cycle of input.cycles) {
+    if (selected.has(cycle.outletId)) linked.add(cycle.platform);
+  }
   const apps = OVERVIEW_APPS.filter(
     (app) => linked.has(app) && (request.platform === "all" || request.platform === app),
   );
+  // Daily asOf and the stale-feed rule look only at the selected platforms, so a
+  // lagging other app cannot hold this view back. A stale outlet of a selected
+  // app is still dropped, as before.
+  const spans = input.spans.filter(
+    (span) => selected.has(span.outletId) && apps.includes(span.platform),
+  );
+  const asOf = overviewAsOf(spans, input.today);
+  const live = liveFeeds(spans);
 
   const { from: loadFrom } = overviewLoadFrom(request, asOf);
   const facts = input.facts.filter(
