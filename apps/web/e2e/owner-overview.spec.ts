@@ -34,7 +34,10 @@ test.describe("owner overview", () => {
     await expect(page.locator("body")).toContainText("Zomato only");
     await expect(page.locator("[data-card=sales] .v")).toContainText("₹1,02,373");
     await page.getByRole("button", { name: "About Sales" }).click();
-    await expect(page.locator(".tip")).toContainText("Zomato and Swiggy added together");
+    const salesTip = page.getByRole("tooltip");
+    await expect(salesTip).toContainText("Zomato and Swiggy added together");
+    await expect(salesTip).toHaveAttribute("role", "tooltip");
+    await expect(page.locator("[data-card=sales] [role=tooltip]")).toHaveCount(0);
     await page.locator("[data-card=orders]").click();
     await expect(page.locator("[data-card=orders]")).toHaveClass(/sel/);
     await expect(page.locator(".ps")).toContainText("Orders");

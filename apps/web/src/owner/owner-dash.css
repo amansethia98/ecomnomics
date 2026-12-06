@@ -805,7 +805,8 @@
 }
 .owner-dash .card:focus-visible,
 .owner-dash .seg button:focus-visible,
-.owner-dash .btn:focus-visible {
+.owner-dash .btn:focus-visible,
+.owner-dash .i:focus-visible {
   outline: 2px solid #0a7a72;
   outline-offset: 2px;
 }
@@ -834,18 +835,20 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
-.owner-dash .tip {
-  position: absolute;
-  z-index: 30;
-  max-width: 240px;
+.owner-info-tooltip {
+  position: fixed;
+  z-index: 80;
+  max-width: min(240px, calc(100vw - 16px));
   padding: 10px 12px;
   border-radius: 12px;
   background: #0b1b1a;
   color: #fff;
-  font-size: 12.5px;
-  font-weight: 500;
-  line-height: 1.4;
+  font:
+    500 12.5px / 1.4 Figtree,
+    system-ui,
+    sans-serif;
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+  pointer-events: none;
 }
 .owner-dash .plot {
   overflow: hidden;

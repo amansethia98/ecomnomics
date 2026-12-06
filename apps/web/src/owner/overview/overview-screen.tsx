@@ -5,6 +5,7 @@ import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerPageHeader } from "../blocks/page-header";
+import { InfoTooltip } from "./info-tooltip";
 import { OverviewChart } from "./overview-chart";
 import { overviewFixture } from "./overview-fixture";
 import { grainShowsCompare, sliceDaily, trendGrainRange, trendSubtitle } from "./overview-labels";
@@ -99,7 +100,6 @@ export function OverviewScreen({
   const [selected, setSelected] = useState<OverviewCardKey>("sales");
   const [grain, setGrain] = useState<TrendGrain>("day");
   const [metric, setMetric] = useState<TrendMetric>("sales");
-  const [tip, setTip] = useState<{ key: string; text: string } | null>(null);
   const [narrow, setNarrow] = useState(false);
 
   useEffect(() => {
@@ -349,8 +349,6 @@ export function OverviewScreen({
                     compareOff={compare === "off" || range.compareOff}
                     noEarlier={range.compareLabel === "No earlier data to compare"}
                     onSelect={() => onCard(card)}
-                    onTip={(text) => setTip(text ? { key: card.key, text } : null)}
-                    tipOpen={tip?.key === card.key}
                   />
                 ))}
             </div>
@@ -365,8 +363,6 @@ export function OverviewScreen({
                     compareOff={compare === "off" || range.compareOff}
                     noEarlier={range.compareLabel === "No earlier data to compare"}
                     onSelect={() => onCard(card)}
-                    onTip={(text) => setTip(text ? { key: card.key, text } : null)}
-                    tipOpen={tip?.key === card.key}
                   />
                 ))}
             </div>
@@ -433,14 +429,11 @@ export function OverviewScreen({
                 <div>
                   <div className="pt">
                     Trends
-                    <button
-                      type="button"
-                      className="i week-i"
-                      aria-label="About Trends weeks"
-                      title="Daily follows the selected date range and can compare with the previous period. Weekly shows the last 8 weeks ending at this range, Monday to Sunday (the Zomato week used for Last week). Monthly shows the last 6 months ending at this range. Weekly and Monthly have no last-period line, because earlier buckets are already on the line."
-                    >
-                      i
-                    </button>
+                    <InfoTooltip label="Trends weeks" className="i week-i">
+                      {
+                        "Daily follows the selected date range and can compare with the previous period. Weekly shows the last 8 weeks ending at this range, Monday to Sunday (the Zomato week used for Last week). Monthly shows the last 6 months ending at this range. Weekly and Monthly have no last-period line, because earlier buckets are already on the line."
+                      }
+                    </InfoTooltip>
                   </div>
                   <div className="ps">{subtitle}</div>
                 </div>
@@ -512,16 +505,12 @@ function OverviewCardView({
   compareOff,
   noEarlier,
   onSelect,
-  onTip,
-  tipOpen,
 }: {
   card: OverviewCard;
   selected: boolean;
   compareOff: boolean;
   noEarlier: boolean;
   onSelect: () => void;
-  onTip: (text: string | null) => void;
-  tipOpen: boolean;
 }) {
   const tone = changeTone(card);
   const pct = formatChangePct(changePct(card.value, card.previous));
@@ -564,18 +553,7 @@ function OverviewCardView({
           ) : null}
         </>
       )}
-      <button
-        type="button"
-        className="i"
-        aria-label={`About ${card.label}`}
-        onClick={(event) => {
-          event.stopPropagation();
-          onTip(tipOpen ? null : card.tooltip);
-        }}
-      >
-        i
-      </button>
-      {tipOpen ? <div className="tip">{card.tooltip}</div> : null}
+      <InfoTooltip label={card.label}>{card.tooltip}</InfoTooltip>
     </div>
   );
 }

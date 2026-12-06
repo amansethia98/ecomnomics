@@ -461,10 +461,18 @@ it("gives Weekly and Monthly their own history, no last-period line, and clipped
   expect(monthlyPlot).toContain("so far");
   expect(monthlyPlot).not.toContain("Dec 2026");
 
-  const about = host.querySelector("[aria-label='About Trends weeks']");
-  expect(about?.getAttribute("title")).toMatch(/last 8 weeks/i);
-  expect(about?.getAttribute("title")).toMatch(/last 6 months/i);
-  expect(about?.getAttribute("title")).toMatch(/no last-period line/i);
+  const about = host.querySelector("[aria-label='About Trends weeks']") as HTMLButtonElement;
+  expect(about).not.toBeNull();
+  expect(about.getAttribute("title")).toBeNull();
+  act(() => {
+    about.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const trendsTip = document.querySelector("[role='tooltip']");
+  expect(trendsTip?.textContent).toMatch(/last 8 weeks/i);
+  expect(trendsTip?.textContent).toMatch(/last 6 months/i);
+  expect(trendsTip?.textContent).toMatch(/no last-period line/i);
+  expect(about.getAttribute("aria-describedby")).toBe(trendsTip?.id);
+  expect(trendsTip?.parentElement).toBe(document.body);
 });
 
 it("keeps Daily compare and the selected 7-day subtitle", () => {
