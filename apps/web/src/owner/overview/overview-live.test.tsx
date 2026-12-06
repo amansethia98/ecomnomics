@@ -2,6 +2,7 @@
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/react/macro", () => ({
@@ -19,6 +20,7 @@ vi.mock("@lingui/react/macro", () => ({
 import { OVERVIEW_CARD_DEFS } from "@rakazo/contracts";
 import { overviewFixture } from "./overview-fixture";
 import { LiveOverview, overviewQueryString } from "./overview-live";
+import { changeArrow, changePct, changeTone, formatChangePct } from "./overview-model";
 
 let root: Root | null = null;
 
@@ -113,4 +115,88 @@ it("uses the same labels and tooltips as the approved fixture cards", () => {
       unit: card.unit,
     });
   }
+});
+
+it("draws the approved sidebar with real links where pages exist, while loading and when ready", async () => {
+  const data = overviewFixture();
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response(JSON.stringify(data), { status: 200 })),
+  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const links = { Overview: "/restaurants/r1/overview", Settings: "/restaurants/r1/settings" };
+  await act(async () => {
+    root?.render(
+      <MemoryRouter>
+        <LiveOverview restaurantId="r-test" fallback={<p>fallback</p>} sidebarLinks={links} />
+      </MemoryRouter>,
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  const side = host.querySelector(".side");
+  expect(side?.querySelector("a[href='/restaurants/r1/settings']")?.textContent).toBe("Settings");
+  expect(side?.querySelector("a.on[aria-current='page']")?.textContent).toBe("Overview");
+  // Pages that are not built yet stay plain text.
+  expect([...(side?.querySelectorAll("div.it") ?? [])].map((el) => el.textContent)).toContain(
+    "Topline",
+  );
+  // One page header, one outlet picker.
+  expect(host.querySelectorAll("[data-testid='outlet-picker-btn']")).toHaveLength(1);
+  expect(host.querySelectorAll("h1")).toHaveLength(1);
+});
+
+it("keeps the sidebar when the figures fail to load", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () => new Response("no", { status: 500 })),
+  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(
+      <MemoryRouter>
+        <LiveOverview restaurantId="r-test" fallback={<p>fallback</p>} sidebarLinks={{}} />
+      </MemoryRouter>,
+    );
+  });
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  expect(host.querySelector("[data-testid='overview-failed']")).not.toBeNull();
+  expect(host.querySelector(".side")).not.toBeNull();
+});
+
+it("shows a card's change the same way as the fixture: arrow from good or bad, real sign kept", async () => {
+  const fixture = overviewFixture();
+  const { host } = await mount(async () => new Response(JSON.stringify(fixture), { status: 200 }));
+  for (const card of fixture.cards) {
+    const line = host.querySelector(`[data-card='${card.key}'] .ch`)?.textContent ?? "";
+    const pct = formatChangePct(changePct(card.value, card.previous));
+    if (!pct) continue;
+    expect(line).toContain(`${changeArrow(changeTone(card))} ${pct}`);
+  }
+});
+
+it("keeps the sidebar while the first figures are loading", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(() => new Promise<Response>(() => {})),
+  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(
+      <MemoryRouter>
+        <LiveOverview restaurantId="r-test" fallback={<p>fallback</p>} sidebarLinks={{}} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-testid='overview-loading']")).not.toBeNull();
+  expect(host.querySelector(".side")).not.toBeNull();
 });

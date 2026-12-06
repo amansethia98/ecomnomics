@@ -1,8 +1,9 @@
-import { metricAddability } from "@rakazo/contracts";
+import { metricAddability, OVERVIEW_CARD_DEFS } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { overviewFixture } from "./overview-fixture";
 import {
   aovPaise,
+  changeArrow,
   changePct,
   changeTone,
   formatCardValue,
@@ -122,4 +123,26 @@ describe("overview formulas", () => {
     const empty = overviewFixture({ emptyPayout: true });
     expect(empty.cards.find((card) => card.key === "net_payout")?.empty).toBe("no-payout");
   });
+});
+
+describe("change arrow and colour on every live card", () => {
+  // The approved rule (HANDOFF-SPEC section 1): colour and arrow say good or bad, the percent keeps
+  // its real sign, so a cost that falls is a green up-arrow with a minus sign.
+  const FALL_IS_GOOD = new Set([
+    "ad_spend",
+    "platform_charges",
+    "discounts",
+    "refunds",
+    "cancelled_payout",
+  ]);
+  for (const def of OVERVIEW_CARD_DEFS) {
+    it(`${def.key}: a fall reads ${FALL_IS_GOOD.has(def.key) ? "green up-arrow" : "red down-arrow"} with a minus sign`, () => {
+      const card = { ...def, value: 95, previous: 100 };
+      expect(formatChangePct(changePct(95, 100))).toBe("-5.0%");
+      expect(changeTone(card)).toBe(FALL_IS_GOOD.has(def.key) ? "good" : "bad");
+      expect(changeArrow(changeTone(card))).toBe(FALL_IS_GOOD.has(def.key) ? "↗" : "↘");
+      const rise = { ...def, value: 105, previous: 100 };
+      expect(changeTone(rise)).toBe(FALL_IS_GOOD.has(def.key) ? "bad" : "good");
+    });
+  }
 });
