@@ -171,9 +171,14 @@ it("keeps one line on Platform when one app is linked or filtered", () => {
 
 it("toggles a Platform line off, and always keeps one", () => {
   const host = chart({ metric: "platform" });
-  click(button(host, ".leg button", "Zomato"));
+  expect(host.querySelector("[data-testid=legend-hint]")?.textContent).toBe("Tap to hide/show");
+  const zomato = button(host, ".leg button", "Zomato");
+  expect(zomato?.getAttribute("aria-pressed")).toBe("true");
+  click(zomato);
   expect(circles(host, "zomato")).toHaveLength(0);
   expect(circles(host, "swiggy")).toHaveLength(7);
+  expect(zomato?.getAttribute("aria-pressed")).toBe("false");
+  expect(zomato?.classList.contains("off")).toBe(true);
   click(button(host, ".leg button", "Swiggy"));
   expect(circles(host, "swiggy")).toHaveLength(7);
 });
@@ -324,6 +329,7 @@ it("groups a 25-outlet Outlet tab into the top 5 plus a text-only Others row", (
   expect(others).toBeTruthy();
   expect(others?.querySelector("i")).toBeNull();
   expect(others?.closest("button")).toBeNull();
+  expect(others?.tagName).toBe("DIV");
   expect(others?.querySelector("[data-testid=scrub-value]")?.textContent).toMatch(/₹/);
   const swatches = [...host.querySelectorAll(".leg button .owner-scrub-name i")].map(
     (item) => (item as HTMLElement).style.background,
@@ -385,11 +391,17 @@ it("scrubs the five plotted outlet lines and still reads the Others figure", () 
 it("lets an Outlet line toggle off and always keeps one", () => {
   const data = overviewFixture({ outlets: 3 });
   const host = chart({ metric: "outlet", daily: data.daily, outlets: data.outlets });
-  click(button(host, ".leg button", "Howrah"));
+  expect(host.querySelector("[data-testid=legend-hint]")?.textContent).toBe("Tap to hide/show");
+  const howrah = button(host, ".leg button", "Howrah");
+  expect(howrah?.getAttribute("aria-pressed")).toBe("true");
+  click(howrah);
   expect(circles(host, "outlet-howrah")).toHaveLength(0);
   expect(circles(host, "outlet-salt-lake").length).toBeGreaterThan(0);
+  expect(howrah?.getAttribute("aria-pressed")).toBe("false");
+  expect(howrah?.classList.contains("off")).toBe(true);
   // Turning the last two off is refused.
   click(button(host, ".leg button", "Park Street"));
   click(button(host, ".leg button", "Salt Lake"));
   expect(circles(host, "outlet-salt-lake").length).toBeGreaterThan(0);
+  expect(button(host, ".leg button", "Salt Lake")?.getAttribute("aria-pressed")).toBe("true");
 });

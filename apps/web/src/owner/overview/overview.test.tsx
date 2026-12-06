@@ -355,18 +355,23 @@ it("keeps the subtitle free of outlet scope and puts the picker in the header", 
 
 it("toggles a Trends legend line off and back on", () => {
   const host = render(<OverviewScreen data={overviewFixture()} />);
+  expect(host.querySelector("[data-testid=legend-hint]")?.textContent).toBe("Tap to hide/show");
   const swiggy = [...host.querySelectorAll(".leg button")].find((el) =>
     (el.textContent ?? "").includes("Swiggy"),
   );
   expect(swiggy?.getAttribute("aria-pressed")).toBe("true");
+  expect(swiggy?.classList.contains("on")).toBe(true);
   act(() => {
     swiggy?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
   expect(swiggy?.getAttribute("aria-pressed")).toBe("false");
+  expect(swiggy?.classList.contains("off")).toBe(true);
+  expect(swiggy?.classList.contains("on")).toBe(false);
   act(() => {
     swiggy?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
   expect(swiggy?.getAttribute("aria-pressed")).toBe("true");
+  expect(swiggy?.classList.contains("on")).toBe(true);
   expect(host.querySelector(".leg")?.textContent).toMatch(/Last period/);
 });
 

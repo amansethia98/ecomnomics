@@ -383,7 +383,7 @@ export function OverviewChart({
                 onClick={() => toggle(item.id)}
               >
                 <span className="owner-scrub-name">
-                  <i style={{ background: item.color }} />
+                  <i style={{ background: item.color, borderColor: item.color }} />
                   {item.label}
                 </span>
                 {value}
@@ -406,6 +406,9 @@ export function OverviewChart({
               </span>
             </button>
           ) : null}
+          <p className="owner-scrub-hint" data-testid="legend-hint">
+            Tap to hide/show
+          </p>
         </fieldset>
       ) : null}
       <div

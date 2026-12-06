@@ -1352,6 +1352,42 @@
   text-align: left;
   padding: 0;
 }
+/* Off is a hollow dot and a struck-through name — a fade alone was too easy to miss. */
+.owner-dash .leg i {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid transparent;
+  box-sizing: border-box;
+  margin-right: 0;
+  vertical-align: 0;
+}
+.owner-dash .leg i.dash {
+  width: 8px;
+  height: 8px;
+  background: transparent;
+  border: 1.5px dashed var(--owner-accent);
+  border-radius: 50%;
+}
+.owner-dash .leg button.off {
+  opacity: 1;
+}
+.owner-dash .leg button.off i {
+  background: transparent !important;
+}
+.owner-dash .leg button.off .owner-scrub-name {
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+}
+.owner-dash .leg .owner-scrub-hint {
+  flex-basis: 100%;
+  margin: 8px 0 0;
+  font:
+    500 11px / 14px Figtree,
+    system-ui,
+    sans-serif;
+  color: #47605d;
+}
 .owner-dash .sr-only {
   position: absolute;
   width: 1px;
