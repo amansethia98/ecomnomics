@@ -19,8 +19,9 @@ import {
   rangeCrossesYear,
   weeklyAxisLabel,
 } from "./overview-labels";
-import type { OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
+import type { OverviewOutlet, OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
 import { axisMax } from "./overview-model";
+import { groupOutletLines, outletDaily } from "./overview-outlet-lines";
 import type { TrendSeriesId } from "./overview-readout";
 import { bucketTitle, formatChartValue, readoutText } from "./overview-readout";
 
@@ -61,6 +62,7 @@ export function OverviewChart({
   platform = "all",
   compareRangeLabel,
   apps = ["zomato", "swiggy"],
+  outlets = [],
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -73,13 +75,21 @@ export function OverviewChart({
   compareRangeLabel?: string;
   /** The apps that are linked. Only these get a line and a legend entry. */
   apps?: readonly ("zomato" | "swiggy")[];
+  /** The selected outlets. The Outlet tab draws one line each (top 5 + Others). */
+  outlets?: readonly OverviewOutlet[];
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
   const splitLines = metric === "sales" || metric === "orders" || metric === "aov";
   // Platform: one line per linked app and no Total line (spec 3.1).
   const perApp = metric === "platform";
+  // Outlet: one line per selected outlet (top 5 + Others), no Total, no last-period line.
+  const perOutlet = metric === "outlet";
   const [off, setOff] = useState<Record<string, boolean>>({});
+  const outletLines = useMemo(
+    () => (perOutlet ? groupOutletLines(outlets, daily) : []),
+    [perOutlet, outlets, daily],
+  );
 
   const single = platform === "zomato" || platform === "swiggy" ? platform : null;
   const linked = (id: string) => id === "total" || (apps as readonly string[]).includes(id);
@@ -89,6 +99,7 @@ export function OverviewChart({
         grainShowsCompare(grain, compareOff) &&
         !single &&
         !perApp &&
+        !perOutlet &&
         !off.compare &&
         !(off.total && splitLines)
       );
@@ -120,8 +131,24 @@ export function OverviewChart({
         : [],
     [compareDaily, compareOff, grain, metric],
   );
-  const bucketsOf = (id: TrendSeriesId) =>
-    id === "total" ? total : id === "zomato" ? zomato : id === "swiggy" ? swiggy : compare;
+  const outletBuckets = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof bucketize>>();
+    if (!perOutlet) return map;
+    for (const line of outletLines) {
+      map.set(line.id, bucketize(outletDaily(daily, line.memberIds), grain, metric));
+    }
+    return map;
+  }, [perOutlet, outletLines, daily, grain, metric]);
+  const bucketsOf = (id: string) =>
+    id === "total"
+      ? total
+      : id === "zomato"
+        ? zomato
+        : id === "swiggy"
+          ? swiggy
+          : id === "compare"
+            ? compare
+            : (outletBuckets.get(id) ?? []);
 
   // The x axis follows the current period's buckets (Platform has no Total, but the same buckets).
   const series = total;
@@ -129,12 +156,15 @@ export function OverviewChart({
   const height = 262;
   const top = 14;
   const baseline = 216;
-  const visibleValues = [
-    ...(show("total") ? total.map((item) => item.value) : []),
-    ...(show("zomato") ? zomato.map((item) => item.value) : []),
-    ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
-    ...(show("compare") ? compare.map((item) => item.value) : []),
-  ];
+  const visibleOutlet = perOutlet ? outletLines.filter((line) => !off[line.id]) : [];
+  const visibleValues = perOutlet
+    ? visibleOutlet.flatMap((line) => (outletBuckets.get(line.id) ?? []).map((item) => item.value))
+    : [
+        ...(show("total") ? total.map((item) => item.value) : []),
+        ...(show("zomato") ? zomato.map((item) => item.value) : []),
+        ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
+        ...(show("compare") ? compare.map((item) => item.value) : []),
+      ];
   // Additive metrics (sales, orders) start at zero. AOV is not additive: fit its own range.
   const fitted = metric === "aov" && visibleValues.length > 0;
   const domain = fitted
@@ -177,7 +207,9 @@ export function OverviewChart({
     );
   };
 
-  const drawn = SERIES.filter((item) => show(item.id) && (item.id === "total" || drawsLines));
+  const drawn = perOutlet
+    ? visibleOutlet.map((line) => ({ id: line.id, label: line.name, color: line.color }))
+    : SERIES.filter((item) => show(item.id) && (item.id === "total" || drawsLines));
   const showCompare = show("compare");
   // One dot per drawn line (and the last-period line), riding the painted curve.
   const dotLines = [
@@ -210,6 +242,10 @@ export function OverviewChart({
     if (single && id !== single && id !== "compare") return;
     setOff((current) => {
       const next = { ...current, [id]: !current[id] };
+      if (perOutlet) {
+        if (outletLines.every((line) => next[line.id])) return current;
+        return next;
+      }
       const ids = perApp ? SERIES.filter((item) => item.id !== "total") : SERIES;
       if (
         drawsLines &&
@@ -227,7 +263,7 @@ export function OverviewChart({
     ? `Last period (${compareRangeLabel.replace(/^vs\s/, "")})`
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
-  const figureFor = (id: TrendSeriesId) => {
+  const figureFor = (id: string) => {
     const values = bucketsOf(id).map((item) => item.value);
     return legendValue(values, active, id === "compare" ? undefined : settled);
   };
@@ -287,36 +323,41 @@ export function OverviewChart({
         : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
   const placedLabels = layoutAxisLabels(axisLabels, xs);
-  const legendSeries = SERIES.filter((item) => {
-    if (!drawsLines) return item.id === "total";
-    if (single) return item.id === single;
-    if (perApp) return item.id !== "total" && linked(item.id);
-    return linked(item.id);
-  });
+  const legendSeries = perOutlet
+    ? outletLines.map((line) => ({ id: line.id, label: line.name, color: line.color }))
+    : SERIES.filter((item) => {
+        if (!drawsLines) return item.id === "total";
+        if (single) return item.id === single;
+        if (perApp) return item.id !== "total" && linked(item.id);
+        return linked(item.id);
+      });
 
   return (
     <div className="trend-block">
       {series.length > 0 ? (
         <fieldset className="leg" data-testid="chart-legend">
           <legend className="sr-only">Trends legend</legend>
-          {legendSeries.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className={show(item.id) ? "on" : "off"}
-              aria-pressed={show(item.id)}
-              onClick={() => toggle(item.id)}
-            >
-              <span className="owner-scrub-name">
-                <i style={{ background: item.color }} />
-                {item.label}
-              </span>
-              <span className="owner-scrub-value" data-testid="scrub-value">
-                {formatChartValue(figureFor(item.id), metric)}
-              </span>
-            </button>
-          ))}
-          {grainShowsCompare(grain, compareOff) && !single && !perApp ? (
+          {legendSeries.map((item) => {
+            const on = perOutlet ? !off[item.id] : show(item.id as TrendSeriesId);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={on ? "on" : "off"}
+                aria-pressed={on}
+                onClick={() => toggle(item.id)}
+              >
+                <span className="owner-scrub-name">
+                  <i style={{ background: item.color }} />
+                  {item.label}
+                </span>
+                <span className="owner-scrub-value" data-testid="scrub-value">
+                  {formatChartValue(figureFor(item.id), metric)}
+                </span>
+              </button>
+            );
+          })}
+          {grainShowsCompare(grain, compareOff) && !single && !perApp && !perOutlet ? (
             <button
               type="button"
               className={show("compare") ? "on" : "off"}
@@ -379,7 +420,7 @@ export function OverviewChart({
               </g>
             );
           })}
-          {show("total") && !perApp
+          {show("total") && !perApp && !perOutlet
             ? pathFor(total).map((group, i) =>
                 group.fill ? (
                   <path

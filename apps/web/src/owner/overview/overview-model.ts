@@ -92,12 +92,21 @@ export type PlatformBlock = {
   latestPaidWeek: { from: string; toInclusive: string } | null;
 };
 
+export type OutletSeries = {
+  salesPaise: number;
+  orders: number;
+  zomato: PlatformSeries;
+  swiggy: PlatformSeries;
+};
+
 export type OverviewPoint = {
   date: string;
   salesPaise: number;
   orders: number;
   zomato: PlatformSeries;
   swiggy: PlatformSeries;
+  /** Per-outlet sales and orders for the Outlet Trends split. Optional on older fixtures. */
+  outlets?: Record<string, OutletSeries>;
 };
 
 export type OverviewOutlet = {

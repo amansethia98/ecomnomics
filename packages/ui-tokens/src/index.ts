@@ -534,6 +534,24 @@ export const ownerPalette = {
   blur: "20px",
 } as const;
 
+/**
+ * Outlet Trends lines (top 5 + Others). Six distinct colours, none of them the
+ * Zomato or Swiggy tokens, and none repeated. Index 0 is the top seller; 5 is Others.
+ */
+export const ownerOutletPalette = [
+  "#1F4EAD",
+  "#6B2FA0",
+  "#0D7A45",
+  "#A34B00",
+  "#9B2D5C",
+  "#3E5468",
+] as const;
+
+/** CSS variables for the six Outlet chart colours, in the same order as `ownerOutletPalette`. */
+export const ownerOutletColorVars: readonly string[] = ownerOutletPalette.map(
+  (_, index) => `var(--owner-outlet-${index + 1})`,
+);
+
 function renderOwnerBlock(): string {
   const palette = ownerPalette;
   const lines = [
@@ -558,6 +576,9 @@ function renderOwnerBlock(): string {
     `  --owner-ink3: ${palette.ink3.toLowerCase()};`,
     `  --owner-accent: ${palette.line.toLowerCase()};`,
     `  --owner-waiting: ${palette.waiting.toLowerCase()};`,
+    ...ownerOutletPalette.map(
+      (colour, index) => `  --owner-outlet-${index + 1}: ${colour.toLowerCase()};`,
+    ),
     `  --owner-blur: ${palette.blur};`,
     `  --owner-glass: rgb(255 255 255 / .56);`,
     `  --owner-glass-border: rgb(255 255 255 / .8);`,

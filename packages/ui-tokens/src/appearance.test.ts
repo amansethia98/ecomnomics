@@ -8,6 +8,9 @@ import {
   darkTokens,
   lightTokens,
   normalizeAppearancePreference,
+  ownerOutletColorVars,
+  ownerOutletPalette,
+  ownerPalette,
   persistAppearancePreference,
   renderTokensCss,
   resolveAppearance,
@@ -231,6 +234,24 @@ describe("tokens.css", () => {
     expect(shell).toContain("--owner-accent: #0a7a72;");
     expect(shell).toContain("--primary: #4f46e5;");
     expect(css.slice(0, css.indexOf(".ecomnomics"))).not.toContain("--owner-act-now");
+    expect(shell).toContain("--owner-outlet-1: #1f4ead;");
+    expect(shell).toContain("--owner-outlet-6: #3e5468;");
+  });
+
+  it("gives the Outlet chart six unique colours, none of them Zomato or Swiggy", () => {
+    const colours = ownerOutletPalette.map((colour) => colour.toLowerCase());
+    expect(colours).toHaveLength(6);
+    expect(new Set(colours).size).toBe(6);
+    expect(colours).not.toContain(ownerPalette.zomato.toLowerCase());
+    expect(colours).not.toContain(ownerPalette.swiggy.toLowerCase());
+    expect(ownerOutletColorVars).toEqual([
+      "var(--owner-outlet-1)",
+      "var(--owner-outlet-2)",
+      "var(--owner-outlet-3)",
+      "var(--owner-outlet-4)",
+      "var(--owner-outlet-5)",
+      "var(--owner-outlet-6)",
+    ]);
   });
 
   it("scopes light and dark under data-theme", () => {

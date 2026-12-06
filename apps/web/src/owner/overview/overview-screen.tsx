@@ -485,6 +485,11 @@ export function OverviewScreen({
                 apps={scoped.platforms.map((item) =>
                   item.name === "Swiggy" ? "swiggy" : "zomato",
                 )}
+                outlets={
+                  outletIds === null
+                    ? data.outlets
+                    : data.outlets.filter((item) => outletIds.includes(item.id))
+                }
                 metric={metric}
                 grain={grain}
                 narrow={narrow}

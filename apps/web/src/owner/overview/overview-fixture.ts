@@ -1,9 +1,11 @@
 import type {
+  OutletSeries,
   OverviewCard,
   OverviewData,
   OverviewOutlet,
   OverviewPoint,
   PlatformBlock,
+  PlatformSeries,
 } from "./overview-model";
 import { aovPaise } from "./overview-model";
 
@@ -378,8 +380,80 @@ export function fixtureOutlets(count: number): OverviewOutlet[] {
   return list.slice(0, Math.min(n, list.length));
 }
 
-for (const item of MORE_OUTLETS) {
-  OUTLET_WEIGHTS[item.id] ??= 1;
+// Unique made-up weights so a 25-outlet rank is stable. The first three stay 5, 3, 2.
+{
+  const taken = new Set(Object.values(OUTLET_WEIGHTS));
+  let weight = 25;
+  for (const item of MORE_OUTLETS) {
+    while (taken.has(weight) || weight <= 0) weight -= 1;
+    OUTLET_WEIGHTS[item.id] = weight;
+    taken.add(weight);
+    weight -= 1;
+  }
+}
+
+function scaleInt(value: number, num: number, den: number): number {
+  if (den === 0) return 0;
+  return Math.round((value * num) / den);
+}
+
+const emptySeries = (): PlatformSeries => ({ salesPaise: 0, orders: 0 });
+
+function hasApp(outlet: OverviewOutlet, app: "zomato" | "swiggy"): boolean {
+  return (outlet.platforms ?? (["zomato", "swiggy"] as const)).includes(app);
+}
+
+/**
+ * Split a day's totals across the fixture's outlets by weight (and by which apps
+ * that outlet is linked to). Remainders from rounding go to the heaviest outlet
+ * so the parts still add up to the day.
+ */
+export function attachOutletParts(
+  daily: readonly OverviewPoint[],
+  outlets: readonly OverviewOutlet[],
+): OverviewPoint[] {
+  if (outlets.length === 0) return daily.map((point) => ({ ...point }));
+  return daily.map((point) => {
+    const split = (app: "zomato" | "swiggy"): Map<string, PlatformSeries> => {
+      const members = outlets.filter((outlet) => hasApp(outlet, app));
+      const den =
+        members.reduce((sum, outlet) => sum + (OUTLET_WEIGHTS[outlet.id] ?? 1), 0) ||
+        members.length;
+      const raw = members.map((outlet) => ({
+        id: outlet.id,
+        salesPaise: scaleInt(point[app].salesPaise, OUTLET_WEIGHTS[outlet.id] ?? 1, den),
+        orders: scaleInt(point[app].orders, OUTLET_WEIGHTS[outlet.id] ?? 1, den),
+      }));
+      const fix = (key: "salesPaise" | "orders", target: number) => {
+        const sum = raw.reduce((total, row) => total + row[key], 0);
+        const delta = target - sum;
+        if (!delta || raw.length === 0) return;
+        const biggest = raw.reduce((lead, row) =>
+          (OUTLET_WEIGHTS[row.id] ?? 1) > (OUTLET_WEIGHTS[lead.id] ?? 1) ? row : lead,
+        );
+        biggest[key] += delta;
+      };
+      fix("salesPaise", point[app].salesPaise);
+      fix("orders", point[app].orders);
+      return new Map(
+        raw.map((row) => [row.id, { salesPaise: row.salesPaise, orders: row.orders }]),
+      );
+    };
+    const zomatoParts = split("zomato");
+    const swiggyParts = split("swiggy");
+    const outletsParts: Record<string, OutletSeries> = {};
+    for (const outlet of outlets) {
+      const zomato = zomatoParts.get(outlet.id) ?? emptySeries();
+      const swiggy = swiggyParts.get(outlet.id) ?? emptySeries();
+      outletsParts[outlet.id] = {
+        salesPaise: zomato.salesPaise + swiggy.salesPaise,
+        orders: zomato.orders + swiggy.orders,
+        zomato,
+        swiggy,
+      };
+    }
+    return { ...point, outlets: outletsParts };
+  });
 }
 
 /** Made-up Salt Lake fixture used by the Overview DEV page and tests. Not live restaurant data. */
@@ -476,9 +550,9 @@ export function overviewFixture(options?: {
           }
         : item,
     ),
-    daily: DAILY,
-    compareDaily: COMPARE_DAILY,
-    historyDaily: HISTORY_DAILY,
+    daily: attachOutletParts(DAILY, outlets),
+    compareDaily: attachOutletParts(COMPARE_DAILY, outlets),
+    historyDaily: attachOutletParts(HISTORY_DAILY, outlets),
     payoutWeekLabel: "16–22 Nov",
   };
 }

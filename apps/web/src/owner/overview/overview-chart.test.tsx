@@ -268,3 +268,71 @@ it("keys move the crosshair and Escape lets go", () => {
   key("Escape");
   expect(host.querySelector("[data-testid=chart-scrub-label]")).toBeNull();
 });
+
+it("draws one line per selected outlet, with its legend and no Total or last-period line", () => {
+  const data = overviewFixture({ outlets: 3 });
+  const host = chart({ metric: "outlet", daily: data.daily, outlets: data.outlets });
+  expect(circles(host, "total")).toHaveLength(0);
+  expect(circles(host, "compare")).toHaveLength(0);
+  expect(circles(host, "outlet-salt-lake").length).toBe(7);
+  expect(circles(host, "outlet-park-street").length).toBe(7);
+  expect(circles(host, "outlet-howrah").length).toBe(7);
+  const legend = host.querySelector(".leg")?.textContent ?? "";
+  expect(legend).toContain("Salt Lake");
+  expect(legend).toContain("Park Street");
+  expect(legend).toContain("Howrah");
+  expect(legend).not.toContain("Total");
+  expect(legend).not.toContain("Last period");
+  const names = [...host.querySelectorAll(".leg .owner-scrub-name")].map(
+    (item) => item.textContent,
+  );
+  expect(names[0]).toBe("Salt Lake");
+});
+
+it("keeps a single Outlet line when only one outlet is selected", () => {
+  const data = overviewFixture({ outlets: 3 });
+  const host = chart({
+    metric: "outlet",
+    daily: data.daily,
+    outlets: data.outlets.filter((item) => item.id === "outlet-howrah"),
+  });
+  expect(circles(host, "outlet-howrah")).toHaveLength(7);
+  expect(circles(host, "outlet-salt-lake")).toHaveLength(0);
+  const legend = host.querySelector(".leg")?.textContent ?? "";
+  expect(legend).toContain("Howrah");
+  expect(legend).not.toContain("Salt Lake");
+  expect(legend).not.toContain("Total");
+  expect(legend).not.toContain("Others");
+});
+
+it("groups a 25-outlet Outlet tab into the top 5 plus Others, in palette order", () => {
+  const data = overviewFixture({ outlets: 25 });
+  const host = chart({ metric: "outlet", daily: data.daily, outlets: data.outlets });
+  const names = [...host.querySelectorAll(".leg .owner-scrub-name")].map(
+    (item) => item.textContent,
+  );
+  expect(names).toHaveLength(6);
+  expect(names[5]).toBe("Others");
+  expect(names.slice(0, 5).every((name) => name && name !== "Others" && name !== "Total")).toBe(
+    true,
+  );
+  expect(circles(host, "others")).toHaveLength(7);
+  expect(circles(host, "total")).toHaveLength(0);
+  expect(circles(host, "compare")).toHaveLength(0);
+  const swatches = [...host.querySelectorAll(".leg .owner-scrub-name i")].map(
+    (item) => (item as HTMLElement).style.background,
+  );
+  expect(new Set(swatches).size).toBe(6);
+});
+
+it("lets an Outlet line toggle off and always keeps one", () => {
+  const data = overviewFixture({ outlets: 3 });
+  const host = chart({ metric: "outlet", daily: data.daily, outlets: data.outlets });
+  click(button(host, ".leg button", "Howrah"));
+  expect(circles(host, "outlet-howrah")).toHaveLength(0);
+  expect(circles(host, "outlet-salt-lake").length).toBeGreaterThan(0);
+  // Turning the last two off is refused.
+  click(button(host, ".leg button", "Park Street"));
+  click(button(host, ".leg button", "Salt Lake"));
+  expect(circles(host, "outlet-salt-lake").length).toBeGreaterThan(0);
+});

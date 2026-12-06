@@ -2,6 +2,7 @@ import type { AppDataSpan } from "../blocks/data-callout";
 import { OUTLET_WEIGHTS } from "./overview-fixture";
 import { platformOnlyLabel } from "./overview-labels";
 import type {
+  OutletSeries,
   OverviewCard,
   OverviewData,
   OverviewOutlet,
@@ -40,8 +41,25 @@ function scalePoint(point: OverviewPoint, num: number, den: number): OverviewPoi
   };
 }
 
+function pickOutletPart(part: OutletSeries, platform: OverviewPlatformFilter): OutletSeries {
+  if (platform === "all") return part;
+  const chosen = part[platform];
+  const empty: PlatformSeries = { salesPaise: 0, orders: 0 };
+  return {
+    salesPaise: chosen.salesPaise,
+    orders: chosen.orders,
+    zomato: platform === "zomato" ? chosen : empty,
+    swiggy: platform === "swiggy" ? chosen : empty,
+  };
+}
+
 function pickPoint(point: OverviewPoint, platform: OverviewPlatformFilter): OverviewPoint {
-  if (platform === "all") return point;
+  const outlets = point.outlets
+    ? Object.fromEntries(
+        Object.entries(point.outlets).map(([id, part]) => [id, pickOutletPart(part, platform)]),
+      )
+    : point.outlets;
+  if (platform === "all") return outlets === point.outlets ? point : { ...point, outlets };
   const part = point[platform];
   const empty: PlatformSeries = { salesPaise: 0, orders: 0 };
   return {
@@ -50,7 +68,18 @@ function pickPoint(point: OverviewPoint, platform: OverviewPlatformFilter): Over
     orders: part.orders,
     zomato: platform === "zomato" ? part : empty,
     swiggy: platform === "swiggy" ? part : empty,
+    outlets,
   };
+}
+
+/** Keep only the selected outlets' parts. The day's totals stay as they were scaled. */
+function filterOutletParts(point: OverviewPoint, outletIds: string[] | null): OverviewPoint {
+  if (outletIds === null || !point.outlets) return point;
+  const allowed = new Set(outletIds);
+  const outlets = Object.fromEntries(
+    Object.entries(point.outlets).filter(([id]) => allowed.has(id)),
+  );
+  return { ...point, outlets };
 }
 
 function outletShare(
@@ -211,7 +240,7 @@ export function scopeOverview(
       ? scaled
       : scaled.filter((block) => block.platform === filter.platform);
   const scaleSeries = (point: OverviewPoint) =>
-    pickPoint(scalePoint(point, num, den), filter.platform);
+    filterOutletParts(pickPoint(scalePoint(point, num, den), filter.platform), filter.outletIds);
   const daily = data.daily.map(scaleSeries);
   const compareDaily = data.compareDaily.map(scaleSeries);
   const historyDaily = (data.historyDaily ?? data.daily).map(scaleSeries);
