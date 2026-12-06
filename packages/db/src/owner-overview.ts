@@ -14,8 +14,7 @@ import {
   assembleOverview,
   OVERVIEW_DAILY_KEYS,
   OVERVIEW_ORDERS_KEY,
-  overviewAsOf,
-  overviewLoadFrom,
+  overviewScopedWindow,
 } from "./owner-overview-assemble.js";
 import { requireRestaurantViewer } from "./restaurant-access.js";
 import type { RestaurantScope } from "./restaurant-agent.js";
@@ -143,10 +142,26 @@ export async function readOverview(
       first: indiaCivilDate(row.first),
       latest: indiaCivilDate(row.latest),
     }));
-  const asOf = overviewAsOf(spans, today);
-  const { from: loadFrom } = overviewLoadFrom(request, asOf);
+  const {
+    apps,
+    asOf,
+    from: loadFrom,
+  } = overviewScopedWindow(request, today, outlets, selectedOutletIds, spans);
   const window = civilRangeBounds(loadFrom, addIsoDays(asOf, 1));
   const cycleFrom = civilDayBounds(addIsoDays(asOf, -CYCLE_LOOKBACK_DAYS)).start;
+
+  if (apps.length === 0) {
+    return assembleOverview({
+      request,
+      today,
+      outlets,
+      selectedOutletIds,
+      spans,
+      facts: [],
+      cycles: [],
+      cancelled: [],
+    });
+  }
 
   const [factRows, cycleRows, cancelledRows] = await Promise.all([
     db.$queryRaw<FactRow[]>`
@@ -156,7 +171,7 @@ export async function readOverview(
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
         AND "outletId" IN (${Prisma.join(selectedOutletIds)})
-        AND platform IN ('zomato', 'swiggy')
+        AND platform IN (${Prisma.join(apps)})
         AND key IN (${Prisma.join([...OVERVIEW_DAILY_KEYS])})
         AND granularity = 'day'
         AND "rowRole" = 'fact'
@@ -170,7 +185,7 @@ export async function readOverview(
         restaurantId: scope.restaurantId,
         spaceId: scope.spaceId,
         outletId: { in: selectedOutletIds },
-        platform: { in: ["zomato", "swiggy"] },
+        platform: { in: [...apps] },
         supersededAt: null,
         cycleStart: { gte: cycleFrom },
       },
@@ -197,7 +212,7 @@ export async function readOverview(
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
         AND "outletId" IN (${Prisma.join(selectedOutletIds)})
-        AND platform IN ('zomato', 'swiggy')
+        AND platform IN (${Prisma.join(apps)})
         AND "supersededAt" IS NULL
         AND upper("orderStatus") <> 'DELIVERED'
         AND "net_payout_paise" IS NOT NULL

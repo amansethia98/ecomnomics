@@ -197,6 +197,58 @@ export function overviewAsOf(spans: readonly OverviewFeedSpan[], today: string):
   return minIso(live.map((span) => span.latest)) ?? addIsoDays(today, -1);
 }
 
+/** Platforms the page is showing, from selected outlets (and any data they already have). */
+export function overviewSelectedApps(
+  platform: OverviewRequest["platform"],
+  outlets: readonly OverviewOutletRow[],
+  selectedOutletIds: readonly string[],
+  spans: readonly OverviewFeedSpan[] = [],
+  cycles: readonly { outletId: string; platform: OverviewApp }[] = [],
+): OverviewApp[] {
+  const selected = new Set(selectedOutletIds);
+  const linked = new Set<OverviewApp>();
+  for (const outlet of outlets) {
+    if (selected.has(outlet.id)) for (const app of outlet.linked) linked.add(app);
+  }
+  for (const span of spans) {
+    if (selected.has(span.outletId)) linked.add(span.platform);
+  }
+  for (const cycle of cycles) {
+    if (selected.has(cycle.outletId)) linked.add(cycle.platform);
+  }
+  return OVERVIEW_APPS.filter((app) => linked.has(app) && (platform === "all" || platform === app));
+}
+
+/** Feeds that count for asOf: selected outlets of the selected platforms only. */
+export function overviewScopedSpans(
+  spans: readonly OverviewFeedSpan[],
+  selectedOutletIds: readonly string[],
+  apps: readonly OverviewApp[],
+): OverviewFeedSpan[] {
+  const selected = new Set(selectedOutletIds);
+  return spans.filter((span) => selected.has(span.outletId) && apps.includes(span.platform));
+}
+
+/**
+ * asOf and the facts/compare/payout load window for the selected platforms.
+ * `readOverview` and `assembleOverview` both use this so the loaded rows cannot
+ * stop short of the range the page shows.
+ */
+export function overviewScopedWindow(
+  request: Pick<OverviewRequest, "preset" | "custom" | "compare" | "grain" | "platform">,
+  today: string,
+  outlets: readonly OverviewOutletRow[],
+  selectedOutletIds: readonly string[],
+  spans: readonly OverviewFeedSpan[],
+  cycles: readonly { outletId: string; platform: OverviewApp }[] = [],
+): { apps: OverviewApp[]; spans: OverviewFeedSpan[]; asOf: string; from: string } {
+  const apps = overviewSelectedApps(request.platform, outlets, selectedOutletIds, spans, cycles);
+  const scoped = overviewScopedSpans(spans, selectedOutletIds, apps);
+  const asOf = overviewAsOf(scoped, today);
+  const { from } = overviewLoadFrom(request, asOf);
+  return { apps, spans: scoped, asOf, from };
+}
+
 /** First day to load so Daily (with compare), Weekly (8 weeks + part) and Monthly (6) all fit. */
 export function overviewLoadFrom(
   request: Pick<OverviewRequest, "preset" | "custom" | "compare" | "grain">,
@@ -510,29 +562,20 @@ export type OverviewAssembleInput = {
 export function assembleOverview(input: OverviewAssembleInput): OverviewData {
   const { request } = input;
   const selected = new Set(input.selectedOutletIds);
-  const linked = new Set<OverviewApp>();
-  for (const outlet of input.outlets) {
-    if (selected.has(outlet.id)) for (const app of outlet.linked) linked.add(app);
-  }
-  for (const span of input.spans) {
-    if (selected.has(span.outletId)) linked.add(span.platform);
-  }
-  for (const cycle of input.cycles) {
-    if (selected.has(cycle.outletId)) linked.add(cycle.platform);
-  }
-  const apps = OVERVIEW_APPS.filter(
-    (app) => linked.has(app) && (request.platform === "all" || request.platform === app),
+  const {
+    apps,
+    spans,
+    asOf,
+    from: loadFrom,
+  } = overviewScopedWindow(
+    request,
+    input.today,
+    input.outlets,
+    input.selectedOutletIds,
+    input.spans,
+    input.cycles,
   );
-  // Daily asOf and the stale-feed rule look only at the selected platforms, so a
-  // lagging other app cannot hold this view back. A stale outlet of a selected
-  // app is still dropped, as before.
-  const spans = input.spans.filter(
-    (span) => selected.has(span.outletId) && apps.includes(span.platform),
-  );
-  const asOf = overviewAsOf(spans, input.today);
   const live = liveFeeds(spans);
-
-  const { from: loadFrom } = overviewLoadFrom(request, asOf);
   const facts = input.facts.filter(
     (fact) => selected.has(fact.outletId) && fact.date >= loadFrom && fact.date <= asOf,
   );

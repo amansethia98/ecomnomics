@@ -3,12 +3,14 @@ import type {
   OverviewCycleRow,
   OverviewDailyFact,
   OverviewFeedSpan,
+  OverviewOutletRow,
 } from "./owner-overview-assemble.js";
 import {
   chooseWeeks,
   likeForLikeDays,
   liveFeeds,
   overviewAsOf,
+  overviewScopedWindow,
   paidWeeks,
   staleFeedNote,
   sumWeek,
@@ -258,5 +260,43 @@ describe("staleFeedNote", () => {
   it("ignores an app the page is not showing", () => {
     const spans = [span("a", "zomato", "2026-03-09"), span("a", "swiggy", "2026-01-01")];
     expect(staleFeedNote(spans, outlets, ["zomato"])).toBe("");
+  });
+});
+
+describe("overviewScopedWindow", () => {
+  const outlets: OverviewOutletRow[] = [
+    { id: "a", name: "Alpha", area: null, linked: ["zomato", "swiggy"] },
+  ];
+  const spans: OverviewFeedSpan[] = [
+    { outletId: "a", platform: "zomato", first: "2026-01-01", latest: "2026-03-09" },
+    { outletId: "a", platform: "swiggy", first: "2026-01-01", latest: "2026-03-07" },
+  ];
+  const base = {
+    preset: "last_7" as const,
+    compare: "on" as const,
+    grain: "day" as const,
+    platform: "all" as const,
+  };
+
+  it("includes Zomato's latest days in the Zomato-only window when Swiggy lags", () => {
+    const zomato = overviewScopedWindow(
+      { ...base, platform: "zomato" },
+      "2026-03-10",
+      outlets,
+      ["a"],
+      spans,
+    );
+    expect(zomato.asOf).toBe("2026-03-09");
+    expect(zomato.apps).toEqual(["zomato"]);
+    expect(zomato.spans.map((span) => span.platform)).toEqual(["zomato"]);
+    // Facts, compare, and payout lookback all start from this asOf, so 8–9 Mar are in the window.
+    expect(zomato.from <= "2026-03-03").toBe(true);
+  });
+
+  it("keeps Both on the earlier live feed, so the window still ends at Swiggy", () => {
+    const both = overviewScopedWindow(base, "2026-03-10", outlets, ["a"], spans);
+    expect(both.asOf).toBe("2026-03-07");
+    expect(both.apps).toEqual(["zomato", "swiggy"]);
+    expect(both.from <= "2026-03-01").toBe(true);
   });
 });
