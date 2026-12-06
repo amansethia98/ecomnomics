@@ -13,6 +13,7 @@ import type {
   OverviewCard,
   OverviewCardKey,
   OverviewData,
+  PlatformBlock,
   TrendGrain,
   TrendMetric,
 } from "./overview-model";
@@ -78,14 +79,33 @@ function isTrendCard(key: OverviewCardKey): key is TrendCardKey {
 
 export { trendSubtitle } from "./overview-labels";
 
+/** What the live Overview asks the API for. Platform is filtered on screen. */
+export type OverviewLiveQuery = {
+  preset: OwnerDatePreset;
+  custom?: { from: string; toInclusive: string };
+  compare: "on" | "off";
+  outletIds: string[] | null;
+  grain: TrendGrain;
+};
+
+/** Present only when the screen shows real figures from the API. */
+export type OverviewLiveState = {
+  onQuery: (query: OverviewLiveQuery) => void;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
+};
+
 export function OverviewScreen({
   data,
   showSidebar = false,
   compareDefault = "on",
+  live,
 }: {
   data: OverviewData;
   showSidebar?: boolean;
   compareDefault?: "on" | "off";
+  live?: OverviewLiveState;
 }) {
   const [preset, setPreset] = useState<OwnerDatePreset>("last_7");
   const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>();
@@ -118,10 +138,25 @@ export function OverviewScreen({
     [preset, data.asOf, compare, custom],
   );
 
+  const isLive = Boolean(live);
   const scoped = useMemo(
-    () => scopeOverview(data, { platform, outletIds }),
-    [data, platform, outletIds],
+    () => scopeOverview(data, { platform, outletIds }, { live: isLive }),
+    [data, platform, outletIds, isLive],
   );
+
+  const onQuery = live?.onQuery;
+  useEffect(() => {
+    if (!onQuery) return;
+    if (preset === "custom" && !custom) return;
+    if (outletIds !== null && outletIds.length === 0) return;
+    onQuery({
+      preset,
+      custom: preset === "custom" ? custom : undefined,
+      compare,
+      outletIds,
+      grain,
+    });
+  }, [onQuery, preset, custom, compare, outletIds, grain]);
 
   const applyCustom = (from: string, toInclusive: string) => {
     if (!from || !toInclusive || from > toInclusive) return;
@@ -195,6 +230,12 @@ export function OverviewScreen({
     platform,
   });
 
+  // Live data: an app with no daily rows or no paid week shows "—", never ₹0.
+  const dayValOf = (block: PlatformBlock, value: number) =>
+    isLive && !block.latestDaily ? null : value;
+  const weekVal = (block: PlatformBlock, value: number) =>
+    isLive && !block.latestPaidWeek ? null : value;
+
   const onCard = (card: OverviewCard) => {
     if (!isTrendCard(card.key)) return;
     setSelected(card.key);
@@ -202,7 +243,13 @@ export function OverviewScreen({
   };
 
   return (
-    <div className="owner-dash ecomnomics" data-theme="light" data-testid="owner-overview">
+    <div
+      className="owner-dash ecomnomics"
+      data-theme="light"
+      data-testid="owner-overview"
+      data-updating={live?.loading ? "" : undefined}
+      aria-busy={live?.loading ? true : undefined}
+    >
       <div className="app">
         {showSidebar ? <OverviewSidebar current="Overview" /> : null}
         <main>
@@ -337,7 +384,25 @@ export function OverviewScreen({
                 </span>
               ) : null}
             </div>
-            <DataCallout apps={scoped.apps} showPayoutWeek />
+            <DataCallout
+              apps={scoped.apps}
+              showPayoutWeek
+              notes={live ? [data.lagNote, data.note] : []}
+            />
+            {live?.loading ? (
+              // Screen readers hear it; the page keeps its layout and old figures meanwhile.
+              <p className="sr-only" data-testid="overview-updating" aria-live="polite">
+                Updating figures…
+              </p>
+            ) : null}
+            {live?.error ? (
+              <p className="owner-live-status" data-testid="overview-error" role="alert">
+                Couldn't update your figures.{" "}
+                <button type="button" className="btn" onClick={live.onRetry}>
+                  Try again
+                </button>
+              </p>
+            ) : null}
             <div className="grid g4">
               {scoped.cards
                 .filter((card) => TOP_ROW.includes(card.key))
@@ -400,24 +465,40 @@ export function OverviewScreen({
                         </span>
                       </div>
                       <div className="mg">
-                        <Metric label="Sales" value={formatRupeeCard(block.salesPaise)} />
-                        <Metric label="Orders" value={formatCount(block.orders)} />
+                        <Metric
+                          label="Sales"
+                          value={formatRupeeCard(dayValOf(block, block.salesPaise))}
+                        />
+                        <Metric label="Orders" value={formatCount(dayValOf(block, block.orders))} />
                         <Metric
                           label={block.adsWeekly ? "Ads (weekly)" : "Ads"}
-                          value={formatRupeeCard(block.adsPaise)}
+                          value={formatRupeeCard(
+                            block.adsWeekly
+                              ? weekVal(block, block.adsPaise)
+                              : dayValOf(block, block.adsPaise),
+                          )}
                         />
                         <Metric
                           label="Platform charges"
-                          value={formatRupeeCard(block.chargesPaise)}
+                          value={formatRupeeCard(weekVal(block, block.chargesPaise))}
                         />
-                        <Metric label="Discounts" value={formatRupeeCard(block.discountsPaise)} />
-                        <Metric label="Refunds" value={formatRupeeCard(block.refundsPaise)} />
+                        <Metric
+                          label="Discounts"
+                          value={formatRupeeCard(dayValOf(block, block.discountsPaise))}
+                        />
+                        <Metric
+                          label="Refunds"
+                          value={formatRupeeCard(weekVal(block, block.refundsPaise))}
+                        />
                         <Metric
                           label="Net payout"
-                          value={formatRupeeCard(block.netPayoutPaise)}
+                          value={formatRupeeCard(weekVal(block, block.netPayoutPaise))}
                           emphasis
                         />
-                        <Metric label="Payout %" value={formatPctCard(block.payoutPct)} />
+                        <Metric
+                          label="Payout %"
+                          value={formatPctCard(weekVal(block, block.payoutPct))}
+                        />
                       </div>
                     </div>
                   ))}

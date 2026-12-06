@@ -5,6 +5,8 @@ export type AppDataSpan = {
   name: string;
   latestDaily?: string | null;
   latestPaidWeek?: { from: string; toInclusive: string } | null;
+  /** A newer payout week that is out but not paid yet. Named, never summed. */
+  pendingWeek?: { from: string; toInclusive: string } | null;
 };
 
 function yearOf(iso: string): number {
@@ -39,8 +41,12 @@ function dailyPart(app: AppDataSpan, withYear: boolean): string {
 }
 
 function payoutPart(app: AppDataSpan, withYear: boolean): string {
-  if (!app.latestPaidWeek) return `${app.name} not in yet`;
-  return `${app.name} ${formatOwnerDateRange(app.latestPaidWeek.from, app.latestPaidWeek.toInclusive, withYear ? "always" : "never")}`;
+  const year = withYear ? "always" : "never";
+  const pending = app.pendingWeek
+    ? ` (${formatOwnerDateRange(app.pendingWeek.from, app.pendingWeek.toInclusive, year)} not paid yet)`
+    : "";
+  if (!app.latestPaidWeek) return `${app.name} not in yet${pending}`;
+  return `${app.name} ${formatOwnerDateRange(app.latestPaidWeek.from, app.latestPaidWeek.toInclusive, year)}${pending}`;
 }
 
 /** Plain-language data spans for every linked app. Names and dates come from `apps`, never from literals in this helper. */
@@ -63,16 +69,25 @@ export function buildDataCallout(apps: readonly AppDataSpan[]): {
 export function DataCallout({
   apps,
   showPayoutWeek = false,
+  notes = [],
 }: {
   apps: readonly AppDataSpan[];
   showPayoutWeek?: boolean;
+  /** Extra plain lines, e.g. days left out of both periods. Empty strings are skipped. */
+  notes?: readonly (string | undefined)[];
 }) {
   if (apps.length === 0) return null;
   const { metricsLine, payoutLine } = buildDataCallout(apps);
+  const extra = notes.filter((note): note is string => Boolean(note));
   return (
     <div className="owner-data-callout" data-testid="data-callout">
       <p data-callout="metrics">{metricsLine}</p>
       {showPayoutWeek ? <p data-callout="payout">{payoutLine}</p> : null}
+      {extra.map((note) => (
+        <p key={note} data-callout="note">
+          {note}
+        </p>
+      ))}
     </div>
   );
 }

@@ -10,6 +10,7 @@ import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
 import { overviewFixture } from "./overview/overview-fixture";
+import { LiveOverview } from "./overview/overview-live";
 import { OverviewScreen } from "./overview/overview-screen";
 import type { ProfileDraft } from "./settings";
 import "./owner-dash.css";
@@ -179,17 +180,23 @@ export function OwnerPage() {
             ) : null}
           </>
         )
-      ) : screen === "overview" ? (
-        import.meta.env.DEV ? (
-          <OverviewScreen
-            data={overviewFixture({
-              outlets: profile.outlets.length || 1,
-              platforms: linkedPlatforms(profile),
-            })}
-          />
-        ) : (
-          <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
-        )
+      ) : screen === "overview" && restaurantId ? (
+        <LiveOverview
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          fallback={
+            import.meta.env.DEV ? (
+              <OverviewScreen
+                data={overviewFixture({
+                  outlets: profile.outlets.length || 1,
+                  platforms: linkedPlatforms(profile),
+                })}
+              />
+            ) : (
+              <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
+            )
+          }
+        />
       ) : profile.outlets.length === 0 && screen === "home" ? (
         <MetricState kind="empty" />
       ) : (

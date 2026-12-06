@@ -146,7 +146,9 @@ function cardsFromPlatforms(
   templates: readonly OverviewCard[],
   blocks: readonly PlatformBlock[],
   platform: OverviewPlatformFilter,
+  live = false,
 ): OverviewCard[] {
+  if (live) return liveCardsFromPlatforms(templates, blocks, platform);
   const sales = sum(blocks, "salesPaise");
   const orders = sum(blocks, "orders");
   const salesPrev = sumPrev(blocks, "salesPaise");
@@ -197,6 +199,42 @@ function cardsFromPlatforms(
   });
 }
 
+/**
+ * Live data: a block with no daily data or no paid week adds nothing, and when no
+ * selected block has any, the card says so ("—" / first payout not in yet)
+ * instead of showing ₹0.
+ */
+function liveCardsFromPlatforms(
+  templates: readonly OverviewCard[],
+  blocks: readonly PlatformBlock[],
+  platform: OverviewPlatformFilter,
+): OverviewCard[] {
+  const daily = blocks.filter((block) => block.latestDaily);
+  const paid = blocks.filter((block) => block.latestPaidWeek);
+  const computed = cardsFromPlatforms(templates, daily, platform);
+  const weekly = cardsFromPlatforms(templates, paid, platform);
+  return templates.map((template, index) => {
+    const fromDaily = computed[index] ?? template;
+    const fromWeek = weekly[index] ?? template;
+    if (template.basis === "week") {
+      if (paid.length === 0) {
+        return { ...template, value: null, previous: null, empty: "no-payout", waiting: true };
+      }
+      const { empty: _empty, ...rest } = template;
+      return { ...rest, value: fromWeek.value, previous: fromWeek.previous };
+    }
+    if (daily.length === 0) return { ...template, value: null, previous: null };
+    if (
+      template.key === "ad_spend" &&
+      platform === "all" &&
+      !daily.some((b) => b.platform === "zomato")
+    ) {
+      return { ...template, value: null, previous: null };
+    }
+    return fromDaily;
+  });
+}
+
 export function outletScopeLabel(
   outlets: readonly OverviewOutlet[],
   outletIds: string[] | null,
@@ -217,12 +255,14 @@ export function appsFromPlatforms(platforms: readonly PlatformBlock[]): AppDataS
     name: item.name,
     latestDaily: item.latestDaily,
     latestPaidWeek: item.latestPaidWeek,
+    ...(item.pendingWeek ? { pendingWeek: item.pendingWeek } : {}),
   }));
 }
 
 export function scopeOverview(
   data: OverviewData,
   filter: OverviewScope,
+  options?: { live?: boolean },
 ): {
   cards: OverviewCard[];
   platforms: PlatformBlock[];
@@ -233,26 +273,47 @@ export function scopeOverview(
   platformLabel: string | null;
   apps: AppDataSpan[];
 } {
-  const { num, den } = outletShare(data.outlets, filter.outletIds);
-  const scaled = data.platforms.map((block) => scalePlatform(block, num, den));
-  const platforms =
+  const live = Boolean(options?.live);
+  // Live data is already scoped to the selected outlets by the server: never scale it.
+  const { num, den } = live ? { num: 1, den: 1 } : outletShare(data.outlets, filter.outletIds);
+  const noneSelected = live && filter.outletIds !== null && filter.outletIds.length === 0;
+  const scaled = live
+    ? data.platforms
+    : data.platforms.map((block) => scalePlatform(block, num, den));
+  const picked =
     filter.platform === "all"
       ? scaled
       : scaled.filter((block) => block.platform === filter.platform);
+  // No outlet picked (live): keep the layout, show "—" in every figure.
+  const platforms = noneSelected
+    ? picked.map((block) => ({
+        ...block,
+        latestDaily: null,
+        latestPaidWeek: null,
+        pendingWeek: null,
+      }))
+    : picked;
   const scaleSeries = (point: OverviewPoint) =>
     filterOutletParts(pickPoint(scalePoint(point, num, den), filter.platform), filter.outletIds);
-  const daily = data.daily.map(scaleSeries);
-  const compareDaily = data.compareDaily.map(scaleSeries);
-  const historyDaily = (data.historyDaily ?? data.daily).map(scaleSeries);
+  const series = (points: readonly OverviewPoint[]) =>
+    noneSelected ? [] : points.map(scaleSeries);
+  const daily = series(data.daily);
+  const compareDaily = series(data.compareDaily);
+  const historyDaily = series(data.historyDaily ?? data.daily);
   const unfiltered = filter.platform === "all" && num === den;
+  const cards = noneSelected
+    ? data.cards.map((card) => ({ ...card, value: null, previous: null }))
+    : unfiltered
+      ? data.cards
+      : cardsFromPlatforms(data.cards, platforms, filter.platform, live);
   return {
-    cards: unfiltered ? data.cards : cardsFromPlatforms(data.cards, platforms, filter.platform),
+    cards,
     platforms,
     daily,
     compareDaily,
     historyDaily,
     outletLabel: outletScopeLabel(data.outlets, filter.outletIds),
     platformLabel: platformOnlyLabel(filter.platform),
-    apps: appsFromPlatforms(platforms),
+    apps: appsFromPlatforms(noneSelected ? picked : platforms),
   };
 }

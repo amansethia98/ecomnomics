@@ -1210,6 +1210,26 @@
 .owner-dash .owner-data-callout {
   margin-top: 10px;
 }
+/* Live refetch: dim the figures only if the answer takes a moment; no layout change. */
+.owner-dash .grid,
+.owner-dash .panel {
+  transition: opacity 0.15s ease;
+}
+.owner-dash[data-updating] .grid,
+.owner-dash[data-updating] .panel {
+  opacity: 0.6;
+  transition-delay: 0.2s;
+}
+.owner-dash .owner-live-status {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #7d8988;
+}
+.owner-dash .owner-live-status .btn {
+  margin-left: 6px;
+  padding: 2px 10px;
+}
 .owner-dash .filter-panel .owner-segmented,
 .owner-dash .filter-panel fieldset {
   margin-bottom: 12px;
