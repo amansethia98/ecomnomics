@@ -27,14 +27,14 @@ browser and never takes the fetch lock. It needs app commit `e1c3a824e` or later
    restaurant with its own `tokenFile` and `outletIds`.
 3. Environment (all optional except the first):
 
-| Variable | Meaning |
-| --- | --- |
-| `ECOM_UPLOADER=on` | Enable flag. Anything else = switched off (exit 0). `--dry-run` works without it. |
-| `ECOM_UPLOADER_CONFIG` | Path to the JSON config (or `--config`). |
-| `ECOM_API` | App base URL (overrides `apiBase`). |
-| `ECOM_STAGING_DIR` | Staging folder (overrides `stagingDir`). |
-| `ECOM_UPLOADER_REPORTS` | Comma list, default `offers,offers_daily`. Add `ads_daily,items_daily` later, after one clean night. |
-| `ECOM_UPLOADER_PLATFORMS` | Comma list, default `zomato`. Add `swiggy` only when Swiggy access is back. |
+| Variable                  | Meaning                                                                                              |
+| ------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `ECOM_UPLOADER=on`        | Enable flag. Anything else = switched off (exit 0). `--dry-run` works without it.                    |
+| `ECOM_UPLOADER_CONFIG`    | Path to the JSON config (or `--config`).                                                             |
+| `ECOM_API`                | App base URL (overrides `apiBase`).                                                                  |
+| `ECOM_STAGING_DIR`        | Staging folder (overrides `stagingDir`).                                                             |
+| `ECOM_UPLOADER_REPORTS`   | Comma list, default `offers,offers_daily`. Add `ads_daily,items_daily` later, after one clean night. |
+| `ECOM_UPLOADER_PLATFORMS` | Comma list, default `zomato`. Add `swiggy` only when Swiggy access is back.                          |
 
 4. Run once by hand (after the app update): `ECOM_UPLOADER=on python3 staging_uploader.py --config uploader.json`.
    First look without sending: `python3 staging_uploader.py --config uploader.json --dry-run`.
