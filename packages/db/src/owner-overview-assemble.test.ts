@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import type {
+  OverviewCycleRow,
+  OverviewDailyFact,
+  OverviewFeedSpan,
+} from "./owner-overview-assemble.js";
+import {
+  chooseWeeks,
+  likeForLikeDays,
+  liveFeeds,
+  overviewAsOf,
+  paidWeeks,
+  sumWeek,
+} from "./owner-overview-assemble.js";
+
+function cycle(
+  partial: Partial<OverviewCycleRow> & Pick<OverviewCycleRow, "outletId" | "from">,
+): OverviewCycleRow {
+  return {
+    platform: "zomato",
+    cycleId: `${partial.outletId}-${partial.from}`,
+    toInclusive: partial.from,
+    paidAmountPaise: 100,
+    grossSalesPaise: 200,
+    commissionPaise: null,
+    platformFeesPaise: null,
+    taxesPaise: null,
+    tdsPaise: null,
+    tcsPaise: null,
+    complaintsCancellationChargesPaise: null,
+    adSpendPaise: null,
+    ...partial,
+  };
+}
+
+describe("asOf", () => {
+  it("is the newest day every live outlet-app has, ignoring a feed that stopped long ago", () => {
+    const spans: OverviewFeedSpan[] = [
+      { outletId: "a", platform: "zomato", first: "2026-01-01", latest: "2026-03-09" },
+      { outletId: "a", platform: "swiggy", first: "2026-01-01", latest: "2026-03-07" },
+      { outletId: "b", platform: "zomato", first: "2026-01-01", latest: "2026-01-20" },
+    ];
+    expect(liveFeeds(spans)).toHaveLength(2);
+    expect(overviewAsOf(spans, "2026-03-10")).toBe("2026-03-07");
+    expect(overviewAsOf([], "2026-03-10")).toBe("2026-03-09");
+  });
+});
+
+describe("likeForLikeDays", () => {
+  it("drops a day an outlet-app missed, keeps stored zeros, and does not expect an outlet before it started", () => {
+    const spans: OverviewFeedSpan[] = [
+      { outletId: "a", platform: "zomato", first: "2026-03-01", latest: "2026-03-04" },
+      { outletId: "b", platform: "zomato", first: "2026-03-03", latest: "2026-03-04" },
+    ];
+    const fact = (outletId: string, date: string, value: number | null): OverviewDailyFact => ({
+      outletId,
+      platform: "zomato",
+      key: "delivered_orders",
+      date,
+      value,
+    });
+    const facts = [
+      fact("a", "2026-03-01", 3),
+      fact("a", "2026-03-02", 0),
+      fact("a", "2026-03-03", 2),
+      fact("b", "2026-03-03", null),
+      fact("a", "2026-03-04", 1),
+      fact("b", "2026-03-04", 1),
+    ];
+    expect(likeForLikeDays(facts, spans, "2026-03-01", "2026-03-04")).toEqual({
+      available: ["2026-03-01", "2026-03-02", "2026-03-04"],
+      missing: ["2026-03-03"],
+    });
+  });
+});
+
+describe("payout weeks", () => {
+  it("skips a week one already-paid outlet has not been paid for", () => {
+    const cycles = [
+      cycle({ outletId: "a", from: "2026-02-16" }),
+      cycle({ outletId: "b", from: "2026-02-16" }),
+      cycle({ outletId: "a", from: "2026-02-23" }),
+      cycle({ outletId: "b", from: "2026-02-23", paidAmountPaise: null }),
+    ];
+    expect(paidWeeks(cycles, "zomato").map((week) => week.from)).toEqual(["2026-02-16"]);
+  });
+
+  it("picks each app's week on or before the earliest newest-paid end, and the unpaid week after it", () => {
+    const cycles = [
+      cycle({ outletId: "a", from: "2026-02-16", toInclusive: "2026-02-22" }),
+      cycle({ outletId: "a", from: "2026-02-23", toInclusive: "2026-03-01" }),
+      cycle({ outletId: "a", platform: "swiggy", from: "2026-02-15", toInclusive: "2026-02-21" }),
+      cycle({
+        outletId: "a",
+        platform: "swiggy",
+        from: "2026-02-22",
+        toInclusive: "2026-02-28",
+        paidAmountPaise: null,
+      }),
+    ];
+    const chosen = chooseWeeks(cycles, ["zomato", "swiggy"]);
+    expect(chosen.get("zomato")?.chosen?.from).toBe("2026-02-16");
+    expect(chosen.get("zomato")?.previous).toBeNull();
+    expect(chosen.get("zomato")?.pending).toBeNull();
+    expect(chosen.get("swiggy")?.chosen?.from).toBe("2026-02-15");
+    expect(chosen.get("swiggy")?.pending).toEqual({
+      from: "2026-02-22",
+      toInclusive: "2026-02-28",
+    });
+  });
+
+  it("gives no charges when a cycle has none of the charge columns, and sums the ones it has", () => {
+    const empty = { from: "x", toInclusive: "x", cycles: [cycle({ outletId: "a", from: "x" })] };
+    expect(sumWeek(empty, []).charges).toBeNull();
+    const some = {
+      from: "x",
+      toInclusive: "x",
+      cycles: [cycle({ outletId: "a", from: "x", commissionPaise: 10, tdsPaise: 2 })],
+    };
+    expect(sumWeek(some, []).charges).toBe(12);
+    expect(sumWeek(null, []).net).toBeNull();
+  });
+});
