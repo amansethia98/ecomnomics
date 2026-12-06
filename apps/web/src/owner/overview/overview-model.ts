@@ -102,11 +102,11 @@ export function changeTone(card: OverviewCard): "good" | "bad" | "flat" | null {
   return lower === down ? "good" : "bad";
 }
 
-/** Arrow follows good/bad, not the sign of the change. */
-export function changeArrow(tone: "good" | "bad" | "flat" | null): string {
-  if (tone === "bad") return "↘";
-  if (tone === "good" || tone === "flat") return "↗";
-  return "";
+/** Arrow follows the sign of the change. Colour (from changeTone) shows good or bad. */
+export function changeArrow(pct: number | null): string {
+  if (pct == null) return "";
+  if (pct < 0) return "↘";
+  return "↗";
 }
 
 export function aovPaise(salesPaise: number | null, orders: number | null): number | null {

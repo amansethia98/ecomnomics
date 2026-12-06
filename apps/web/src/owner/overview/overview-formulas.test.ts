@@ -55,7 +55,7 @@ describe("overview formulas", () => {
     ).toBe(130);
   });
 
-  it("keeps the real sign and paints the arrow from good or bad", () => {
+  it("keeps the real sign, paints colour from good or bad, and points the arrow with the sign", () => {
     expect(formatChangePct(-1.6)).toBe("-1.6%");
     expect(
       changeTone({
@@ -69,6 +69,7 @@ describe("overview formulas", () => {
         unit: "paise",
       }),
     ).toBe("good");
+    expect(changeArrow(changePct(100, 200))).toBe("↘");
     expect(changePct(100, 0)).toBeNull();
     expect(changePct(100, null)).toBeNull();
   });
@@ -126,8 +127,8 @@ describe("overview formulas", () => {
 });
 
 describe("change arrow and colour on every live card", () => {
-  // The approved rule (HANDOFF-SPEC section 1): colour and arrow say good or bad, the percent keeps
-  // its real sign, so a cost that falls is a green up-arrow with a minus sign.
+  // The arrow follows the sign of the change; colour alone shows good or bad, so a cost that
+  // falls is a green down-arrow with a minus sign.
   const FALL_IS_GOOD = new Set([
     "ad_spend",
     "platform_charges",
@@ -136,13 +137,15 @@ describe("change arrow and colour on every live card", () => {
     "cancelled_payout",
   ]);
   for (const def of OVERVIEW_CARD_DEFS) {
-    it(`${def.key}: a fall reads ${FALL_IS_GOOD.has(def.key) ? "green up-arrow" : "red down-arrow"} with a minus sign`, () => {
-      const card = { ...def, value: 95, previous: 100 };
+    it(`${def.key}: a fall is a ${FALL_IS_GOOD.has(def.key) ? "green" : "red"} down-arrow with a minus sign, a rise the opposite`, () => {
+      const fall = { ...def, value: 95, previous: 100 };
       expect(formatChangePct(changePct(95, 100))).toBe("-5.0%");
-      expect(changeTone(card)).toBe(FALL_IS_GOOD.has(def.key) ? "good" : "bad");
-      expect(changeArrow(changeTone(card))).toBe(FALL_IS_GOOD.has(def.key) ? "↗" : "↘");
+      expect(changeTone(fall)).toBe(FALL_IS_GOOD.has(def.key) ? "good" : "bad");
+      expect(changeArrow(changePct(95, 100))).toBe("↘");
       const rise = { ...def, value: 105, previous: 100 };
+      expect(formatChangePct(changePct(105, 100))).toBe("+5.0%");
       expect(changeTone(rise)).toBe(FALL_IS_GOOD.has(def.key) ? "bad" : "good");
+      expect(changeArrow(changePct(105, 100))).toBe("↗");
     });
   }
 });

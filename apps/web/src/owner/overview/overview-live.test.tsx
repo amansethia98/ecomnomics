@@ -20,7 +20,7 @@ vi.mock("@lingui/react/macro", () => ({
 import { OVERVIEW_CARD_DEFS } from "@rakazo/contracts";
 import { overviewFixture } from "./overview-fixture";
 import { LiveOverview, overviewQueryString } from "./overview-live";
-import { changeArrow, changePct, changeTone, formatChangePct } from "./overview-model";
+import { changeArrow, changePct, formatChangePct } from "./overview-model";
 
 let root: Root | null = null;
 
@@ -171,14 +171,14 @@ it("keeps the sidebar when the figures fail to load", async () => {
   expect(host.querySelector(".side")).not.toBeNull();
 });
 
-it("shows a card's change the same way as the fixture: arrow from good or bad, real sign kept", async () => {
+it("shows a card's change the same way as the fixture: arrow follows the sign, colour from good or bad", async () => {
   const fixture = overviewFixture();
   const { host } = await mount(async () => new Response(JSON.stringify(fixture), { status: 200 }));
   for (const card of fixture.cards) {
     const line = host.querySelector(`[data-card='${card.key}'] .ch`)?.textContent ?? "";
     const pct = formatChangePct(changePct(card.value, card.previous));
     if (!pct) continue;
-    expect(line).toContain(`${changeArrow(changeTone(card))} ${pct}`);
+    expect(line).toContain(`${changeArrow(changePct(card.value, card.previous))} ${pct}`);
   }
 });
 
