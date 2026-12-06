@@ -366,6 +366,16 @@ class AuthAndSecrets(Base):
             srv.shutdown(); srv.server_close()
 
 
+class RepoFixtures(unittest.TestCase):
+    def test_server_contract_fixtures_pass_our_local_check(self):
+        """The app's own made-up fixtures (hashed by Python) must pass our check, so we hash exactly as the server expects."""
+        d = os.path.join(HERE, '..', '..', '..', 'packages', 'contracts', 'fixtures', 'staging')
+        for name, platform, report in (('zomato-offers.json', 'zomato', 'offers'), ('zomato-offers-daily.json', 'zomato', 'offers_daily')):
+            raw = os.path.join(d, name)
+            doc = rj(raw)
+            self.assertEqual(su.local_check(doc, os.path.getsize(raw), platform, report, doc['outletId']), '', name)
+
+
 class Cli(Base):
     def test_off_by_default_dry_run_works_and_bad_config_exits_2(self):
         p = os.path.join(self.tmp, 'c.json'); wj(self.cfg(), p); self.put(envelope())
