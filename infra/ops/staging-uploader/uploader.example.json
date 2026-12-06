@@ -1,0 +1,16 @@
+{
+  "apiBase": "https://app.example.com",
+  "stagingDir": "/path/to/fetch-job/staging",
+  "stateDir": "/path/to/fetch-job/uploader-state",
+  "alertsDir": "/path/to/fetch-job/logs/alerts",
+  "reports": ["offers", "offers_daily"],
+  "platforms": ["zomato"],
+  "keepDays": 30,
+  "restaurants": [
+    {
+      "name": "restaurant-one",
+      "tokenFile": "/path/to/private/restaurant-one-token.env",
+      "outletIds": ["outlet-id-1", "outlet-id-2"]
+    }
+  ]
+}
