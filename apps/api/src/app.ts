@@ -893,6 +893,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
         const userId = session?.user?.id;
         return userId ? { userId } : null;
       },
+      overviewLiveRestaurants: process.env.ECOM_OVERVIEW_LIVE_RESTAURANTS,
     }),
   );
   app.route(
