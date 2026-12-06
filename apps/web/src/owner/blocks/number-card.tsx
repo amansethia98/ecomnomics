@@ -11,10 +11,16 @@ const LOWER_IS_BETTER = new Set([
   "charges_pct",
   "commission_pct",
   "ads_pct",
+  "ad_spend_paise",
   "effective_discount_pct",
+  "discount_paise",
   "burn_pct",
   "cancelled_orders",
+  "cancelled_payout_paise",
   "lost_sales_paise",
+  "platform_charges_paise",
+  "complaints_cancellation_charges_paise",
+  "complaints",
 ]);
 
 /**

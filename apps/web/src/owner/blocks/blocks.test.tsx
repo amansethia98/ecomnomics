@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+
+import { i18n } from "@lingui/core";
+import { I18nProvider } from "@lingui/react";
 import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
@@ -36,13 +39,22 @@ import { NumberCard } from "./number-card";
 import { Sparkline } from "./sparkline";
 import { WeekTable } from "./week-table";
 
+i18n.load("en", {});
+i18n.activate("en");
+
 let root: Root | null = null;
 
 function render(node: ReactNode) {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root?.render(<MemoryRouter>{node}</MemoryRouter>));
+  act(() =>
+    root?.render(
+      <MemoryRouter>
+        <I18nProvider i18n={i18n}>{node}</I18nProvider>
+      </MemoryRouter>,
+    ),
+  );
   return host;
 }
 
@@ -72,7 +84,9 @@ async function renderPage(source = fixtureSource()) {
   await act(async () => {
     root?.render(
       <MemoryRouter>
-        <BlocksScreen source={source} />
+        <I18nProvider i18n={i18n}>
+          <BlocksScreen source={source} />
+        </I18nProvider>
       </MemoryRouter>,
     );
   });

@@ -1,0 +1,127 @@
+import { metricAddability } from "@rakazo/contracts";
+import { describe, expect, it } from "vitest";
+import { overviewFixture } from "./overview-fixture";
+import {
+  aovPaise,
+  axisMax,
+  changePct,
+  changeTone,
+  formatCardValue,
+  formatChangePct,
+  payoutPct,
+  platformChargesPaise,
+  rupeesFromPaise,
+  shortRupee,
+} from "./overview-model";
+
+describe("overview formulas", () => {
+  it("adds Zomato and Swiggy sales and rebuilds AOV, never summing the ratio", () => {
+    const data = overviewFixture();
+    const z = data.platforms.find((item) => item.platform === "zomato");
+    const s = data.platforms.find((item) => item.platform === "swiggy");
+    expect((z?.salesPaise ?? 0) + (s?.salesPaise ?? 0)).toBe(17_771_300);
+    expect((z?.orders ?? 0) + (s?.orders ?? 0)).toBe(363);
+    expect(aovPaise(17_771_300, 363)).toBe(Math.round(17_771_300 / 363));
+    expect(metricAddability("aov_paise")).toBe("rebuild");
+    expect(metricAddability("delivered_orders")).toBe("sum");
+  });
+
+  it("shows an em dash when orders are zero, never 0 or Infinity", () => {
+    expect(aovPaise(10_000, 0)).toBeNull();
+    expect(payoutPct(100, 0)).toBeNull();
+    expect(
+      formatCardValue({
+        key: "aov",
+        label: "Average Order Value",
+        tooltip: "",
+        basis: "daily",
+        metricKey: "aov_paise",
+        value: null,
+        previous: 100,
+        unit: "paise",
+      }),
+    ).toBe("—");
+  });
+
+  it("sums platform charges from the five cycle lines", () => {
+    expect(
+      platformChargesPaise({
+        commissionPaise: 100,
+        platformFeesPaise: 20,
+        taxesPaise: 5,
+        tdsPaise: 3,
+        tcsPaise: 2,
+      }),
+    ).toBe(130);
+  });
+
+  it("keeps the real sign and paints the arrow from good or bad", () => {
+    expect(formatChangePct(-1.6)).toBe("-1.6%");
+    expect(
+      changeTone({
+        key: "ad_spend",
+        label: "Ad Spend (Zomato)",
+        tooltip: "",
+        basis: "daily",
+        metricKey: "ad_spend_paise",
+        value: 100,
+        previous: 200,
+        unit: "paise",
+      }),
+    ).toBe("good");
+    expect(changePct(100, 0)).toBeNull();
+    expect(changePct(100, null)).toBeNull();
+  });
+
+  it("uses Indian grouping on cards and K/L only for short axis labels", () => {
+    expect(
+      formatCardValue({
+        key: "sales",
+        label: "Sales",
+        tooltip: "",
+        basis: "daily",
+        metricKey: "ops_sales_paise",
+        value: 17_771_300,
+        previous: 17_405_800,
+        unit: "paise",
+      }),
+    ).toBe("₹1,77,713");
+    expect(rupeesFromPaise(10_637_300)).toBe(106_373);
+    expect(shortRupee(48_000)).toBe("₹48K");
+    expect(shortRupee(140_000)).toBe("₹1.4L");
+    expect(shortRupee(0)).toBe("₹0");
+    expect(axisMax(41_155)).toBe(48_000);
+    expect(
+      formatCardValue({
+        key: "sales",
+        label: "Sales",
+        tooltip: "",
+        basis: "daily",
+        metricKey: "ops_sales_paise",
+        value: 1_50_00_00_000,
+        previous: null,
+        unit: "paise",
+      }),
+    ).toBe("₹1,50,00,000");
+  });
+
+  it("the made-up fixture matches the approved Overview figures", () => {
+    const data = overviewFixture();
+    const byKey = Object.fromEntries(data.cards.map((card) => [card.key, card]));
+    expect(formatCardValue(byKey.sales!)).toBe("₹1,77,713");
+    expect(formatCardValue(byKey.orders!)).toBe("363");
+    expect(formatCardValue(byKey.aov!)).toBe("₹490");
+    expect(formatCardValue(byKey.net_payout!)).toBe("₹1,06,373");
+    expect(formatCardValue(byKey.cancelled_payout!)).toBe("₹390");
+    expect(formatCardValue(byKey.payout_pct!)).toBe("40.4%");
+    expect(formatChangePct(changePct(byKey.sales!.value, byKey.sales!.previous))).toBe("+2.1%");
+    expect(formatChangePct(changePct(byKey.net_payout!.value, byKey.net_payout!.previous))).toBe(
+      "-34.2%",
+    );
+    expect(formatChangePct(changePct(byKey.ad_spend!.value, byKey.ad_spend!.previous))).toBe(
+      "-1.6%",
+    );
+    const empty = overviewFixture({ emptyPayout: true });
+    expect(empty.cards.find((card) => card.key === "net_payout")?.empty).toBe("no-payout");
+  });
+});

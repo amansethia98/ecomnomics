@@ -211,6 +211,7 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "OpsReportDelivery",
   "OutletDayAnswer",
   "OwnerLicence",
+  "OwnerInput",
   "Action",
   "ActionFile",
   "AgentToken",

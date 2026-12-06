@@ -525,7 +525,33 @@ export const ownerPalette = {
   accent: "#4F46E5",
   accentHover: "#4338CA",
   accentForeground: "#FFFFFF",
+  bg: "#E7F3F0",
+  ink: "#0B1B1A",
+  ink2: "#2D4543",
+  ink3: "#47605D",
+  line: "#0A7A72",
+  waiting: "#EA7A0C",
+  blur: "20px",
 } as const;
+
+/**
+ * Outlet Trends lines. An Okabe–Ito-style, colour-blind-friendly set: blue,
+ * orange-brown, green, magenta, violet, gold. None of them is the Zomato or
+ * Swiggy token, and none is repeated. Index 0 is the top seller.
+ */
+export const ownerOutletPalette = [
+  "#0072B2",
+  "#8C4A12",
+  "#009E73",
+  "#CC79A7",
+  "#7C3AED",
+  "#E69F00",
+] as const;
+
+/** CSS variables for the six Outlet chart colours, in the same order as `ownerOutletPalette`. */
+export const ownerOutletColorVars: readonly string[] = ownerOutletPalette.map(
+  (_, index) => `var(--owner-outlet-${index + 1})`,
+);
 
 function renderOwnerBlock(): string {
   const palette = ownerPalette;
@@ -545,6 +571,19 @@ function renderOwnerBlock(): string {
     `  --owner-change-up: ${palette.changeUp.toLowerCase()};`,
     `  --owner-zomato: ${palette.zomato.toLowerCase()};`,
     `  --owner-swiggy: ${palette.swiggy.toLowerCase()};`,
+    `  --owner-bg: ${palette.bg.toLowerCase()};`,
+    `  --owner-ink: ${palette.ink.toLowerCase()};`,
+    `  --owner-ink2: ${palette.ink2.toLowerCase()};`,
+    `  --owner-ink3: ${palette.ink3.toLowerCase()};`,
+    `  --owner-accent: ${palette.line.toLowerCase()};`,
+    `  --owner-waiting: ${palette.waiting.toLowerCase()};`,
+    ...ownerOutletPalette.map(
+      (colour, index) => `  --owner-outlet-${index + 1}: ${colour.toLowerCase()};`,
+    ),
+    `  --owner-blur: ${palette.blur};`,
+    `  --owner-glass: rgb(255 255 255 / .56);`,
+    `  --owner-glass-border: rgb(255 255 255 / .8);`,
+    `  --owner-glass-shadow: inset 0 1px 0 rgb(255 255 255 / .85), 0 1px 2px rgb(20 30 60 / .05), 0 10px 30px rgb(30 50 90 / .08);`,
   ];
   return `.ecomnomics {\n  color-scheme: light;\n${lines.join("\n")}\n}`;
 }

@@ -9,7 +9,10 @@ import type { OwnerScreenId } from "./frame";
 import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
+import { overviewFixture } from "./overview/overview-fixture";
+import { OverviewScreen } from "./overview/overview-screen";
 import type { ProfileDraft } from "./settings";
+import "./owner-dash.css";
 import { SettingsProfile } from "./settings";
 
 interface RestaurantList {
@@ -176,6 +179,17 @@ export function OwnerPage() {
             ) : null}
           </>
         )
+      ) : screen === "overview" ? (
+        import.meta.env.DEV ? (
+          <OverviewScreen
+            data={overviewFixture({
+              outlets: profile.outlets.length || 1,
+              platforms: linkedPlatforms(profile),
+            })}
+          />
+        ) : (
+          <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
+        )
       ) : profile.outlets.length === 0 && screen === "home" ? (
         <MetricState kind="empty" />
       ) : (
@@ -203,4 +217,15 @@ function effectiveView(view: OwnerView, profile: OwnerProfile): OwnerView {
 function Placeholder() {
   const { t } = useLingui();
   return <p className="text-muted-foreground">{t`Coming soon`}</p>;
+}
+
+function linkedPlatforms(profile: OwnerProfile): Array<"zomato" | "swiggy"> {
+  const linked = new Set<"zomato" | "swiggy">();
+  for (const outlet of profile.outlets) {
+    for (const connection of outlet.connections) {
+      if (connection.status !== "not_connected") linked.add(connection.platform);
+    }
+  }
+  const list = [...linked];
+  return list.length > 0 ? list : ["zomato", "swiggy"];
 }

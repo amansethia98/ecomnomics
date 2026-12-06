@@ -135,6 +135,12 @@ export { comparePlatformValue, rollupMetrics } from "./metric-rollup.js";
 export type { ReplacePlan, StoredWindowRow, WindowWrite } from "./metric-window.js";
 export { planReplaceWindow } from "./metric-window.js";
 export * from "./offer-campaigns.js";
+export type { OwnerInputKey, OwnerInputRow, OwnerInputUnit } from "./owner-inputs.js";
+export {
+  OWNER_INPUT_KEYS,
+  OWNER_INPUT_UNITS,
+  resolveOwnerInput,
+} from "./owner-inputs.js";
 export type {
   OwnerAdjustmentLine,
   OwnerBreakdownDrivers,
@@ -162,17 +168,22 @@ export {
   ownerMetricsErrorMessage,
 } from "./owner-metrics.js";
 export type {
+  ComparisonRangeInput,
+  ComparisonRangeResult,
   CompleteDayInput,
   MetricAddability,
+  OwnerDatePreset,
   OwnerShownMetricKey,
 } from "./owner-shown-metrics.js";
 export {
   canSumAcrossDays,
   comparisonRange,
+  formatOwnerDateRange,
   isCompleteHealthDay,
   lastCompleteDay,
   lastDaysWithSales,
   metricAddability,
+  OWNER_DATE_PRESETS,
   OWNER_SHOWN_METRIC_KEYS,
   ownerCompareRange,
   saneOfferOrders,

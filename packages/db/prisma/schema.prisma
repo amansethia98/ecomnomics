@@ -2796,6 +2796,7 @@ model Restaurant {
   dataHealthDays  DataHealthDay[]
   brands          RestaurantBrand[]
   platformLogins  PlatformLogin[]
+  ownerInputs     OwnerInput[]
 
   @@unique([id, spaceId])
   @@map("restaurants")
@@ -2848,6 +2849,7 @@ model Outlet {
   itemDailySales      ItemDailySale[]
   payoutEstimates     PayoutEstimate[]
   dataHealthDays      DataHealthDay[]
+  ownerInputs         OwnerInput[]
 
   @@unique([id, spaceId])
   @@index([spaceId])
@@ -3344,6 +3346,31 @@ model OwnerLicence {
   @@index([spaceId], map: "owner_licences_space_idx")
   @@map("owner_licences")
 }
+
+/// Owner-typed inputs (rent, food cost, packaging, GST-on-ads flags). GSTIN stays on owner_licences.
+/// Money is stored as paise in valueNumeric. History is append-only (insert + supersede).
+model OwnerInput {
+  id              String     @id @default(cuid())
+  restaurantId    String
+  restaurant      Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId         String
+  /// Null means all outlets; a row with an outletId beats a null row for that outlet.
+  outletId        String?
+  outlet          Outlet?    @relation(fields: [outletId], references: [id], onDelete: Cascade)
+  key             String
+  unit            String
+  valueNumeric    Decimal?   @db.Decimal(18, 4)
+  valueText       String?
+  effectiveFrom   DateTime   @db.Date
+  createdAt       DateTime   @default(now())
+  createdByUserId String
+  supersededAt    DateTime?
+
+  @@index([restaurantId, outletId, key, effectiveFrom], map: "owner_inputs_lookup_idx")
+  @@index([spaceId], map: "owner_inputs_space_idx")
+  @@map("owner_inputs")
+}
+
 
 /// The owner's answer for one outlet on one civil date: closed or not sure (status closed | not_sure).
 model OutletDayAnswer {

@@ -1,0 +1,630 @@
+import type { OwnerDatePreset } from "@rakazo/contracts";
+import { addIsoDays, comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { DataCallout } from "../blocks/data-callout";
+import { Segmented } from "../blocks/filter-bar";
+import { OutletPicker } from "../blocks/outlet-picker";
+import { OwnerPageHeader } from "../blocks/page-header";
+import { InfoTooltip } from "./info-tooltip";
+import { OverviewChart } from "./overview-chart";
+import { overviewFixture } from "./overview-fixture";
+import { grainShowsCompare, sliceDaily, trendGrainRange, trendSubtitle } from "./overview-labels";
+import type {
+  OverviewCard,
+  OverviewCardKey,
+  OverviewData,
+  TrendGrain,
+  TrendMetric,
+} from "./overview-model";
+import {
+  changeArrow,
+  changePct,
+  changeTone,
+  compareWords,
+  formatCardValue,
+  formatChangePct,
+  formatCount,
+  formatPctCard,
+  formatRupeeCard,
+  lastUpdatedLabel,
+  OVERVIEW_PRESET_LABELS,
+  salesShare,
+  TOP_ROW,
+} from "./overview-model";
+import type { OverviewPlatformFilter } from "./overview-scope";
+import { scopeOverview } from "./overview-scope";
+
+const PRESETS: OwnerDatePreset[] = [
+  "latest_day",
+  "last_7",
+  "last_30",
+  "last_week",
+  "last_month",
+  "this_month",
+  "last_90",
+  "custom",
+];
+
+const MAIN_NAV = [
+  "Briefing",
+  "Overview",
+  "Topline",
+  "Payouts",
+  "Advertisements",
+  "Discounts",
+  "Charges",
+  "Refunds",
+  "P&L",
+  "Accounting Summary",
+  "Compare",
+];
+
+function presetDates(
+  preset: OwnerDatePreset,
+  asOf: string,
+  custom?: { from: string; toInclusive: string },
+): string {
+  if (preset === "custom" && !custom) return "Pick start and end";
+  const range = comparisonRange({ preset, asOf, compare: "off", custom });
+  return range.currentLabel;
+}
+
+const TREND_CARD_KEYS = ["sales", "orders", "aov"] as const;
+type TrendCardKey = (typeof TREND_CARD_KEYS)[number];
+
+function isTrendCard(key: OverviewCardKey): key is TrendCardKey {
+  return (TREND_CARD_KEYS as readonly string[]).includes(key);
+}
+
+export { trendSubtitle } from "./overview-labels";
+
+export function OverviewScreen({
+  data,
+  showSidebar = false,
+  compareDefault = "on",
+}: {
+  data: OverviewData;
+  showSidebar?: boolean;
+  compareDefault?: "on" | "off";
+}) {
+  const [preset, setPreset] = useState<OwnerDatePreset>("last_7");
+  const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>();
+  const [customDraft, setCustomDraft] = useState({ from: "", toInclusive: "" });
+  const [pickingCustom, setPickingCustom] = useState(false);
+  const [compare, setCompare] = useState<"on" | "off">(compareDefault);
+  const [platform, setPlatform] = useState<OverviewPlatformFilter>("all");
+  const [outletIds, setOutletIds] = useState<string[] | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const filtersBtnRef = useRef<HTMLButtonElement>(null);
+  const [outletPickerOpen, setOutletPickerOpen] = useState(false);
+  const [selected, setSelected] = useState<OverviewCardKey>("sales");
+  const [grain, setGrain] = useState<TrendGrain>("day");
+  const [metric, setMetric] = useState<TrendMetric>("sales");
+  const [narrow, setNarrow] = useState(false);
+
+  useEffect(() => {
+    const update = () => setNarrow(window.innerWidth <= 700);
+    update();
+    window.addEventListener("resize", update);
+    return () => window.removeEventListener("resize", update);
+  }, []);
+
+  useEffect(() => {
+    if (isTrendCard(selected)) setMetric(selected);
+  }, [selected]);
+
+  const range = useMemo(
+    () => comparisonRange({ preset, asOf: data.asOf, compare, custom }),
+    [preset, data.asOf, compare, custom],
+  );
+
+  const scoped = useMemo(
+    () => scopeOverview(data, { platform, outletIds }),
+    [data, platform, outletIds],
+  );
+
+  const applyCustom = (from: string, toInclusive: string) => {
+    if (!from || !toInclusive || from > toInclusive) return;
+    setCustom({ from, toInclusive });
+    setPreset("custom");
+    setPickingCustom(false);
+    setFiltersOpen(false);
+  };
+
+  const onPresetClick = (item: OwnerDatePreset) => {
+    if (item === "custom") {
+      setPickingCustom(true);
+      return;
+    }
+    setPreset(item);
+    setPickingCustom(false);
+    setFiltersOpen(false);
+  };
+
+  useEffect(() => {
+    if (!filtersOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setFiltersOpen(false);
+      filtersBtnRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [filtersOpen]);
+
+  const share = salesShare(scoped.platforms);
+  const shareLabel = `${Math.round(share.zomato)}/${Math.round(share.swiggy)}`;
+  const outletCount = data.outlets.length;
+  const rangeEnd = addIsoDays(range.current.to, -1);
+  const grainRange =
+    grain === "day"
+      ? { from: range.current.from, toInclusive: rangeEnd }
+      : trendGrainRange(grain, rangeEnd);
+  // Daily, Weekly and Monthly all read the same history, cut to the window each one owns.
+  const hasHistory = Boolean(scoped.historyDaily && scoped.historyDaily.length > 0);
+  const trendDaily = sliceDaily(
+    hasHistory ? (scoped.historyDaily ?? []) : scoped.daily,
+    grainRange.from,
+    grainRange.toInclusive,
+  );
+  // The last-period line is cut to the comparison window, the same way as the current one.
+  const compareWindow = range.compare
+    ? {
+        from: range.compare.from,
+        toInclusive: addIsoDays(range.compare.to, -1),
+      }
+    : null;
+  const trendCompare = compareWindow
+    ? sliceDaily(
+        hasHistory ? (scoped.historyDaily ?? []) : scoped.compareDaily,
+        compareWindow.from,
+        compareWindow.toInclusive,
+      )
+    : [];
+  const grainCompareOff = !grainShowsCompare(grain, compare === "off" || range.compareOff);
+  const subtitle = trendSubtitle({
+    metric,
+    grain,
+    currentLabel:
+      grain === "day"
+        ? range.currentLabel
+        : formatOwnerDateRange(grainRange.from, grainRange.toInclusive, "always"),
+    compareLabel: range.compareLabel,
+    compareOff: grainCompareOff,
+    platform,
+  });
+
+  const onCard = (card: OverviewCard) => {
+    if (!isTrendCard(card.key)) return;
+    setSelected(card.key);
+    setMetric(card.key);
+  };
+
+  return (
+    <div className="owner-dash ecomnomics" data-theme="light" data-testid="owner-overview">
+      <div className="app">
+        {showSidebar ? <OverviewSidebar current="Overview" /> : null}
+        <main>
+          <div className="wrap">
+            <OwnerPageHeader title="Overview" subtitle="Business performance overview">
+              <OutletPicker
+                outlets={data.outlets}
+                selectedIds={outletIds}
+                onChange={setOutletIds}
+                open={outletPickerOpen}
+                onOpenChange={(open) => {
+                  setOutletPickerOpen(open);
+                  if (open) setFiltersOpen(false);
+                }}
+              />
+              <div className="filters">
+                <button
+                  type="button"
+                  ref={filtersBtnRef}
+                  className="btn"
+                  data-testid="filters-btn"
+                  aria-expanded={filtersOpen}
+                  aria-controls="overview-filters"
+                  onClick={() => {
+                    setFiltersOpen((open) => {
+                      const next = !open;
+                      if (next) setOutletPickerOpen(false);
+                      return next;
+                    });
+                  }}
+                >
+                  ⚲ Filters
+                </button>
+                {filtersOpen ? (
+                  <div
+                    id="overview-filters"
+                    className="filter-panel"
+                    role="dialog"
+                    aria-label="Filters"
+                  >
+                    {data.platforms.length > 1 ? (
+                      <Segmented
+                        label="Platform"
+                        options={[
+                          { id: "all" as const, label: "All" },
+                          { id: "zomato" as const, label: "Zomato" },
+                          { id: "swiggy" as const, label: "Swiggy" },
+                        ]}
+                        value={platform}
+                        onChange={setPlatform}
+                      />
+                    ) : null}
+                    <h2>Date range</h2>
+                    {PRESETS.map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        className="filter-choice"
+                        aria-pressed={
+                          item === "custom" ? preset === "custom" || pickingCustom : preset === item
+                        }
+                        onClick={() => onPresetClick(item)}
+                      >
+                        {OVERVIEW_PRESET_LABELS[item]}
+                        <span className="dates">{presetDates(item, data.asOf, custom)}</span>
+                      </button>
+                    ))}
+                    {pickingCustom ? (
+                      <div className="filter-custom">
+                        <label>
+                          Start
+                          <input
+                            type="date"
+                            aria-label="Custom start date"
+                            value={customDraft.from}
+                            onChange={(event) => {
+                              const from = event.target.value;
+                              const next = { ...customDraft, from };
+                              setCustomDraft(next);
+                              applyCustom(next.from, next.toInclusive);
+                            }}
+                          />
+                        </label>
+                        <label>
+                          End
+                          <input
+                            type="date"
+                            aria-label="Custom end date"
+                            value={customDraft.toInclusive}
+                            onChange={(event) => {
+                              const toInclusive = event.target.value;
+                              const next = { ...customDraft, toInclusive };
+                              setCustomDraft(next);
+                              applyCustom(next.from, next.toInclusive);
+                            }}
+                          />
+                        </label>
+                      </div>
+                    ) : null}
+                    <label className="filter-toggle">
+                      <input
+                        type="checkbox"
+                        checked={compare === "on"}
+                        onChange={(event) => setCompare(event.target.checked ? "on" : "off")}
+                      />{" "}
+                      Compare with last period
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            </OwnerPageHeader>
+            <div className="chipsrow">
+              <span className="c">
+                <i className="live" />
+                Last updated <b>{data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}</b>
+              </span>
+              <span className="c">
+                <CalendarIcon />
+                <b>{OVERVIEW_PRESET_LABELS[preset]}</b>
+                <span className="dates">· {range.currentLabel}</span>
+              </span>
+              {!range.compareOff && range.compareLabel ? (
+                <span className="c" data-compare-chip>
+                  <CompareIcon />
+                  Last Period ·{" "}
+                  <span className="dates">{range.compareLabel.replace(/^vs\s/, "")}</span>
+                </span>
+              ) : null}
+              {scoped.platformLabel ? (
+                <span className="c" data-platform-chip>
+                  {scoped.platformLabel}
+                </span>
+              ) : null}
+            </div>
+            <DataCallout apps={scoped.apps} showPayoutWeek />
+            <div className="grid g4">
+              {scoped.cards
+                .filter((card) => TOP_ROW.includes(card.key))
+                .map((card) => (
+                  <OverviewCardView
+                    key={card.key}
+                    card={card}
+                    selected={isTrendCard(card.key) && selected === card.key}
+                    compareOff={compare === "off" || range.compareOff}
+                    noEarlier={range.compareLabel === "No earlier data to compare"}
+                    onSelect={() => onCard(card)}
+                  />
+                ))}
+            </div>
+            <div className="grid g6">
+              {scoped.cards
+                .filter((card) => !TOP_ROW.includes(card.key))
+                .map((card) => (
+                  <OverviewCardView
+                    key={card.key}
+                    card={card}
+                    selected={isTrendCard(card.key) && selected === card.key}
+                    compareOff={compare === "off" || range.compareOff}
+                    noEarlier={range.compareLabel === "No earlier data to compare"}
+                    onSelect={() => onCard(card)}
+                  />
+                ))}
+            </div>
+            {scoped.platforms.length > 0 ? (
+              <div className="panel">
+                <div className="ph">
+                  <div>
+                    <div className="pt">Platform Comparison</div>
+                  </div>
+                  {scoped.platforms.length === 2 ? (
+                    <div className="share">
+                      <span className="bar">
+                        <i
+                          style={{ width: `${share.zomato}%`, background: "var(--owner-zomato)" }}
+                        />
+                        <i
+                          style={{ width: `${share.swiggy}%`, background: "var(--owner-swiggy)" }}
+                        />
+                      </span>
+                      {shareLabel}
+                    </div>
+                  ) : null}
+                </div>
+                <div className={scoped.platforms.length === 1 ? "plats single" : "plats"}>
+                  {scoped.platforms.map((block) => (
+                    <div key={block.platform} className="plat">
+                      <div className="top">
+                        <span className={block.platform === "zomato" ? "pill pz" : "pill ps2"}>
+                          <span className="lg">{block.platform === "zomato" ? "Z" : "S"}</span>
+                          {block.platform === "zomato" ? "Zomato" : "Swiggy"}
+                        </span>
+                        <span className="sh">
+                          {Math.round(block.platform === "zomato" ? share.zomato : share.swiggy)}%
+                          share
+                        </span>
+                      </div>
+                      <div className="mg">
+                        <Metric label="Sales" value={formatRupeeCard(block.salesPaise)} />
+                        <Metric label="Orders" value={formatCount(block.orders)} />
+                        <Metric
+                          label={block.adsWeekly ? "Ads (weekly)" : "Ads"}
+                          value={formatRupeeCard(block.adsPaise)}
+                        />
+                        <Metric
+                          label="Platform charges"
+                          value={formatRupeeCard(block.chargesPaise)}
+                        />
+                        <Metric label="Discounts" value={formatRupeeCard(block.discountsPaise)} />
+                        <Metric label="Refunds" value={formatRupeeCard(block.refundsPaise)} />
+                        <Metric
+                          label="Net payout"
+                          value={formatRupeeCard(block.netPayoutPaise)}
+                          emphasis
+                        />
+                        <Metric label="Payout %" value={formatPctCard(block.payoutPct)} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+            <div className="panel">
+              <div className="ph">
+                <div>
+                  <div className="pt">
+                    Trends
+                    <InfoTooltip label="Trends weeks" className="i week-i">
+                      {
+                        "Daily follows the selected date range and can compare with the previous period. Weekly shows the last 8 weeks ending at this range, Monday to Sunday (the Zomato week used for Last week). Monthly shows the last 6 months ending at this range. Weekly and Monthly have no last-period line, because earlier buckets are already on the line."
+                      }
+                    </InfoTooltip>
+                  </div>
+                  <div className="ps">{subtitle}</div>
+                </div>
+                <div className="tools">
+                  <div className="seg">
+                    {(["day", "week", "month"] as const).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        className={grain === item ? "on" : ""}
+                        onClick={() => setGrain(item)}
+                      >
+                        {item === "day" ? "Daily" : item === "week" ? "Weekly" : "Monthly"}
+                      </button>
+                    ))}
+                  </div>
+                  <div className="seg big">
+                    {(["sales", "orders", "aov", "platform", "outlet"] as const).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        className={metric === item ? "on" : ""}
+                        disabled={item === "outlet" && outletCount < 2}
+                        title={
+                          item === "outlet" && outletCount < 2 ? "You have 1 outlet" : undefined
+                        }
+                        onClick={() => {
+                          setMetric(item);
+                          if (item === "sales" || item === "orders" || item === "aov")
+                            setSelected(item);
+                        }}
+                      >
+                        {item === "aov" ? "AOV" : item[0]?.toUpperCase() + item.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <OverviewChart
+                daily={trendDaily}
+                compareDaily={grainCompareOff ? [] : trendCompare}
+                apps={scoped.platforms.map((item) =>
+                  item.name === "Swiggy" ? "swiggy" : "zomato",
+                )}
+                outlets={
+                  outletIds === null
+                    ? data.outlets
+                    : data.outlets.filter((item) => outletIds.includes(item.id))
+                }
+                metric={metric}
+                grain={grain}
+                narrow={narrow}
+                asOf={data.asOf}
+                compareOff={grainCompareOff}
+                platform={platform}
+                compareRangeLabel={range.compareLabel}
+              />
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  );
+}
+
+function OverviewCardView({
+  card,
+  selected,
+  compareOff,
+  noEarlier,
+  onSelect,
+}: {
+  card: OverviewCard;
+  selected: boolean;
+  compareOff: boolean;
+  noEarlier: boolean;
+  onSelect: () => void;
+}) {
+  const tone = changeTone(card);
+  const pct = formatChangePct(changePct(card.value, card.previous));
+  const vs = compareWords(card.basis, compareOff, noEarlier);
+  const empty = card.empty === "no-payout" || card.empty === "add-in-settings";
+  return (
+    <div className={`card${selected ? " sel" : ""}`} data-card={card.key}>
+      {isTrendCard(card.key) ? (
+        <button
+          type="button"
+          className="card-hit"
+          aria-pressed={selected}
+          aria-label={card.label}
+          onClick={onSelect}
+        />
+      ) : null}
+      <div className="t">
+        {card.label}
+        {card.waiting && !empty ? (
+          <i className="odot" style={{ marginLeft: 9 }} title="Latest week not in yet" />
+        ) : null}
+      </div>
+      {empty ? (
+        <div className="empty">
+          {card.empty === "add-in-settings" ? "Add in settings" : "First payout not in yet"}
+          <i className="odot" />
+        </div>
+      ) : (
+        <>
+          <div className="v">{formatCardValue(card)}</div>
+          {!compareOff && !noEarlier && pct && vs ? (
+            <div className="ch">
+              <span className={tone === "bad" ? "dn" : "up"}>
+                {changeArrow(tone)} {pct}
+              </span>{" "}
+              {vs}
+            </div>
+          ) : noEarlier && !compareOff ? (
+            <div className="ch">No earlier data to compare</div>
+          ) : null}
+        </>
+      )}
+      <InfoTooltip label={card.label}>{card.tooltip}</InfoTooltip>
+    </div>
+  );
+}
+
+function Metric({ label, value, emphasis }: { label: string; value: string; emphasis?: boolean }) {
+  return (
+    <div>
+      <div className="l">{label}</div>
+      <div className={emphasis ? "n g" : "n"}>{value}</div>
+    </div>
+  );
+}
+
+function OverviewSidebar({ current }: { current: string }) {
+  return (
+    <div className="side">
+      <div className="brand">
+        <i />
+        Ecomnomics
+      </div>
+      <div className="cap">MAIN</div>
+      {MAIN_NAV.map((item) => (
+        <div key={item} className={item === current ? "it on" : "it"}>
+          {item}
+        </div>
+      ))}
+      <div className="cap">ACCOUNT</div>
+      <div className="it">Settings</div>
+    </div>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="2" y="3" width="12" height="11" rx="2" />
+      <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
+    </svg>
+  );
+}
+
+function CompareIcon() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.6h2.6M8 5v3.2l2 1.3" />
+    </svg>
+  );
+}
+
+/** Used so later pages can reuse the empty state without inventing a number. */
+export function AddInSettings({ input }: { input: string }) {
+  return (
+    <div className="empty" title={`Needs your ${input}. Add it in Settings and this fills in.`}>
+      Add in settings
+      <i className="odot" />
+    </div>
+  );
+}
+
+export function overviewDataFromSearch(search: string): OverviewData {
+  const params = new URLSearchParams(search);
+  const outlets = Number(params.get("outlets") ?? "1");
+  const platforms = params.get("platforms");
+  const named = platforms
+    ? (platforms.split(",").filter((item) => item === "zomato" || item === "swiggy") as Array<
+        "zomato" | "swiggy"
+      >)
+    : undefined;
+  return overviewFixture({
+    outlets: Number.isFinite(outlets) && outlets > 0 ? outlets : 1,
+    platforms: named,
+    emptyPayout: params.get("empty") === "payout",
+  });
+}

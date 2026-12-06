@@ -130,4 +130,20 @@
   --owner-change-up: #15803d;
   --owner-zomato: #e23744;
   --owner-swiggy: #fc8019;
+  --owner-bg: #e7f3f0;
+  --owner-ink: #0b1b1a;
+  --owner-ink2: #2d4543;
+  --owner-ink3: #47605d;
+  --owner-accent: #0a7a72;
+  --owner-waiting: #ea7a0c;
+  --owner-outlet-1: #0072b2;
+  --owner-outlet-2: #8c4a12;
+  --owner-outlet-3: #009e73;
+  --owner-outlet-4: #cc79a7;
+  --owner-outlet-5: #7c3aed;
+  --owner-outlet-6: #e69f00;
+  --owner-blur: 20px;
+  --owner-glass: rgb(255 255 255 / .56);
+  --owner-glass-border: rgb(255 255 255 / .8);
+  --owner-glass-shadow: inset 0 1px 0 rgb(255 255 255 / .85), 0 1px 2px rgb(20 30 60 / .05), 0 10px 30px rgb(30 50 90 / .08);
 }

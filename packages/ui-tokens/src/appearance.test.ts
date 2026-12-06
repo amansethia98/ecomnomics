@@ -8,6 +8,9 @@ import {
   darkTokens,
   lightTokens,
   normalizeAppearancePreference,
+  ownerOutletColorVars,
+  ownerOutletPalette,
+  ownerPalette,
   persistAppearancePreference,
   renderTokensCss,
   resolveAppearance,
@@ -20,6 +23,63 @@ import {
   webLightTokens,
   webTokensForAppearance,
 } from "./index.js";
+
+/** CIE76 ΔE in Lab, used to prove the Outlet palette colours are clearly distinct. */
+function colourDistance(a: string, b: string): number {
+  const toLab = (hex: string): [number, number, number] => {
+    const raw = hex.replace("#", "");
+    const toLinear = (channel: number) => {
+      const s = channel / 255;
+      return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    };
+    const r = toLinear(Number.parseInt(raw.slice(0, 2), 16));
+    const g = toLinear(Number.parseInt(raw.slice(2, 4), 16));
+    const b = toLinear(Number.parseInt(raw.slice(4, 6), 16));
+    const x = (r * 0.4124564 + g * 0.3575761 + b * 0.1804375) / 0.95047;
+    const y = r * 0.2126729 + g * 0.7151522 + b * 0.072175;
+    const z = (r * 0.0193339 + g * 0.119192 + b * 0.9503041) / 1.08883;
+    const f = (t: number) => (t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116);
+    const fy = f(y);
+    return [116 * fy - 16, 500 * (f(x) - fy), 200 * (fy - f(z))];
+  };
+  const left = toLab(a);
+  const right = toLab(b);
+  return Math.hypot(left[0] - right[0], left[1] - right[1], left[2] - right[2]);
+}
+
+/** Machado, Oliveira & Fernandes 2009, severity 1.0, in linear sRGB. */
+const CVD_MATRICES = {
+  deuteranopia: [
+    [0.367322, 0.860646, -0.227968],
+    [0.280085, 0.672501, 0.047413],
+    [-0.01182, 0.04294, 0.968881],
+  ],
+  protanopia: [
+    [0.152286, 1.052583, -0.204868],
+    [0.114503, 0.786281, 0.099216],
+    [-0.003882, -0.048116, 1.051998],
+  ],
+} as const;
+
+function simulateCvd(hex: string, kind: keyof typeof CVD_MATRICES): string {
+  const raw = hex.replace("#", "");
+  const toLinear = (channel: number) => {
+    const s = channel / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  const fromLinear = (value: number) => {
+    const s = value <= 0.0031308 ? 12.92 * value : 1.055 * value ** (1 / 2.4) - 0.055;
+    return Math.min(255, Math.max(0, Math.round(s * 255)));
+  };
+  const rgb = [
+    toLinear(Number.parseInt(raw.slice(0, 2), 16)),
+    toLinear(Number.parseInt(raw.slice(2, 4), 16)),
+    toLinear(Number.parseInt(raw.slice(4, 6), 16)),
+  ] as const;
+  const matrix = CVD_MATRICES[kind];
+  const simulated = matrix.map((row) => row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]);
+  return `#${simulated.map((channel) => fromLinear(channel).toString(16).padStart(2, "0")).join("")}`;
+}
 
 describe("appearance preference", () => {
   it("defaults unknown values to system", () => {
@@ -226,8 +286,51 @@ describe("tokens.css", () => {
     expect(shell).toContain("--owner-watch: #fef0c7;");
     expect(shell).toContain("--owner-zomato: #e23744;");
     expect(shell).toContain("--owner-swiggy: #fc8019;");
+    expect(shell).toContain("--owner-bg: #e7f3f0;");
+    expect(shell).toContain("--owner-ink: #0b1b1a;");
+    expect(shell).toContain("--owner-accent: #0a7a72;");
     expect(shell).toContain("--primary: #4f46e5;");
     expect(css.slice(0, css.indexOf(".ecomnomics"))).not.toContain("--owner-act-now");
+    expect(shell).toContain("--owner-outlet-1: #0072b2;");
+    expect(shell).toContain("--owner-outlet-5: #7c3aed;");
+    expect(shell).toContain("--owner-outlet-6: #e69f00;");
+  });
+
+  it("gives the Outlet chart six unique colours, none of them Zomato or Swiggy", () => {
+    const colours = ownerOutletPalette.map((colour) => colour.toLowerCase());
+    expect(colours).toHaveLength(6);
+    expect(new Set(colours).size).toBe(6);
+    expect(colours).not.toContain(ownerPalette.zomato.toLowerCase());
+    expect(colours).not.toContain(ownerPalette.swiggy.toLowerCase());
+    // CIE76 ΔE: clearly distinct from each other (40 is a comfortable gap on a phone).
+    const minPair = 40;
+    const minGreenAndFifthUnderCvd = 40;
+    for (let i = 0; i < colours.length; i += 1) {
+      for (let j = i + 1; j < colours.length; j += 1) {
+        expect(
+          colourDistance(colours[i] ?? "", colours[j] ?? ""),
+          `${colours[i]} vs ${colours[j]}`,
+        ).toBeGreaterThanOrEqual(minPair);
+      }
+    }
+    // Green (index 2) and the fifth colour (violet, was a teal that collapsed
+    // toward green on a phone) must also stay apart under red-green blindness.
+    const green = colours[2] ?? "";
+    const fifth = colours[4] ?? "";
+    for (const kind of ["deuteranopia", "protanopia"] as const) {
+      expect(
+        colourDistance(simulateCvd(green, kind), simulateCvd(fifth, kind)),
+        `green vs ${fifth} under ${kind}`,
+      ).toBeGreaterThanOrEqual(minGreenAndFifthUnderCvd);
+    }
+    expect(ownerOutletColorVars).toEqual([
+      "var(--owner-outlet-1)",
+      "var(--owner-outlet-2)",
+      "var(--owner-outlet-3)",
+      "var(--owner-outlet-4)",
+      "var(--owner-outlet-5)",
+      "var(--owner-outlet-6)",
+    ]);
   });
 
   it("scopes light and dark under data-theme", () => {

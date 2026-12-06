@@ -64,6 +64,10 @@ const OwnerBlocksPage = import.meta.env.DEV
   ? lazyComponent(() => import("./owner/blocks/blocks-page").then((module) => module.default))
   : null;
 const OWNER_BLOCKS_PATH = "/owner-blocks";
+const OwnerOverviewPage = import.meta.env.DEV
+  ? lazyComponent(() => import("./owner/overview/overview-page").then((module) => module.default))
+  : null;
+const OWNER_OVERVIEW_PATH = "/owner-overview";
 
 const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
@@ -118,6 +122,10 @@ export function App() {
             // The test page needs no account and no API, so it skips the session gate.
             <Suspense fallback={<PageLoading />}>
               <OwnerBlocksPage />
+            </Suspense>
+          ) : OwnerOverviewPage && window.location.pathname === OWNER_OVERVIEW_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerOverviewPage />
             </Suspense>
           ) : (
             <SessionApp />

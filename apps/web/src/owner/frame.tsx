@@ -26,6 +26,7 @@ import { PlatformDot } from "./marks";
 
 export const OWNER_SCREENS = [
   { id: "home", icon: Home },
+  { id: "overview", icon: TrendingUp, group: "metrics" },
   { id: "sales", icon: TrendingUp, group: "metrics" },
   { id: "customers", icon: Users, group: "metrics" },
   { id: "ads-offers", icon: Megaphone, group: "metrics" },
@@ -38,7 +39,7 @@ export const OWNER_SCREENS = [
 
 export type OwnerScreenId = (typeof OWNER_SCREENS)[number]["id"];
 
-const PHONE_TABS: OwnerScreenId[] = ["home", "sales", "payments", "bots"];
+const PHONE_TABS: OwnerScreenId[] = ["home", "overview", "payments", "bots"];
 
 /** Outlets compares outlets, so it only shows when there is more than one. */
 export function visibleScreens(outletCount: number) {
@@ -49,6 +50,7 @@ export function useScreenLabels(): Record<OwnerScreenId, string> {
   const { t } = useLingui();
   return {
     home: t`Home`,
+    overview: t`Overview`,
     sales: t`Sales`,
     customers: t`Customers & funnel`,
     "ads-offers": t`Ads & offers`,

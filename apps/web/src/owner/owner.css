@@ -455,3 +455,17 @@
   border-radius: 999px;
   overflow: hidden;
 }
+
+.ecomnomics .owner-data-callout {
+  margin-top: 10px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #7d8988;
+  line-height: 1.45;
+}
+.ecomnomics .owner-data-callout p {
+  margin: 0;
+}
+.ecomnomics .owner-data-callout p + p {
+  margin-top: 2px;
+}
