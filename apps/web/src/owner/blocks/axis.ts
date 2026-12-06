@@ -53,6 +53,37 @@ export function zeroBasedDomain(max: number, intervals = 4): AxisDomain {
   return { min: 0, max, ticks };
 }
 
+/** Headroom so the highest point does not sit on the top gridline. */
+export const ZERO_BASED_HEADROOM = 1.08;
+
+/**
+ * Zero-based domain for Sales and Orders: Excel-style 1-2-5 steps (`niceStep`),
+ * 4–6 gridlines, and a max of at least 1.08 × the data max. Picks the tightest
+ * such max. The step is at least 1 so count and rupee labels stay exact.
+ */
+export function zeroBasedNiceDomain(dataMax: number): AxisDomain {
+  const target = Math.max(0, dataMax) * ZERO_BASED_HEADROOM;
+  if (!(target > 0) || !Number.isFinite(target)) {
+    return { min: 0, max: 4, ticks: [0, 1, 2, 3, 4] };
+  }
+  let best: AxisDomain | null = null;
+  for (let intervals = 3; intervals <= 5; intervals += 1) {
+    const step = niceStep(Math.max(1, target / intervals));
+    const max = clean(step * intervals);
+    if (max < target) continue;
+    const ticks = Array.from({ length: intervals + 1 }, (_, i) => clean(step * i));
+    const candidate = { min: 0, max, ticks };
+    if (
+      !best ||
+      max < best.max - 1e-9 ||
+      (Math.abs(max - best.max) < 1e-9 && ticks.length > best.ticks.length)
+    ) {
+      best = candidate;
+    }
+  }
+  return best ?? { min: 0, max: niceStep(target), ticks: [0, niceStep(target)] };
+}
+
 function trim(value: number, decimals: number): string {
   return String(Number.parseFloat(value.toFixed(decimals)));
 }

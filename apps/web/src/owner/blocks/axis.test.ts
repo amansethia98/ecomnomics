@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fittedDomain, niceStep, rupeeTick, zeroBasedDomain } from "./axis";
+import { fittedDomain, niceStep, rupeeTick, zeroBasedDomain, zeroBasedNiceDomain } from "./axis";
 
 describe("fittedDomain", () => {
   it("fits AOV that moves a little, without forcing zero", () => {
@@ -67,6 +67,73 @@ describe("niceStep and zeroBasedDomain", () => {
   });
 });
 
+describe("zeroBasedNiceDomain", () => {
+  function isNiceStep(step: number): boolean {
+    if (!(step > 0)) return false;
+    const pow = 10 ** Math.floor(Math.log10(step));
+    const mult = step / pow;
+    return [1, 2, 5, 10].some((value) => Math.abs(mult - value) < 1e-9);
+  }
+
+  it("gives 0/10K/20K/30K/40K/50K for a 41K data max, not 12K steps", () => {
+    const domain = zeroBasedNiceDomain(41_155);
+    expect(domain.min).toBe(0);
+    expect(domain.ticks).toEqual([0, 10_000, 20_000, 30_000, 40_000, 50_000]);
+    expect(domain.max).toBe(50_000);
+    expect(domain.max).toBeGreaterThanOrEqual(41_155 * 1.08);
+  });
+
+  it("covers small counts like orders 0–9 with 4–6 exact integer ticks", () => {
+    const domain = zeroBasedNiceDomain(9);
+    expect(domain.min).toBe(0);
+    expect(domain.ticks).toEqual([0, 2, 4, 6, 8, 10]);
+    expect(domain.max).toBeGreaterThanOrEqual(9 * 1.08);
+    expect(domain.ticks.every((tick) => Number.isInteger(tick))).toBe(true);
+  });
+
+  it("keeps at least 1.08× headroom when the data max is already a round value", () => {
+    for (const dataMax of [10_000, 40_000, 50_000]) {
+      const domain = zeroBasedNiceDomain(dataMax);
+      expect(domain.max).toBeGreaterThanOrEqual(dataMax * 1.08);
+      expect(domain.max).toBeGreaterThan(dataMax);
+      expect(domain.ticks.at(-1)).toBe(domain.max);
+    }
+  });
+
+  it("stays zero-based with 4–6 1-2-5 gridlines", () => {
+    for (const dataMax of [1, 3, 9, 41_000, 41_155, 80, 21600, 100_000, 250_000]) {
+      const domain = zeroBasedNiceDomain(dataMax);
+      expect(domain.min).toBe(0);
+      expect(domain.ticks[0]).toBe(0);
+      expect(domain.ticks.length).toBeGreaterThanOrEqual(4);
+      expect(domain.ticks.length).toBeLessThanOrEqual(6);
+      expect(domain.max).toBeGreaterThanOrEqual(dataMax * 1.08);
+      const step = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
+      expect(isNiceStep(step)).toBe(true);
+      for (let i = 1; i < domain.ticks.length; i += 1) {
+        expect((domain.ticks[i] ?? 0) - (domain.ticks[i - 1] ?? 0)).toBeCloseTo(step, 6);
+      }
+    }
+  });
+
+  it("labels the 41K case exactly", () => {
+    const domain = zeroBasedNiceDomain(41_155);
+    const step = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
+    const labels = domain.ticks.map((tick) => rupeeTick(tick, step));
+    expect(labels).toEqual(["₹0", "₹10K", "₹20K", "₹30K", "₹40K", "₹50K"]);
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("fits ₹2.5L with exact lakh ticks", () => {
+    const domain = zeroBasedNiceDomain(250_000);
+    expect(domain.min).toBe(0);
+    expect(domain.ticks).toEqual([0, 100_000, 200_000, 300_000]);
+    expect(domain.max).toBeGreaterThanOrEqual(250_000 * 1.08);
+    const step = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
+    expect(domain.ticks.map((tick) => rupeeTick(tick, step))).toEqual(["₹0", "₹1L", "₹2L", "₹3L"]);
+  });
+});
+
 describe("rupeeTick", () => {
   it("never labels two neighbouring ticks the same", () => {
     const domain = fittedDomain([1180, 1260, 1310]);
@@ -78,7 +145,11 @@ describe("rupeeTick", () => {
     expect(rupeeTick(420, 10)).toBe("₹420");
     expect(rupeeTick(1250, 50)).toBe("₹1.25K");
     expect(rupeeTick(2000, 1000)).toBe("₹2K");
+    expect(rupeeTick(100_000, 50_000)).toBe("₹1L");
     expect(rupeeTick(150_000, 50_000)).toBe("₹1.5L");
+    expect(rupeeTick(200_000, 50_000)).toBe("₹2L");
+    expect(rupeeTick(250_000, 50_000)).toBe("₹2.5L");
+    expect(rupeeTick(300_000, 100_000)).toBe("₹3L");
     expect(rupeeTick(0, 10)).toBe("₹0");
   });
 });

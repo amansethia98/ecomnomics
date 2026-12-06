@@ -456,6 +456,44 @@ export function attachOutletParts(
   });
 }
 
+/** Made-up peaks (paise) for the lakh-axis pair: about ₹20K and ₹2.5L. */
+const LAKH_AXIS_PEAKS_PAISE: Record<string, number> = {
+  "outlet-salt-lake": 2_000_000,
+  "outlet-park-street": 25_000_000,
+};
+
+/** Rescale each outlet's series so its peak matches the lakh-axis targets. */
+function scaleLakhOutletParts(
+  daily: readonly OverviewPoint[],
+  outlets: readonly OverviewOutlet[],
+): OverviewPoint[] {
+  const factors = new Map<string, number>();
+  for (const outlet of outlets) {
+    const peak = Math.max(0, ...daily.map((point) => point.outlets?.[outlet.id]?.salesPaise ?? 0));
+    const target = LAKH_AXIS_PEAKS_PAISE[outlet.id];
+    factors.set(outlet.id, peak > 0 && target ? target / peak : 1);
+  }
+  return daily.map((point) => {
+    const outletsParts: Record<string, OutletSeries> = {};
+    for (const outlet of outlets) {
+      const part = point.outlets?.[outlet.id];
+      const factor = factors.get(outlet.id) ?? 1;
+      if (!part) continue;
+      const salesPaise = Math.round(part.salesPaise * factor);
+      const zomatoSales = Math.round(part.zomato.salesPaise * factor);
+      outletsParts[outlet.id] = {
+        salesPaise,
+        orders: part.orders,
+        zomato: { salesPaise: zomatoSales, orders: part.zomato.orders },
+        swiggy: { salesPaise: salesPaise - zomatoSales, orders: part.swiggy.orders },
+      };
+    }
+    const salesPaise = Object.values(outletsParts).reduce((sum, part) => sum + part.salesPaise, 0);
+    const orders = Object.values(outletsParts).reduce((sum, part) => sum + part.orders, 0);
+    return { ...point, salesPaise, orders, outlets: outletsParts };
+  });
+}
+
 /** Made-up Salt Lake fixture used by the Overview DEV page and tests. Not live restaurant data. */
 
 function addDays(iso: string, days: number): string {
@@ -498,8 +536,9 @@ export function overviewFixture(options?: {
   outlets?: number;
   platforms?: Array<"zomato" | "swiggy">;
   emptyPayout?: boolean;
+  lakhAxis?: boolean;
 }): OverviewData {
-  const outletCount = options?.outlets ?? 1;
+  const outletCount = options?.lakhAxis ? 2 : (options?.outlets ?? 1);
   const outlets = fixtureOutlets(outletCount);
   const wanted = options?.platforms ?? (["zomato", "swiggy"] as const);
   const platforms = PLATFORMS.filter((item) => wanted.includes(item.platform));
@@ -550,9 +589,15 @@ export function overviewFixture(options?: {
           }
         : item,
     ),
-    daily: attachOutletParts(DAILY, outlets),
-    compareDaily: attachOutletParts(COMPARE_DAILY, outlets),
-    historyDaily: attachOutletParts(HISTORY_DAILY, outlets),
+    daily: options?.lakhAxis
+      ? scaleLakhOutletParts(attachOutletParts(DAILY, outlets), outlets)
+      : attachOutletParts(DAILY, outlets),
+    compareDaily: options?.lakhAxis
+      ? scaleLakhOutletParts(attachOutletParts(COMPARE_DAILY, outlets), outlets)
+      : attachOutletParts(COMPARE_DAILY, outlets),
+    historyDaily: options?.lakhAxis
+      ? scaleLakhOutletParts(attachOutletParts(HISTORY_DAILY, outlets), outlets)
+      : attachOutletParts(HISTORY_DAILY, outlets),
     payoutWeekLabel: "16–22 Nov",
   };
 }

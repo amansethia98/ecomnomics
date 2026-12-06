@@ -626,5 +626,6 @@ export function overviewDataFromSearch(search: string): OverviewData {
     outlets: Number.isFinite(outlets) && outlets > 0 ? outlets : 1,
     platforms: named,
     emptyPayout: params.get("empty") === "payout",
+    lakhAxis: params.get("axis") === "lakh",
   });
 }

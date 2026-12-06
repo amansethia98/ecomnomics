@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from "react";
-import { fittedDomain, rupeeTick, zeroBasedDomain } from "../blocks/axis";
+import { fittedDomain, rupeeTick, zeroBasedNiceDomain } from "../blocks/axis";
 import { legendValue, scrubLabelAnchor } from "../blocks/scrub";
 import { ScrubCrosshair, useChartScrub } from "../blocks/use-chart-scrub";
 import {
@@ -20,7 +20,6 @@ import {
   weeklyAxisLabel,
 } from "./overview-labels";
 import type { OverviewOutlet, OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
-import { axisMax } from "./overview-model";
 import { groupOutletLines, outletDaily } from "./overview-outlet-lines";
 import type { TrendSeriesId } from "./overview-readout";
 import { bucketTitle, formatChartValue, readoutText } from "./overview-readout";
@@ -173,7 +172,7 @@ export function OverviewChart({
   const fitted = metric === "aov" && visibleValues.length > 0;
   const domain = fitted
     ? fittedDomain(visibleValues)
-    : zeroBasedDomain(axisMax(Math.max(0, ...visibleValues)));
+    : zeroBasedNiceDomain(Math.max(0, ...visibleValues));
   const tickStep = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
   const tickLabel = (value: number) =>
     metric === "orders" ? String(Math.round(value)) : rupeeTick(value, tickStep);

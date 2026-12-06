@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { overviewFixture } from "./overview-fixture";
 import {
   aovPaise,
-  axisMax,
   changePct,
   changeTone,
   formatCardValue,
@@ -90,7 +89,6 @@ describe("overview formulas", () => {
     expect(shortRupee(48_000)).toBe("₹48K");
     expect(shortRupee(140_000)).toBe("₹1.4L");
     expect(shortRupee(0)).toBe("₹0");
-    expect(axisMax(41_155)).toBe(48_000);
     expect(
       formatCardValue({
         key: "sales",
