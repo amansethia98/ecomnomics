@@ -604,6 +604,44 @@ describePostgres("live Overview (PostgreSQL)", () => {
     expect(cardOf(one, "sales").value).toBeLessThan(cardOf(all, "sales").value ?? 0);
   });
 
+  it("names a feed that is more than 7 days behind instead of dropping it silently", async () => {
+    const stale = "2026-02-20";
+    const start = new Date(`${stale}T00:00:00.000Z`);
+    const rows = ["swiggy_net_sales_paise", "delivered_orders"].map((key) => ({
+      restaurantId: restaurant.a,
+      spaceId: ids.a.space,
+      outletId: outlet.empty,
+      platform: "swiggy" as const,
+      granularity: "day" as const,
+      periodStart: start,
+      periodEnd: new Date(start.getTime() + 86_400_000),
+      key,
+      value: key === "delivered_orders" ? 3 : 30_000,
+      runId: "overview-stale",
+      source: "fixture",
+      capturedAt: new Date(),
+      rowRole: "fact" as const,
+    }));
+    await runAsSystem("overview stale feed", () => ownerDb.metricValue.createMany({ data: rows }));
+    try {
+      const withoutStale = await overview(`outletIds=${outlet.one}`);
+      const data = await overview(`outletIds=${outlet.one},${outlet.empty}`);
+      const emptyName = data.outlets.find((item) => item.id === outlet.empty)?.name ?? "";
+      expect(emptyName).not.toBe("");
+      // Named, with the real last day, and the stale outlet adds nothing to the figures.
+      expect(data.lagNote).toContain(
+        `Swiggy figures for ${emptyName} (after 20 Feb) haven't come in yet, so that outlet is left out of Swiggy.`,
+      );
+      expect(withoutStale.lagNote ?? "").not.toContain("left out of Swiggy");
+      expect(cardOf(data, "sales").value).toBe(cardOf(withoutStale, "sales").value);
+      expect(data.asOf).toBe(withoutStale.asOf);
+    } finally {
+      await runAsSystem("overview stale cleanup", () =>
+        ownerDb.metricValue.deleteMany({ where: { runId: "overview-stale" } }),
+      );
+    }
+  });
+
   it("leaves cards with no source empty: Swiggy has no daily ad spend", async () => {
     const data = await overview("platform=swiggy");
     expect(data.platforms.map((block) => block.platform)).toEqual(["swiggy"]);

@@ -146,6 +146,48 @@ export function liveFeeds(spans: readonly OverviewFeedSpan[]): OverviewFeedSpan[
 }
 
 /**
+ * Plain-words line for every outlet-app feed that `liveFeeds` leaves out, so a stale feed never
+ * drops silently. One line per app: a whole app that has gone quiet reads like the lag line;
+ * a few outlets are named with their last day; many outlets are counted.
+ */
+export function staleFeedNote(
+  spans: readonly OverviewFeedSpan[],
+  outlets: readonly { id: string; name: string }[],
+  apps: readonly OverviewApp[],
+): string {
+  const live = new Set(liveFeeds(spans));
+  const nameOf = new Map(outlets.map((outlet) => [outlet.id, outlet.name]));
+  const lines: string[] = [];
+  for (const app of apps) {
+    const ofApp = spans.filter((span) => span.platform === app);
+    const stale = ofApp.filter((span) => !live.has(span));
+    if (stale.length === 0) continue;
+    const name = APP_NAME[app];
+    const lastDay = (list: readonly OverviewFeedSpan[]) =>
+      shortDay(maxIso(list.map((span) => span.latest)) ?? "");
+    if (stale.length === ofApp.length) {
+      lines.push(
+        `${name} figures after ${lastDay(stale)} haven't come in yet, so ${name} is left out.`,
+      );
+    } else if (stale.length <= 3) {
+      const each = stale
+        .map(
+          (span) => `${nameOf.get(span.outletId) ?? "One outlet"} (after ${shortDay(span.latest)})`,
+        )
+        .join(", ");
+      lines.push(
+        `${name} figures for ${each} haven't come in yet, so ${stale.length === 1 ? "that outlet is" : "those outlets are"} left out of ${name}.`,
+      );
+    } else {
+      lines.push(
+        `${name} figures for ${stale.length} of ${ofApp.length} outlets haven't come in since ${lastDay(stale)} or earlier, so those outlets are left out of ${name}.`,
+      );
+    }
+  }
+  return lines.join(" ");
+}
+
+/**
  * The newest complete day every live outlet-app has. Falls back to yesterday (IST)
  * when nothing is stored yet.
  */
@@ -671,6 +713,8 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
         : "";
     lagNote = `${names} figures after ${shortDay(asOf)} haven't come in yet${compareText}.`;
   }
+  const staleNote = staleFeedNote(spans, input.outlets, apps);
+  if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
 
   return {
     asOf,

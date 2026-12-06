@@ -10,6 +10,7 @@ import {
   liveFeeds,
   overviewAsOf,
   paidWeeks,
+  staleFeedNote,
   sumWeek,
 } from "./owner-overview-assemble.js";
 
@@ -119,5 +120,66 @@ describe("payout weeks", () => {
     };
     expect(sumWeek(some, []).charges).toBe(12);
     expect(sumWeek(null, []).net).toBeNull();
+  });
+});
+
+describe("staleFeedNote", () => {
+  const outlets = [
+    { id: "a", name: "Alpha" },
+    { id: "b", name: "Beta" },
+    { id: "c", name: "Gamma" },
+    { id: "d", name: "Delta" },
+    { id: "e", name: "Epsilon" },
+  ];
+  const span = (
+    outletId: string,
+    platform: "zomato" | "swiggy",
+    latest: string,
+  ): OverviewFeedSpan => ({
+    outletId,
+    platform,
+    first: "2026-01-01",
+    latest,
+  });
+
+  it("says nothing when every feed is current", () => {
+    const spans = [span("a", "zomato", "2026-03-09"), span("a", "swiggy", "2026-03-07")];
+    expect(staleFeedNote(spans, outlets, ["zomato", "swiggy"])).toBe("");
+  });
+
+  it("names a whole app that went quiet with its real last day", () => {
+    const spans = [span("a", "zomato", "2026-03-09"), span("a", "swiggy", "2026-03-01")];
+    expect(staleFeedNote(spans, outlets, ["zomato", "swiggy"])).toBe(
+      "Swiggy figures after 1 Mar haven't come in yet, so Swiggy is left out.",
+    );
+  });
+
+  it("names a few outlets one by one, each with its own last day", () => {
+    const spans = [
+      span("a", "swiggy", "2026-03-09"),
+      span("b", "swiggy", "2026-02-20"),
+      span("c", "swiggy", "2026-02-25"),
+    ];
+    expect(staleFeedNote(spans, outlets, ["swiggy"])).toBe(
+      "Swiggy figures for Beta (after 20 Feb), Gamma (after 25 Feb) haven't come in yet, so those outlets are left out of Swiggy.",
+    );
+  });
+
+  it("groups many outlets into a count", () => {
+    const spans = [
+      span("a", "zomato", "2026-03-09"),
+      span("b", "zomato", "2026-02-01"),
+      span("c", "zomato", "2026-02-03"),
+      span("d", "zomato", "2026-02-05"),
+      span("e", "zomato", "2026-02-02"),
+    ];
+    expect(staleFeedNote(spans, outlets, ["zomato"])).toBe(
+      "Zomato figures for 4 of 5 outlets haven't come in since 5 Feb or earlier, so those outlets are left out of Zomato.",
+    );
+  });
+
+  it("ignores an app the page is not showing", () => {
+    const spans = [span("a", "zomato", "2026-03-09"), span("a", "swiggy", "2026-01-01")];
+    expect(staleFeedNote(spans, outlets, ["zomato"])).toBe("");
   });
 });
