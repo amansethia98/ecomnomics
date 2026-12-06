@@ -503,6 +503,35 @@ describePostgres("live Overview (PostgreSQL)", () => {
     }
   });
 
+  it("loads Zomato-only last 7 through Zomato's latest days when Swiggy lags, with no false missing-day flags", async () => {
+    const both = await overview();
+    expect(both.asOf).toBe(SWIGGY_LAST);
+    expect(both.daily.map((point) => point.date)).toContain(SWIGGY_LAST);
+    expect(both.daily.map((point) => point.date)).not.toContain("2026-03-08");
+    const bothSales = cardOf(both, "sales").value;
+    const bothOrders = cardOf(both, "orders").value;
+
+    const data = await overview("platform=zomato");
+    expect(data.asOf).toBe(ZOMATO_LAST);
+    const dates = data.daily.map((point) => point.date);
+    expect(dates).toContain("2026-03-08");
+    expect(dates).toContain("2026-03-09");
+    expect(data.note ?? "").not.toContain("8 Mar");
+    expect(data.note ?? "").not.toContain("9 Mar");
+    const current = days("2026-03-03", "2026-03-09").filter((day) => day !== MISSING.day);
+    expect(cardOf(data, "sales").value).toBe(expectedDaily(current, ["zomato"]).sales);
+    expect(cardOf(data, "orders").value).toBe(expectedDaily(current, ["zomato"]).orders);
+    // Compare window is also based on Zomato's asOf, so it has figures.
+    expect(cardOf(data, "sales").previous).not.toBeNull();
+
+    // Both is unchanged.
+    const bothAgain = await overview();
+    expect(bothAgain.asOf).toBe(SWIGGY_LAST);
+    expect(cardOf(bothAgain, "sales").value).toBe(bothSales);
+    expect(cardOf(bothAgain, "orders").value).toBe(bothOrders);
+    expect(bothAgain.daily.map((point) => point.date)).not.toContain("2026-03-08");
+  });
+
   it("rebuilds AOV and payout % from summed parts, not averages", async () => {
     const data = await overview();
     const now = expectedDaily(CURRENT);
