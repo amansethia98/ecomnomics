@@ -536,7 +536,7 @@ export const ownerPalette = {
 
 /**
  * Outlet Trends lines. An Okabe–Ito-style, colour-blind-friendly set: blue,
- * orange-brown, green, magenta, teal, gold. None of them is the Zomato or
+ * orange-brown, green, magenta, violet, gold. None of them is the Zomato or
  * Swiggy token, and none is repeated. Index 0 is the top seller.
  */
 export const ownerOutletPalette = [
@@ -544,7 +544,7 @@ export const ownerOutletPalette = [
   "#8C4A12",
   "#009E73",
   "#CC79A7",
-  "#00A3A8",
+  "#7C3AED",
   "#E69F00",
 ] as const;
 
