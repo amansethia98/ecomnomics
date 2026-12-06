@@ -57,6 +57,9 @@ describe("overview formulas", () => {
 
   it("keeps the real sign, paints colour from good or bad, and points the arrow with the sign", () => {
     expect(formatChangePct(-1.6)).toBe("-1.6%");
+    expect(formatChangePct(-0.04)).toBe("0%");
+    expect(formatChangePct(0.04)).toBe("0%");
+    expect(formatChangePct(-0.0)).toBe("0%");
     expect(
       changeTone({
         key: "ad_spend",
@@ -148,4 +151,21 @@ describe("change arrow and colour on every live card", () => {
       expect(changeArrow(changePct(105, 100))).toBe("↗");
     });
   }
+
+  it("a change that rounds to 0.0% is a grey flat marker on a good-when-up card and a good-when-down card", () => {
+    const sales = OVERVIEW_CARD_DEFS.find((item) => item.key === "sales");
+    const adSpend = OVERVIEW_CARD_DEFS.find((item) => item.key === "ad_spend");
+    expect(sales && adSpend).toBeTruthy();
+    for (const def of [sales!, adSpend!]) {
+      const even = { ...def, value: 100, previous: 100 };
+      expect(formatChangePct(changePct(100, 100))).toBe("0%");
+      expect(changeTone(even)).toBe("flat");
+      expect(changeArrow(changePct(100, 100))).toBe("→");
+      // A raw minus that rounds to 0.0% still prints 0% and stays flat, not -0%.
+      const tinyDown = { ...def, value: 9_996, previous: 10_000 };
+      expect(formatChangePct(changePct(9_996, 10_000))).toBe("0%");
+      expect(changeTone(tinyDown)).toBe("flat");
+      expect(changeArrow(changePct(9_996, 10_000))).toBe("→");
+    }
+  });
 });

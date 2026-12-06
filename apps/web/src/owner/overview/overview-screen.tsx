@@ -631,7 +631,7 @@ function OverviewCardView({
           <div className="v">{formatCardValue(card)}</div>
           {!compareOff && !noEarlier && pct && vs ? (
             <div className="ch">
-              <span className={tone === "bad" ? "dn" : "up"}>
+              <span className={tone === "bad" ? "dn" : tone === "good" ? "up" : "flat"}>
                 {changeArrow(changePct(card.value, card.previous))} {pct}
               </span>{" "}
               {vs}

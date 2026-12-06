@@ -258,6 +258,10 @@
   color: #9f1239;
   font-weight: 700;
 }
+.owner-dash .flat {
+  color: #47605d;
+  font-weight: 700;
+}
 .owner-dash .odot {
   width: 7px;
   height: 7px;

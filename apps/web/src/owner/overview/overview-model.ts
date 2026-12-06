@@ -56,12 +56,17 @@ export function changePct(current: number | null, previous: number | null): numb
   return ((current - previous) / previous) * 100;
 }
 
-/** One decimal, real sign kept. |change| < 0.05 shows as 0 (good). */
+/** One decimal, the way the card prints it. 0.04 and -0.04 both become 0. */
+export function roundedChangePct(pct: number): number {
+  return Math.round(pct * 10) / 10;
+}
+
+/** One decimal, real sign kept. A value that rounds to 0.0 prints as `0%`, never `-0%`. */
 export function formatChangePct(pct: number | null): string | null {
   if (pct == null) return null;
-  if (Math.abs(pct) < 0.05) return "0%";
-  const rounded = Math.round(pct * 10) / 10;
-  const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "";
+  const rounded = roundedChangePct(pct);
+  if (rounded === 0) return "0%";
+  const sign = rounded > 0 ? "+" : "-";
   return `${sign}${Math.abs(rounded).toFixed(1)}%`;
 }
 
@@ -96,16 +101,22 @@ export function formatCardValue(card: OverviewCard): string {
 export function changeTone(card: OverviewCard): "good" | "bad" | "flat" | null {
   const pct = changePct(card.value, card.previous);
   if (pct == null) return null;
-  if (Math.abs(pct) < 0.05) return "good";
+  const rounded = roundedChangePct(pct);
+  if (rounded === 0) return "flat";
   const lower = LOWER_IS_BETTER_KEYS.has(card.metricKey);
-  const down = pct < 0;
+  const down = rounded < 0;
   return lower === down ? "good" : "bad";
 }
 
-/** Arrow follows the sign of the change. Colour (from changeTone) shows good or bad. */
+/**
+ * Arrow follows the sign of the displayed (rounded) change. A value that rounds to 0.0%
+ * is a neutral flat marker, not an up or down arrow. Colour comes from changeTone.
+ */
 export function changeArrow(pct: number | null): string {
   if (pct == null) return "";
-  if (pct < 0) return "↘";
+  const rounded = roundedChangePct(pct);
+  if (rounded === 0) return "→";
+  if (rounded < 0) return "↘";
   return "↗";
 }
 
