@@ -110,6 +110,83 @@ describe("payout weeks", () => {
     });
   });
 
+  it("uses only the selected platform's newest paid week, and does not let the other app hold it back", () => {
+    const cycles = [
+      cycle({ outletId: "a", from: "2026-02-16", toInclusive: "2026-02-22" }),
+      cycle({ outletId: "a", from: "2026-02-23", toInclusive: "2026-03-01" }),
+      cycle({ outletId: "a", platform: "swiggy", from: "2026-02-15", toInclusive: "2026-02-21" }),
+      cycle({
+        outletId: "a",
+        platform: "swiggy",
+        from: "2026-02-22",
+        toInclusive: "2026-02-28",
+        paidAmountPaise: null,
+      }),
+    ];
+    const zomato = chooseWeeks(cycles, ["zomato"]).get("zomato");
+    expect(zomato?.chosen?.from).toBe("2026-02-23");
+    expect(zomato?.previous?.from).toBe("2026-02-16");
+    expect(zomato?.pending).toBeNull();
+    const swiggy = chooseWeeks(cycles, ["swiggy"]).get("swiggy");
+    expect(swiggy?.chosen?.from).toBe("2026-02-15");
+    expect(swiggy?.pending).toEqual({ from: "2026-02-22", toInclusive: "2026-02-28" });
+    // Both still aligns to the earlier end, so Zomato stays on 16–22 Feb.
+    const both = chooseWeeks(cycles, ["zomato", "swiggy"]);
+    expect(both.get("zomato")?.chosen?.from).toBe("2026-02-16");
+    expect(both.get("swiggy")?.chosen?.from).toBe("2026-02-15");
+  });
+
+  it("leaves a selected platform with no paid week empty and does not hold the other back", () => {
+    const cycles = [
+      cycle({ outletId: "a", from: "2026-02-23", toInclusive: "2026-03-01" }),
+      cycle({
+        outletId: "a",
+        platform: "swiggy",
+        from: "2026-02-22",
+        toInclusive: "2026-02-28",
+        paidAmountPaise: null,
+      }),
+    ];
+    const both = chooseWeeks(cycles, ["zomato", "swiggy"]);
+    expect(both.get("zomato")?.chosen?.from).toBe("2026-02-23");
+    expect(both.get("swiggy")?.chosen).toBeNull();
+    expect(both.get("swiggy")?.previous).toBeNull();
+    expect(both.get("swiggy")?.pending).toEqual({
+      from: "2026-02-22",
+      toInclusive: "2026-02-28",
+    });
+    const onlySwiggy = chooseWeeks(cycles, ["swiggy"]).get("swiggy");
+    expect(onlySwiggy?.chosen).toBeNull();
+    expect(onlySwiggy?.pending).toEqual({
+      from: "2026-02-22",
+      toInclusive: "2026-02-28",
+    });
+    expect(chooseWeeks([], ["zomato"]).get("zomato")).toEqual({
+      chosen: null,
+      previous: null,
+      pending: null,
+    });
+  });
+
+  it("a lagging outlet on the other platform does not hold back a platform-only week", () => {
+    const cycles = [
+      cycle({ outletId: "a", from: "2026-02-23", toInclusive: "2026-03-01" }),
+      cycle({ outletId: "b", from: "2026-02-23", toInclusive: "2026-03-01" }),
+      cycle({ outletId: "a", platform: "swiggy", from: "2026-02-15", toInclusive: "2026-02-21" }),
+      cycle({
+        outletId: "b",
+        platform: "swiggy",
+        from: "2026-02-22",
+        toInclusive: "2026-02-28",
+        paidAmountPaise: null,
+      }),
+    ];
+    // Swiggy cannot use 22–28 Feb because outlet b is already in the payout set and unpaid.
+    expect(chooseWeeks(cycles, ["swiggy"]).get("swiggy")?.chosen?.from).toBe("2026-02-15");
+    // Zomato-only is not held back by that Swiggy lag, nor by outlet b's Swiggy gap.
+    expect(chooseWeeks(cycles, ["zomato"]).get("zomato")?.chosen?.from).toBe("2026-02-23");
+  });
+
   it("gives no charges when a cycle has none of the charge columns, and sums the ones it has", () => {
     const empty = { from: "x", toInclusive: "x", cycles: [cycle({ outletId: "a", from: "x" })] };
     expect(sumWeek(empty, []).charges).toBeNull();

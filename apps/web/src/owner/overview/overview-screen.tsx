@@ -81,11 +81,12 @@ function isTrendCard(key: OverviewCardKey): key is TrendCardKey {
 
 export { trendSubtitle } from "./overview-labels";
 
-/** What the live Overview asks the API for. Platform is filtered on screen. */
+/** What the live Overview asks the API for. */
 export type OverviewLiveQuery = {
   preset: OwnerDatePreset;
   custom?: { from: string; toInclusive: string };
   compare: "on" | "off";
+  platform?: OverviewPlatformFilter;
   outletIds: string[] | null;
   grain: TrendGrain;
 };
@@ -160,10 +161,11 @@ export function OverviewScreen({
       preset,
       custom: preset === "custom" ? custom : undefined,
       compare,
+      platform,
       outletIds,
       grain,
     });
-  }, [onQuery, preset, custom, compare, outletIds, grain]);
+  }, [onQuery, preset, custom, compare, platform, outletIds, grain]);
 
   const applyCustom = (from: string, toInclusive: string) => {
     if (!from || !toInclusive || from > toInclusive) return;
@@ -297,7 +299,7 @@ export function OverviewScreen({
                     role="dialog"
                     aria-label="Filters"
                   >
-                    {data.platforms.length > 1 ? (
+                    {new Set(data.outlets.flatMap((outlet) => outlet.platforms)).size > 1 ? (
                       <Segmented
                         label="Platform"
                         options={[
