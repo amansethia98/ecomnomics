@@ -253,19 +253,6 @@ export function shortRupee(rupees: number): string {
   return `${sign}₹${abs.toLocaleString("en-IN")}`;
 }
 
-/** Nice-round an axis max to at least 1.08 × data max, 4 ticks plus zero. */
-export function axisMax(dataMaxRupees: number): number {
-  const target = Math.max(0, dataMaxRupees) * 1.08;
-  if (target === 0) return 0;
-  const pow = 10 ** Math.floor(Math.log10(target));
-  const steps = [1, 1.2, 1.5, 1.6, 2, 2.4, 2.5, 3, 3.6, 4, 4.8, 5, 6, 8, 10];
-  for (const step of steps) {
-    const candidate = step * pow;
-    if (candidate >= target) return candidate;
-  }
-  return 10 * pow;
-}
-
 export function lastUpdatedLabel(asOf: string): string {
   const [year, month, day] = asOf.split("-").map(Number);
   const months = [

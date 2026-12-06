@@ -203,8 +203,19 @@ it("fits the AOV axis to its data instead of forcing zero, labels clear of the l
 it("keeps Sales and Orders on a zero-based axis", () => {
   for (const metric of ["sales", "orders"] as const) {
     const host = chart({ metric });
-    const first = host.querySelector("[data-testid=y-tick]")?.textContent;
-    expect(first === "0" || first === "₹0").toBe(true);
+    const ticks = [...host.querySelectorAll("[data-testid=y-tick]")].map(
+      (item) => item.textContent,
+    );
+    expect(ticks[0] === "0" || ticks[0] === "₹0").toBe(true);
+    expect(ticks.length).toBeGreaterThanOrEqual(4);
+    expect(ticks.length).toBeLessThanOrEqual(6);
+    expect(new Set(ticks).size).toBe(ticks.length);
+    const lineStart = Math.min(
+      ...circles(host, "total").map((item) => Number(item.getAttribute("cx"))),
+    );
+    for (const label of host.querySelectorAll("[data-testid=y-tick]")) {
+      expect(Number(label.getAttribute("x"))).toBeLessThan(lineStart - 8);
+    }
     act(() => root?.unmount());
     document.body.replaceChildren();
   }
@@ -404,4 +415,34 @@ it("lets an Outlet line toggle off and always keeps one", () => {
   click(button(host, ".leg button", "Salt Lake"));
   expect(circles(host, "outlet-salt-lake").length).toBeGreaterThan(0);
   expect(button(host, ".leg button", "Salt Lake")?.getAttribute("aria-pressed")).toBe("true");
+});
+
+it("fits a ₹2.5L outlet with lakh ticks, and refits when that line is hidden", () => {
+  const data = overviewFixture({ lakhAxis: true });
+  const host = chart({ metric: "outlet", daily: data.daily, outlets: data.outlets });
+  const ticks = () =>
+    [...host.querySelectorAll("[data-testid=y-tick]")].map((item) => item.textContent);
+  expect(ticks()).toEqual(["₹0", "₹1L", "₹2L", "₹3L"]);
+  const lineStart = Math.min(
+    ...[...host.querySelectorAll(".plot circle[data-series]")].map((item) =>
+      Number(item.getAttribute("cx")),
+    ),
+  );
+  const ys: number[] = [];
+  for (const label of host.querySelectorAll("[data-testid=y-tick]")) {
+    expect(Number(label.getAttribute("x"))).toBeLessThan(lineStart - 8);
+    ys.push(Number(label.getAttribute("y")));
+  }
+  const uniqueY = new Set(ys.map((value) => Math.round(value)));
+  expect(uniqueY.size).toBe(ys.length);
+  click(button(host, ".leg button", "Park Street"));
+  expect(circles(host, "outlet-park-street")).toHaveLength(0);
+  expect(circles(host, "outlet-salt-lake").length).toBeGreaterThan(0);
+  expect(ticks()).toEqual(["₹0", "₹5K", "₹10K", "₹15K", "₹20K", "₹25K"]);
+  const refitStart = Math.min(
+    ...circles(host, "outlet-salt-lake").map((item) => Number(item.getAttribute("cx"))),
+  );
+  for (const label of host.querySelectorAll("[data-testid=y-tick]")) {
+    expect(Number(label.getAttribute("x"))).toBeLessThan(refitStart - 8);
+  }
 });
