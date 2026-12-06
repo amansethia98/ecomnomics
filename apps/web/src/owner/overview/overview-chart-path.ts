@@ -304,3 +304,51 @@ export function bucketize(
           : false,
   }));
 }
+
+export type PlotPoint = { x: number; y: number; part: boolean };
+
+/**
+ * Points for one line. A line never has more points than the x axis has slots: when the
+ * buckets and the slots differ in length (a last-period window shorter or longer than the
+ * current one) only the first min(lengths) are plotted. Nothing falls back to x = 0.
+ */
+export function alignedPoints(
+  buckets: readonly { value: number; part: false | "week" | "month" }[],
+  xs: readonly number[],
+  yOf: (value: number) => number,
+): PlotPoint[] {
+  const count = Math.min(buckets.length, xs.length);
+  const out: PlotPoint[] = [];
+  for (let index = 0; index < count; index += 1) {
+    const bucket = buckets[index];
+    const x = xs[index];
+    if (!bucket || x === undefined) continue;
+    out.push({ x, y: yOf(bucket.value), part: bucket.part !== false });
+  }
+  return out;
+}
+
+/**
+ * Where a drawn line is at x: the same monotone cubic that is painted, so a hover dot sits on
+ * the line and not on the straight chord between two points. x is linear along a segment (the
+ * x controls sit at thirds), so t follows directly from x. Null outside the line.
+ */
+export function curveYAt(
+  points: readonly { x: number; y: number }[],
+  segments: readonly AreaSegment[],
+  x: number,
+): number | null {
+  const first = points[0];
+  const last = points[points.length - 1];
+  if (!first || !last) return null;
+  if (points.length === 1) return first.y;
+  if (x < first.x - 0.001 || x > last.x + 0.001) return null;
+  for (const segment of segments) {
+    if (x <= segment.x2 + 0.001) {
+      const span = segment.x2 - segment.x1;
+      const t = span === 0 ? 0 : Math.min(1, Math.max(0, (x - segment.x1) / span));
+      return sampleCubicY(segment, t);
+    }
+  }
+  return last.y;
+}

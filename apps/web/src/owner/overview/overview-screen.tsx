@@ -161,11 +161,27 @@ export function OverviewScreen({
     grain === "day"
       ? { from: range.current.from, toInclusive: rangeEnd }
       : trendGrainRange(grain, rangeEnd);
+  // Daily, Weekly and Monthly all read the same history, cut to the window each one owns.
+  const hasHistory = Boolean(scoped.historyDaily && scoped.historyDaily.length > 0);
   const trendDaily = sliceDaily(
-    grain === "day" ? scoped.daily : scoped.historyDaily,
+    hasHistory ? (scoped.historyDaily ?? []) : scoped.daily,
     grainRange.from,
     grainRange.toInclusive,
   );
+  // The last-period line is cut to the comparison window, the same way as the current one.
+  const compareWindow = range.compare
+    ? {
+        from: range.compare.from,
+        toInclusive: addIsoDays(range.compare.to, -1),
+      }
+    : null;
+  const trendCompare = compareWindow
+    ? sliceDaily(
+        hasHistory ? (scoped.historyDaily ?? []) : scoped.compareDaily,
+        compareWindow.from,
+        compareWindow.toInclusive,
+      )
+    : [];
   const grainCompareOff = !grainShowsCompare(grain, compare === "off" || range.compareOff);
   const subtitle = trendSubtitle({
     metric,
@@ -465,7 +481,10 @@ export function OverviewScreen({
               </div>
               <OverviewChart
                 daily={trendDaily}
-                compareDaily={grainCompareOff ? [] : scoped.compareDaily}
+                compareDaily={grainCompareOff ? [] : trendCompare}
+                apps={scoped.platforms.map((item) =>
+                  item.name === "Swiggy" ? "swiggy" : "zomato",
+                )}
                 metric={metric}
                 grain={grain}
                 narrow={narrow}

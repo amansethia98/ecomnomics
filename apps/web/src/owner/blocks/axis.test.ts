@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest";
+import { fittedDomain, niceStep, rupeeTick, zeroBasedDomain } from "./axis";
+
+describe("fittedDomain", () => {
+  it("fits AOV that moves a little, without forcing zero", () => {
+    const domain = fittedDomain([402, 418, 431, 409, 425, 440, 415]);
+    expect(domain.min).toBeGreaterThan(300);
+    expect(domain.min).toBeLessThanOrEqual(402);
+    expect(domain.max).toBeGreaterThanOrEqual(440);
+    expect(domain.max).toBeLessThan(500);
+    expect(domain.ticks[0]).toBe(domain.min);
+    expect(domain.ticks.at(-1)).toBe(domain.max);
+  });
+
+  it("pads so the lowest and highest points do not sit on the first and last tick", () => {
+    const domain = fittedDomain([400, 440]);
+    expect(domain.min).toBeLessThan(400);
+    expect(domain.max).toBeGreaterThan(440);
+  });
+
+  it("uses round ticks with 3 to 7 labels", () => {
+    for (const values of [
+      [402, 418],
+      [1200, 1900, 1500],
+      [88, 91],
+      [0.41, 0.52, 0.47],
+    ]) {
+      const domain = fittedDomain(values);
+      expect(domain.ticks.length).toBeGreaterThanOrEqual(3);
+      expect(domain.ticks.length).toBeLessThanOrEqual(7);
+      const step = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
+      for (let i = 1; i < domain.ticks.length; i += 1) {
+        expect((domain.ticks[i] ?? 0) - (domain.ticks[i - 1] ?? 0)).toBeCloseTo(step, 6);
+      }
+    }
+  });
+
+  it("does not go below zero when the data does not", () => {
+    expect(fittedDomain([3, 9, 5]).min).toBeGreaterThanOrEqual(0);
+    expect(fittedDomain([0.2, 9]).min).toBe(0);
+  });
+
+  it("gives flat data a band around its value", () => {
+    const domain = fittedDomain([420, 420, 420]);
+    expect(domain.min).toBeLessThan(420);
+    expect(domain.max).toBeGreaterThan(420);
+  });
+
+  it("answers empty and single values", () => {
+    expect(fittedDomain([]).max).toBeGreaterThan(fittedDomain([]).min);
+    const one = fittedDomain([500]);
+    expect(one.min).toBeLessThan(500);
+    expect(one.max).toBeGreaterThan(500);
+  });
+});
+
+describe("niceStep and zeroBasedDomain", () => {
+  it("rounds up to 1, 2, 5 × a power of ten", () => {
+    expect(niceStep(7)).toBe(10);
+    expect(niceStep(12)).toBe(20);
+    expect(niceStep(31)).toBe(50);
+    expect(niceStep(0.3)).toBeCloseTo(0.5, 6);
+    expect(niceStep(0)).toBe(1);
+  });
+  it("starts at zero for additive metrics", () => {
+    expect(zeroBasedDomain(8000).ticks).toEqual([0, 2000, 4000, 6000, 8000]);
+  });
+});
+
+describe("rupeeTick", () => {
+  it("never labels two neighbouring ticks the same", () => {
+    const domain = fittedDomain([1180, 1260, 1310]);
+    const step = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
+    const labels = domain.ticks.map((tick) => rupeeTick(tick, step));
+    expect(new Set(labels).size).toBe(labels.length);
+  });
+  it("writes rupees, thousands and lakhs exactly", () => {
+    expect(rupeeTick(420, 10)).toBe("₹420");
+    expect(rupeeTick(1250, 50)).toBe("₹1.25K");
+    expect(rupeeTick(2000, 1000)).toBe("₹2K");
+    expect(rupeeTick(150_000, 50_000)).toBe("₹1.5L");
+    expect(rupeeTick(0, 10)).toBe("₹0");
+  });
+});

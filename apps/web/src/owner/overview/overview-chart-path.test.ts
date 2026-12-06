@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { AreaSegment } from "./overview-chart-path";
 import {
+  alignedPoints,
   areaPath,
   areaSegments,
   bucketize,
   comparableBuckets,
+  curveYAt,
   isPartMonth,
   isPartWeek,
   mondayOf,
@@ -141,5 +143,55 @@ describe("part week and part month buckets", () => {
     const days = bucketize(daily, "day", "sales");
     expect(days.every((bucket) => bucket.part === false)).toBe(true);
     expect(comparableBuckets(days)).toHaveLength(7);
+  });
+});
+
+describe("alignedPoints", () => {
+  const bucket = (value: number) => ({ value, part: false as const });
+  const yOf = (value: number) => 100 - value;
+  const xs = [10, 20, 30, 40, 50, 60, 70];
+
+  it("plots only min(lengths) when the last period is shorter than the x axis", () => {
+    const points = alignedPoints([bucket(1), bucket(2), bucket(3), bucket(4), bucket(5)], xs, yOf);
+    expect(points.map((point) => point.x)).toEqual([10, 20, 30, 40, 50]);
+  });
+
+  it("plots only min(lengths) when the last period is longer than the x axis", () => {
+    const longer = Array.from({ length: 10 }, (_, i) => bucket(i));
+    const points = alignedPoints(longer, xs, yOf);
+    expect(points).toHaveLength(7);
+    expect(points.at(-1)?.x).toBe(70);
+  });
+
+  it("never invents a point at x = 0", () => {
+    const points = alignedPoints(
+      Array.from({ length: 12 }, () => bucket(5)),
+      xs,
+      yOf,
+    );
+    expect(points.every((point) => point.x > 0)).toBe(true);
+    expect(alignedPoints([], xs, yOf)).toEqual([]);
+    expect(alignedPoints([bucket(1)], [], yOf)).toEqual([]);
+  });
+});
+
+describe("curveYAt", () => {
+  it("sits on the painted cubic, not on the chord", () => {
+    const xs = [0, 100, 200, 300];
+    const ys = [200, 40, 40, 200];
+    const segments = areaSegments(xs, ys, 216);
+    const points = xs.map((x, i) => ({ x, y: ys[i] ?? 0 }));
+    expect(curveYAt(points, segments, 0)).toBeCloseTo(200, 5);
+    expect(curveYAt(points, segments, 100)).toBeCloseTo(40, 5);
+    expect(curveYAt(points, segments, 300)).toBeCloseTo(200, 5);
+    const mid = curveYAt(points, segments, 50) ?? 0;
+    expect(mid).toBeGreaterThan(40);
+    expect(mid).toBeLessThan(200);
+    expect(curveYAt(points, segments, -5)).toBeNull();
+    expect(curveYAt(points, segments, 400)).toBeNull();
+  });
+  it("answers a single point and no points", () => {
+    expect(curveYAt([{ x: 10, y: 33 }], [], 10)).toBe(33);
+    expect(curveYAt([], [], 10)).toBeNull();
   });
 });

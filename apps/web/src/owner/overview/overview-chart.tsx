@@ -1,7 +1,18 @@
 import { useId, useMemo, useState } from "react";
-import { areaSegments, bucketize, mondayOf, pathsForSegments } from "./overview-chart-path";
+import { fittedDomain, rupeeTick, zeroBasedDomain } from "../blocks/axis";
+import { legendValue, scrubLabelAnchor } from "../blocks/scrub";
+import { ScrubCrosshair, useChartScrub } from "../blocks/use-chart-scrub";
+import {
+  alignedPoints,
+  areaSegments,
+  bucketize,
+  curveYAt,
+  mondayOf,
+  pathsForSegments,
+} from "./overview-chart-path";
 import {
   dailyAxisLabel,
+  estimateAxisLabelWidth,
   grainShowsCompare,
   layoutAxisLabels,
   monthlyAxisLabel,
@@ -9,9 +20,9 @@ import {
   weeklyAxisLabel,
 } from "./overview-labels";
 import type { OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
-import { axisMax, shortRupee } from "./overview-model";
-import type { ScrubPoint, TrendSeriesId } from "./overview-scrub";
-import { buildTrendTooltip, formatTooltipText, nearestIndex, placeTooltip } from "./overview-scrub";
+import { axisMax } from "./overview-model";
+import type { TrendSeriesId } from "./overview-readout";
+import { bucketTitle, formatChartValue, readoutText } from "./overview-readout";
 
 const SERIES: { id: Exclude<TrendSeriesId, "compare">; label: string; color: string }[] = [
   { id: "total", label: "Total", color: "var(--owner-accent)" },
@@ -49,6 +60,7 @@ export function OverviewChart({
   compareOff,
   platform = "all",
   compareRangeLabel,
+  apps = ["zomato", "swiggy"],
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -59,30 +71,47 @@ export function OverviewChart({
   compareOff: boolean;
   platform?: "all" | "zomato" | "swiggy";
   compareRangeLabel?: string;
+  /** The apps that are linked. Only these get a line and a legend entry. */
+  apps?: readonly ("zomato" | "swiggy")[];
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
   const splitLines = metric === "sales" || metric === "orders" || metric === "aov";
+  // Platform: one line per linked app and no Total line (spec 3.1).
+  const perApp = metric === "platform";
   const [off, setOff] = useState<Record<string, boolean>>({});
-  const [active, setActive] = useState<number | null>(null);
 
   const single = platform === "zomato" || platform === "swiggy" ? platform : null;
+  const linked = (id: string) => id === "total" || (apps as readonly string[]).includes(id);
   const show = (id: TrendSeriesId) => {
     if (id === "compare")
-      return grainShowsCompare(grain, compareOff) && !single && !off.compare && !off.total;
+      return (
+        grainShowsCompare(grain, compareOff) &&
+        !single &&
+        !perApp &&
+        !off.compare &&
+        !(off.total && splitLines)
+      );
+    if (perApp) {
+      if (id === "total" || !linked(id)) return false;
+      if (single) return id === single;
+      return !off[id];
+    }
     if (!splitLines) return id === "total" && !off.total;
     if (single) return id === single;
+    if (!linked(id)) return false;
     return !off[id];
   };
 
+  const drawsLines = splitLines || perApp;
   const total = useMemo(() => valuesOf(daily, grain, metric, "total"), [daily, grain, metric]);
   const zomato = useMemo(
-    () => (splitLines ? valuesOf(daily, grain, metric, "zomato") : []),
-    [daily, grain, metric, splitLines],
+    () => (drawsLines ? valuesOf(daily, grain, metric, "zomato") : []),
+    [daily, grain, metric, drawsLines],
   );
   const swiggy = useMemo(
-    () => (splitLines ? valuesOf(daily, grain, metric, "swiggy") : []),
-    [daily, grain, metric, splitLines],
+    () => (drawsLines ? valuesOf(daily, grain, metric, "swiggy") : []),
+    [daily, grain, metric, drawsLines],
   );
   const compare = useMemo(
     () =>
@@ -91,12 +120,13 @@ export function OverviewChart({
         : [],
     [compareDaily, compareOff, grain, metric],
   );
+  const bucketsOf = (id: TrendSeriesId) =>
+    id === "total" ? total : id === "zomato" ? zomato : id === "swiggy" ? swiggy : compare;
 
+  // The x axis follows the current period's buckets (Platform has no Total, but the same buckets).
   const series = total;
   const width = narrow ? 330 : 910;
   const height = 262;
-  const left = narrow ? 40 : 58;
-  const right = width - (narrow ? 16 : 24);
   const top = 14;
   const baseline = 216;
   const visibleValues = [
@@ -105,20 +135,34 @@ export function OverviewChart({
     ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
     ...(show("compare") ? compare.map((item) => item.value) : []),
   ];
-  const max = axisMax(Math.max(0, ...visibleValues));
-  const ticks = 4;
+  // Additive metrics (sales, orders) start at zero. AOV is not additive: fit its own range.
+  const fitted = metric === "aov" && visibleValues.length > 0;
+  const domain = fitted
+    ? fittedDomain(visibleValues)
+    : zeroBasedDomain(axisMax(Math.max(0, ...visibleValues)));
+  const tickStep = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
+  const tickLabel = (value: number) =>
+    metric === "orders" ? String(Math.round(value)) : rupeeTick(value, tickStep);
+  const tickLabels = domain.ticks.map(tickLabel);
+  // The y-axis gutter grows to its longest label so a label never meets a line or the edge.
+  const longestTick = Math.max(
+    0,
+    ...tickLabels.map((label) => estimateAxisLabelWidth({ primary: label, secondary: null })),
+  );
+  const left = Math.max(narrow ? 40 : 58, Math.ceil(longestTick) + 18);
+  const right = width - (narrow ? 16 : 24);
   const xs = series.map((_, i) => {
     if (series.length === 1) return (left + right) / 2;
     return left + ((right - left) * i) / (series.length - 1);
   });
+  const span = domain.max - domain.min;
   const yOf = (value: number) =>
-    max === 0 ? baseline : baseline - (value / max) * (baseline - top);
+    span <= 0 ? baseline : baseline - ((value - domain.min) / span) * (baseline - top);
   const from = series[0]?.start ?? asOf;
   const to = series[series.length - 1]?.end ?? asOf;
   const withYear = rangeCrossesYear(from, to);
 
-  const pointsFor = (buckets: typeof total) =>
-    buckets.map((item, i) => ({ x: xs[i] ?? 0, y: yOf(item.value), part: item.part !== false }));
+  const pointsFor = (buckets: typeof total) => alignedPoints(buckets, xs, yOf);
 
   const pathFor = (buckets: typeof total, parts = true) => {
     const pts = pointsFor(buckets);
@@ -133,51 +177,48 @@ export function OverviewChart({
     );
   };
 
-  const scrubPoints: ScrubPoint[] = series.map((item, i) => ({
-    labelDate: grain === "week" ? mondayOf(item.start) : item.start,
-    endDate: item.end,
-    part: item.part,
-    total: total[i]?.value ?? null,
-    zomato: zomato[i]?.value ?? null,
-    swiggy: swiggy[i]?.value ?? null,
-    compare: compare[i]?.value ?? null,
-    compareDate: compare[i]
-      ? grain === "week"
-        ? mondayOf(compare[i]!.start)
-        : compare[i]!.start
-      : null,
-    compareEndDate: compare[i]?.end ?? null,
-  }));
-  const visibleIds = (["total", "zomato", "swiggy", "compare"] as const).filter((id) => show(id));
-  const tooltip =
-    active != null && scrubPoints[active]
-      ? buildTrendTooltip({
-          point: scrubPoints[active]!,
-          grain,
-          metric,
-          visible: visibleIds,
-          compareOff,
-          withYear,
-        })
-      : null;
-  const tipBox =
-    tooltip && active != null
-      ? placeTooltip(xs[active] ?? 0, width, narrow ? 168 : 200, { insetLeft: left })
-      : null;
-
-  const onMove = (clientX: number, currentTarget: Element) => {
-    const box = currentTarget.getBoundingClientRect();
-    const x = ((clientX - box.left) / box.width) * width;
-    const next = nearestIndex(xs, x);
-    setActive((current) => (current === next ? current : next));
+  const drawn = SERIES.filter((item) => show(item.id) && (item.id === "total" || drawsLines));
+  const showCompare = show("compare");
+  // One dot per drawn line (and the last-period line), riding the painted curve.
+  const dotLines = [
+    ...drawn.map((item) => ({ id: item.id as TrendSeriesId, color: item.color })),
+    ...(showCompare ? [{ id: "compare" as TrendSeriesId, color: "var(--owner-accent)" }] : []),
+  ];
+  const curves = dotLines.map((line) => {
+    const pts = pointsFor(bucketsOf(line.id));
+    const xsOf = pts.map((item) => item.x);
+    const ysOf = pts.map((item) => item.y);
+    return { pts, segments: areaSegments(xsOf, ysOf, baseline) };
+  });
+  const lineYAt = (index: number, at: number) => {
+    const curve = curves[index];
+    return curve ? curveYAt(curve.pts, curve.segments, at) : null;
   };
+
+  const scrub = useChartScrub({
+    count: series.length,
+    width,
+    xs,
+    left,
+    right,
+    lines: dotLines.length,
+    lineYAt,
+  });
+  const active = scrub.hover != null && series[scrub.hover] ? scrub.hover : null;
 
   const toggle = (id: string) => {
     if (single && id !== single && id !== "compare") return;
     setOff((current) => {
       const next = { ...current, [id]: !current[id] };
-      if (splitLines && !single && SERIES.every((item) => next[item.id])) return current;
-      if (!splitLines && next.total) return current;
+      const ids = perApp ? SERIES.filter((item) => item.id !== "total") : SERIES;
+      if (
+        drawsLines &&
+        !single &&
+        id !== "compare" &&
+        ids.every((item) => !linked(item.id) || next[item.id])
+      )
+        return current;
+      if (!drawsLines && next.total) return current;
       return next;
     });
   };
@@ -185,6 +226,54 @@ export function OverviewChart({
   const compareLegend = compareRangeLabel
     ? `Last period (${compareRangeLabel.replace(/^vs\s/, "")})`
     : "Last period";
+  const settled = (index: number) => series[index]?.part === false;
+  const figureFor = (id: TrendSeriesId) => {
+    const values = bucketsOf(id).map((item) => item.value);
+    return legendValue(values, active, id === "compare" ? undefined : settled);
+  };
+  const compareBucket = active != null ? compare[active] : undefined;
+  const compareName = compareBucket
+    ? `Last period (${bucketTitle({ start: compareBucket.start, end: compareBucket.end, part: false, withYear })})`
+    : compareLegend;
+
+  const titleAt = (index: number) => {
+    const item = series[index];
+    return item
+      ? bucketTitle({
+          start: grain === "week" ? mondayOf(item.start) : item.start,
+          end: item.end,
+          part: item.part,
+          withYear,
+        })
+      : "";
+  };
+  const label = active != null ? titleAt(active) : null;
+  const labelX = active != null ? scrub.lastAt.current || (xs[active] ?? left) : left;
+  const labelAnchor = scrubLabelAnchor(
+    labelX,
+    label ? estimateAxisLabelWidth({ primary: label, secondary: null }) : 0,
+    { left, right },
+  );
+  const heard =
+    active != null
+      ? readoutText({
+          title: titleAt(active),
+          rows: [
+            ...drawn.map((item) => ({
+              name: item.label,
+              value: formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
+            })),
+            ...(showCompare
+              ? [
+                  {
+                    name: compareName,
+                    value: formatChartValue(compare[active]?.value ?? null, metric),
+                  },
+                ]
+              : []),
+          ],
+        })
+      : "";
 
   const axisLabels = series.map((item) =>
     grain === "day"
@@ -198,13 +287,19 @@ export function OverviewChart({
         : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
   const placedLabels = layoutAxisLabels(axisLabels, xs);
+  const legendSeries = SERIES.filter((item) => {
+    if (!drawsLines) return item.id === "total";
+    if (single) return item.id === single;
+    if (perApp) return item.id !== "total" && linked(item.id);
+    return linked(item.id);
+  });
 
   return (
     <div className="trend-block">
-      {splitLines ? (
-        <fieldset className="leg">
+      {series.length > 0 ? (
+        <fieldset className="leg" data-testid="chart-legend">
           <legend className="sr-only">Trends legend</legend>
-          {(single ? SERIES.filter((item) => item.id === single) : SERIES).map((item) => (
+          {legendSeries.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -212,55 +307,49 @@ export function OverviewChart({
               aria-pressed={show(item.id)}
               onClick={() => toggle(item.id)}
             >
-              <i style={{ background: item.color }} />
-              {item.label}
+              <span className="owner-scrub-name">
+                <i style={{ background: item.color }} />
+                {item.label}
+              </span>
+              <span className="owner-scrub-value" data-testid="scrub-value">
+                {formatChartValue(figureFor(item.id), metric)}
+              </span>
             </button>
           ))}
-          {grainShowsCompare(grain, compareOff) && !single ? (
+          {grainShowsCompare(grain, compareOff) && !single && !perApp ? (
             <button
               type="button"
               className={show("compare") ? "on" : "off"}
               aria-pressed={show("compare")}
               onClick={() => toggle("compare")}
             >
-              <i className="dash" style={{ borderColor: "var(--owner-accent)" }} />
-              {compareLegend}
+              <span className="owner-scrub-name">
+                <i className="dash" style={{ borderColor: "var(--owner-accent)" }} />
+                {compareName}
+              </span>
+              <span className="owner-scrub-value" data-testid="scrub-value">
+                {formatChartValue(figureFor("compare"), metric)}
+              </span>
             </button>
           ) : null}
         </fieldset>
       ) : null}
-      <div className="plot">
+      <div
+        className="plot"
+        data-testid="chart-box"
+        data-scrubbing={active != null ? "true" : "false"}
+        {...scrub.boxProps({
+          label: "Trends. Use the arrow keys to move between periods, Escape to let go.",
+          valueText: heard || undefined,
+        })}
+      >
         <svg
           width={width}
           height={height}
           viewBox={`0 0 ${width} ${height}`}
-          role="img"
-          aria-label="Trends"
-          tabIndex={series.length > 0 ? 0 : undefined}
-          style={{ touchAction: "pan-y" }}
-          onPointerMove={(event) => onMove(event.clientX, event.currentTarget)}
-          onPointerDown={(event) => onMove(event.clientX, event.currentTarget)}
-          onPointerLeave={() => setActive(null)}
-          onKeyDown={(event) => {
-            if (series.length === 0) return;
-            const keys: Record<string, number> = {
-              ArrowRight: (active ?? -1) + 1,
-              ArrowDown: (active ?? -1) + 1,
-              ArrowLeft: (active ?? series.length) - 1,
-              ArrowUp: (active ?? series.length) - 1,
-              Home: 0,
-              End: series.length - 1,
-            };
-            if (event.key === "Escape") {
-              setActive(null);
-              return;
-            }
-            const next = keys[event.key];
-            if (next === undefined) return;
-            event.preventDefault();
-            setActive(Math.min(series.length - 1, Math.max(0, next)));
-          }}
-          onBlur={() => setActive(null)}
+          aria-hidden="true"
+          focusable="false"
+          {...scrub.svgProps}
         >
           <defs>
             <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
@@ -272,13 +361,10 @@ export function OverviewChart({
               <stop offset="1" stopColor="var(--owner-accent)" stopOpacity="0" />
             </linearGradient>
           </defs>
-          {Array.from({ length: ticks + 1 }, (_, i) => {
-            const frac = i / ticks;
-            const y = baseline - frac * (baseline - top);
-            const label =
-              metric === "orders" ? String(Math.round(max * frac)) : shortRupee(max * frac);
+          {domain.ticks.map((tick, i) => {
+            const y = yOf(tick);
             return (
-              <g key={i}>
+              <g key={`${tick}-${i}`}>
                 <line
                   x1={left}
                   x2={right}
@@ -287,13 +373,13 @@ export function OverviewChart({
                   stroke="rgb(11 27 26 / .12)"
                   strokeDasharray="3 4"
                 />
-                <text x={left - 14} y={y + 4} textAnchor="end" className="ax">
-                  {label}
+                <text x={left - 14} y={y + 4} textAnchor="end" className="ax" data-testid="y-tick">
+                  {tickLabels[i]}
                 </text>
               </g>
             );
           })}
-          {show("total")
+          {show("total") && !perApp
             ? pathFor(total).map((group, i) =>
                 group.fill ? (
                   <path
@@ -305,26 +391,23 @@ export function OverviewChart({
                 ) : null,
               )
             : null}
-          {SERIES.filter((item) => show(item.id) && (item.id === "total" || splitLines)).map(
-            (item) => {
-              const buckets = item.id === "total" ? total : item.id === "zomato" ? zomato : swiggy;
-              return pathFor(buckets).map((group, i) =>
-                group.line ? (
-                  <path
-                    key={`${item.id}-line-${i}`}
-                    d={group.line}
-                    fill="none"
-                    stroke={item.color}
-                    strokeWidth={item.id === "total" ? 2.4 : 1.8}
-                    strokeLinecap="round"
-                    strokeOpacity={group.part ? 0.4 : 1}
-                    className={group.part ? "part" : undefined}
-                  />
-                ) : null,
-              );
-            },
+          {drawn.map((item) =>
+            pathFor(bucketsOf(item.id)).map((group, i) =>
+              group.line ? (
+                <path
+                  key={`${item.id}-line-${i}`}
+                  d={group.line}
+                  fill="none"
+                  stroke={item.color}
+                  strokeWidth={item.id === "total" ? 2.4 : 1.8}
+                  strokeLinecap="round"
+                  strokeOpacity={group.part ? 0.4 : 1}
+                  className={group.part ? "part" : undefined}
+                />
+              ) : null,
+            ),
           )}
-          {show("compare")
+          {showCompare
             ? pathFor(compare, false).map((group, i) =>
                 group.line ? (
                   <path
@@ -340,23 +423,20 @@ export function OverviewChart({
                 ) : null,
               )
             : null}
-          {SERIES.filter((item) => show(item.id) && (item.id === "total" || splitLines)).map(
-            (item) => {
-              const buckets = item.id === "total" ? total : item.id === "zomato" ? zomato : swiggy;
-              return pointsFor(buckets).map((point, i) => (
-                <circle
-                  key={`${item.id}-dot-${i}`}
-                  data-series={item.id}
-                  cx={point.x}
-                  cy={point.y}
-                  r={2.2}
-                  fill={item.color}
-                  opacity={point.part ? 0.45 : 1}
-                />
-              ));
-            },
+          {drawn.map((item) =>
+            pointsFor(bucketsOf(item.id)).map((point, i) => (
+              <circle
+                key={`${item.id}-dot-${i}`}
+                data-series={item.id}
+                cx={point.x}
+                cy={point.y}
+                r={2.2}
+                fill={item.color}
+                opacity={point.part ? 0.45 : 1}
+              />
+            )),
           )}
-          {show("compare")
+          {showCompare
             ? pointsFor(compare).map((point, i) => (
                 <circle
                   key={`compare-dot-${i}`}
@@ -392,71 +472,19 @@ export function OverviewChart({
               </g>
             );
           })}
-          {active != null && xs[active] != null ? (
-            <g className="crosshair">
-              <line
-                x1={xs[active]}
-                x2={xs[active]}
-                y1={top}
-                y2={baseline}
-                stroke="rgb(11 27 26 / .45)"
-                strokeWidth="1"
-                shapeRendering="crispEdges"
-              />
-              {SERIES.filter((item) => show(item.id) && (item.id === "total" || splitLines)).map(
-                (item) => {
-                  const buckets =
-                    item.id === "total" ? total : item.id === "zomato" ? zomato : swiggy;
-                  const value = buckets[active]?.value;
-                  if (value == null) return null;
-                  return (
-                    <circle
-                      key={`hover-${item.id}`}
-                      cx={xs[active]}
-                      cy={yOf(value)}
-                      r={4}
-                      fill={item.color}
-                      stroke="rgb(255 255 255)"
-                      strokeWidth="1.5"
-                    />
-                  );
-                },
-              )}
-              {show("compare") && compare[active] ? (
-                <circle
-                  cx={xs[active]}
-                  cy={yOf(compare[active]!.value)}
-                  r={3.5}
-                  fill="var(--owner-accent)"
-                  stroke="rgb(255 255 255)"
-                  strokeWidth="1.5"
-                />
-              ) : null}
-            </g>
-          ) : null}
+          <ScrubCrosshair
+            scrub={scrub}
+            top={top}
+            bottom={baseline}
+            label={label}
+            labelAnchor={labelAnchor}
+            lines={dotLines}
+            lineYAt={lineYAt}
+          />
         </svg>
-        {tooltip && tipBox ? (
-          <div
-            className={`chart-tip align-${tipBox.align}`}
-            role="tooltip"
-            style={{ left: tipBox.left, top: 18 }}
-          >
-            <div className="chart-tip-title">{tooltip.title}</div>
-            {tooltip.rows.map((row) => (
-              <div key={row.id} className="chart-tip-row">
-                <span>{row.name}</span>
-                <b>{row.value}</b>
-              </div>
-            ))}
-            {tooltip.compare ? (
-              <div className="chart-tip-row compare">
-                <span>{tooltip.compare.name}</span>
-                <b>{tooltip.compare.value}</b>
-              </div>
-            ) : null}
-            <span className="sr-only">{formatTooltipText(tooltip)}</span>
-          </div>
-        ) : null}
+        <span className="sr-only" aria-live="polite" data-testid="chart-heard">
+          {heard}
+        </span>
       </div>
     </div>
   );

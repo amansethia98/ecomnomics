@@ -410,7 +410,7 @@ function historyPoint(date: string): OverviewPoint {
 }
 
 function buildHistoryDaily(): OverviewPoint[] {
-  const override = new Map(DAILY.map((point) => [point.date, point]));
+  const override = new Map([...COMPARE_DAILY, ...DAILY].map((point) => [point.date, point]));
   const out: OverviewPoint[] = [];
   for (let date = "2026-07-01"; date <= "2026-12-01"; date = addDays(date, 1)) {
     out.push(override.get(date) ?? historyPoint(date));

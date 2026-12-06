@@ -1263,36 +1263,85 @@
   height: auto;
   touch-action: pan-y;
 }
-.owner-dash .chart-tip {
-  position: absolute;
-  z-index: 3;
-  min-width: 148px;
-  max-width: min(220px, calc(100% - 16px));
-  padding: 8px 10px;
-  border-radius: 10px;
-  background: rgb(255 255 255 / 0.94);
-  border: 1px solid rgb(11 27 26 / 0.1);
-  box-shadow: 0 8px 20px rgb(30 50 90 / 0.12);
-  font:
-    500 11px / 1.35 Figtree,
-    system-ui,
-    sans-serif;
-  color: #2d4543;
+/*
+ * Chart scrubbing (shared chart block): one thin crosshair that follows the pointer (transform
+ * only), a dot on each line where it crosses, the period named at its top, and the legend
+ * figures that follow it. A finger leaves it pinned until a tap outside or the next scrub.
+ */
+.owner-dash .plot[role="slider"]:focus-visible {
+  outline: 2px solid var(--owner-accent);
+  outline-offset: 4px;
+  border-radius: 12px;
+}
+.owner-dash .plot svg {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.owner-dash .owner-scrub-cross {
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+.owner-dash .owner-scrub-cross[data-on="true"] {
+  opacity: 1;
+}
+.owner-dash .owner-scrub-line {
+  stroke: rgb(11 27 26 / 0.22);
+  stroke-width: 1;
+  shape-rendering: crispEdges;
+}
+.owner-dash .owner-scrub-label {
+  fill: #47605d;
+  font-weight: 600;
+}
+.owner-dash .owner-scrub-dots {
   pointer-events: none;
 }
-.owner-dash .chart-tip-title {
+.owner-dash .owner-scrub-dot {
+  stroke: #fff;
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+/* Where there is no haptic tick (desktop, iOS Safari), the dots give a small pulse instead. */
+.owner-dash .owner-scrub-dots[data-pulse="true"] .owner-scrub-dot {
+  animation: owner-dot-pulse 120ms ease-out;
+}
+@keyframes owner-dot-pulse {
+  50% {
+    transform: scale(1.25);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .owner-dash .owner-scrub-dots[data-pulse="true"] .owner-scrub-dot {
+    animation: none;
+  }
+}
+.owner-dash .leg button {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+.owner-dash .owner-scrub-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 16px;
+  color: #2d4543;
+}
+.owner-dash .owner-scrub-name i {
+  margin-right: 0;
+}
+.owner-dash .owner-scrub-value {
+  font-size: 18px;
+  line-height: 24px;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: #0b1b1a;
-  margin-bottom: 4px;
-}
-.owner-dash .chart-tip-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-}
-.owner-dash .chart-tip-row.compare {
-  margin-top: 2px;
-  color: #47605d;
 }
 .owner-dash .sr-only {
   position: absolute;
