@@ -1,6 +1,8 @@
 import type { OwnerDatePreset } from "@rakazo/contracts";
 import { addIsoDays, comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
+import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
@@ -13,6 +15,7 @@ import type {
   OverviewCard,
   OverviewCardKey,
   OverviewData,
+  PlatformBlock,
   TrendGrain,
   TrendMetric,
 } from "./overview-model";
@@ -78,14 +81,38 @@ function isTrendCard(key: OverviewCardKey): key is TrendCardKey {
 
 export { trendSubtitle } from "./overview-labels";
 
+/** What the live Overview asks the API for. Platform is filtered on screen. */
+export type OverviewLiveQuery = {
+  preset: OwnerDatePreset;
+  custom?: { from: string; toInclusive: string };
+  compare: "on" | "off";
+  outletIds: string[] | null;
+  grain: TrendGrain;
+};
+
+/** Present only when the screen shows real figures from the API. */
+export type OverviewLiveState = {
+  onQuery: (query: OverviewLiveQuery) => void;
+  loading: boolean;
+  error: boolean;
+  onRetry: () => void;
+};
+
+/** Sidebar entries that go somewhere, by name. The rest are pages still to come and stay plain. */
+export type OverviewSidebarLinks = Partial<Record<string, string>>;
+
 export function OverviewScreen({
   data,
   showSidebar = false,
+  sidebarLinks,
   compareDefault = "on",
+  live,
 }: {
   data: OverviewData;
   showSidebar?: boolean;
+  sidebarLinks?: OverviewSidebarLinks;
   compareDefault?: "on" | "off";
+  live?: OverviewLiveState;
 }) {
   const [preset, setPreset] = useState<OwnerDatePreset>("last_7");
   const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>();
@@ -118,10 +145,25 @@ export function OverviewScreen({
     [preset, data.asOf, compare, custom],
   );
 
+  const isLive = Boolean(live);
   const scoped = useMemo(
-    () => scopeOverview(data, { platform, outletIds }),
-    [data, platform, outletIds],
+    () => scopeOverview(data, { platform, outletIds }, { live: isLive }),
+    [data, platform, outletIds, isLive],
   );
+
+  const onQuery = live?.onQuery;
+  useEffect(() => {
+    if (!onQuery) return;
+    if (preset === "custom" && !custom) return;
+    if (outletIds !== null && outletIds.length === 0) return;
+    onQuery({
+      preset,
+      custom: preset === "custom" ? custom : undefined,
+      compare,
+      outletIds,
+      grain,
+    });
+  }, [onQuery, preset, custom, compare, outletIds, grain]);
 
   const applyCustom = (from: string, toInclusive: string) => {
     if (!from || !toInclusive || from > toInclusive) return;
@@ -195,6 +237,12 @@ export function OverviewScreen({
     platform,
   });
 
+  // Live data: an app with no daily rows or no paid week shows "—", never ₹0.
+  const dayValOf = (block: PlatformBlock, value: number) =>
+    isLive && !block.latestDaily ? null : value;
+  const weekVal = (block: PlatformBlock, value: number) =>
+    isLive && !block.latestPaidWeek ? null : value;
+
   const onCard = (card: OverviewCard) => {
     if (!isTrendCard(card.key)) return;
     setSelected(card.key);
@@ -202,9 +250,15 @@ export function OverviewScreen({
   };
 
   return (
-    <div className="owner-dash ecomnomics" data-theme="light" data-testid="owner-overview">
+    <div
+      className="owner-dash ecomnomics"
+      data-theme="light"
+      data-testid="owner-overview"
+      data-updating={live?.loading ? "" : undefined}
+      aria-busy={live?.loading ? true : undefined}
+    >
       <div className="app">
-        {showSidebar ? <OverviewSidebar current="Overview" /> : null}
+        {showSidebar ? <OverviewSidebar current="Overview" links={sidebarLinks} /> : null}
         <main>
           <div className="wrap">
             <OwnerPageHeader title="Overview" subtitle="Business performance overview">
@@ -337,7 +391,25 @@ export function OverviewScreen({
                 </span>
               ) : null}
             </div>
-            <DataCallout apps={scoped.apps} showPayoutWeek />
+            <DataCallout
+              apps={scoped.apps}
+              showPayoutWeek
+              notes={live ? [data.lagNote, data.note] : []}
+            />
+            {live?.loading ? (
+              // Screen readers hear it; the page keeps its layout and old figures meanwhile.
+              <p className="sr-only" data-testid="overview-updating" aria-live="polite">
+                Updating figures…
+              </p>
+            ) : null}
+            {live?.error ? (
+              <p className="owner-live-status" data-testid="overview-error" role="alert">
+                Couldn't update your figures.{" "}
+                <button type="button" className="btn" onClick={live.onRetry}>
+                  Try again
+                </button>
+              </p>
+            ) : null}
             <div className="grid g4">
               {scoped.cards
                 .filter((card) => TOP_ROW.includes(card.key))
@@ -400,24 +472,40 @@ export function OverviewScreen({
                         </span>
                       </div>
                       <div className="mg">
-                        <Metric label="Sales" value={formatRupeeCard(block.salesPaise)} />
-                        <Metric label="Orders" value={formatCount(block.orders)} />
+                        <Metric
+                          label="Sales"
+                          value={formatRupeeCard(dayValOf(block, block.salesPaise))}
+                        />
+                        <Metric label="Orders" value={formatCount(dayValOf(block, block.orders))} />
                         <Metric
                           label={block.adsWeekly ? "Ads (weekly)" : "Ads"}
-                          value={formatRupeeCard(block.adsPaise)}
+                          value={formatRupeeCard(
+                            block.adsWeekly
+                              ? weekVal(block, block.adsPaise)
+                              : dayValOf(block, block.adsPaise),
+                          )}
                         />
                         <Metric
                           label="Platform charges"
-                          value={formatRupeeCard(block.chargesPaise)}
+                          value={formatRupeeCard(weekVal(block, block.chargesPaise))}
                         />
-                        <Metric label="Discounts" value={formatRupeeCard(block.discountsPaise)} />
-                        <Metric label="Refunds" value={formatRupeeCard(block.refundsPaise)} />
+                        <Metric
+                          label="Discounts"
+                          value={formatRupeeCard(dayValOf(block, block.discountsPaise))}
+                        />
+                        <Metric
+                          label="Refunds"
+                          value={formatRupeeCard(weekVal(block, block.refundsPaise))}
+                        />
                         <Metric
                           label="Net payout"
-                          value={formatRupeeCard(block.netPayoutPaise)}
+                          value={formatRupeeCard(weekVal(block, block.netPayoutPaise))}
                           emphasis
                         />
-                        <Metric label="Payout %" value={formatPctCard(block.payoutPct)} />
+                        <Metric
+                          label="Payout %"
+                          value={formatPctCard(weekVal(block, block.payoutPct))}
+                        />
                       </div>
                     </div>
                   ))}
@@ -543,8 +631,8 @@ function OverviewCardView({
           <div className="v">{formatCardValue(card)}</div>
           {!compareOff && !noEarlier && pct && vs ? (
             <div className="ch">
-              <span className={tone === "bad" ? "dn" : "up"}>
-                {changeArrow(tone)} {pct}
+              <span className={tone === "bad" ? "dn" : tone === "good" ? "up" : "flat"}>
+                {changeArrow(changePct(card.value, card.previous))} {pct}
               </span>{" "}
               {vs}
             </div>
@@ -567,7 +655,25 @@ function Metric({ label, value, emphasis }: { label: string; value: string; emph
   );
 }
 
-function OverviewSidebar({ current }: { current: string }) {
+function OverviewSidebar({ current, links }: { current: string; links?: OverviewSidebarLinks }) {
+  const entry = (item: string) => {
+    const to = links?.[item];
+    const className = item === current ? "it on" : "it";
+    return to ? (
+      <Link
+        key={item}
+        to={to}
+        className={className}
+        aria-current={item === current ? "page" : undefined}
+      >
+        {item}
+      </Link>
+    ) : (
+      <div key={item} className={className}>
+        {item}
+      </div>
+    );
+  };
   return (
     <div className="side">
       <div className="brand">
@@ -575,13 +681,32 @@ function OverviewSidebar({ current }: { current: string }) {
         Ecomnomics
       </div>
       <div className="cap">MAIN</div>
-      {MAIN_NAV.map((item) => (
-        <div key={item} className={item === current ? "it on" : "it"}>
-          {item}
-        </div>
-      ))}
+      {MAIN_NAV.map(entry)}
       <div className="cap">ACCOUNT</div>
-      <div className="it">Settings</div>
+      {entry("Settings")}
+    </div>
+  );
+}
+
+/**
+ * The approved page frame (sidebar + content column) around a message, for the states before
+ * there are figures to show, so the sidebar does not vanish while loading or after a failure.
+ */
+export function OverviewChrome({
+  links,
+  children,
+}: {
+  links?: OverviewSidebarLinks;
+  children: ReactNode;
+}) {
+  return (
+    <div className="owner-dash ecomnomics" data-theme="light" data-testid="owner-overview-chrome">
+      <div className="app">
+        <OverviewSidebar current="Overview" links={links} />
+        <main>
+          <div className="wrap">{children}</div>
+        </main>
+      </div>
     </div>
   );
 }

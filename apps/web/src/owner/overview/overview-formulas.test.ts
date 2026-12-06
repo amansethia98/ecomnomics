@@ -1,8 +1,9 @@
-import { metricAddability } from "@rakazo/contracts";
+import { metricAddability, OVERVIEW_CARD_DEFS } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
 import { overviewFixture } from "./overview-fixture";
 import {
   aovPaise,
+  changeArrow,
   changePct,
   changeTone,
   formatCardValue,
@@ -54,8 +55,11 @@ describe("overview formulas", () => {
     ).toBe(130);
   });
 
-  it("keeps the real sign and paints the arrow from good or bad", () => {
+  it("keeps the real sign, paints colour from good or bad, and points the arrow with the sign", () => {
     expect(formatChangePct(-1.6)).toBe("-1.6%");
+    expect(formatChangePct(-0.04)).toBe("0%");
+    expect(formatChangePct(0.04)).toBe("0%");
+    expect(formatChangePct(-0.0)).toBe("0%");
     expect(
       changeTone({
         key: "ad_spend",
@@ -68,6 +72,7 @@ describe("overview formulas", () => {
         unit: "paise",
       }),
     ).toBe("good");
+    expect(changeArrow(changePct(100, 200))).toBe("↘");
     expect(changePct(100, 0)).toBeNull();
     expect(changePct(100, null)).toBeNull();
   });
@@ -121,5 +126,46 @@ describe("overview formulas", () => {
     );
     const empty = overviewFixture({ emptyPayout: true });
     expect(empty.cards.find((card) => card.key === "net_payout")?.empty).toBe("no-payout");
+  });
+});
+
+describe("change arrow and colour on every live card", () => {
+  // The arrow follows the sign of the change; colour alone shows good or bad, so a cost that
+  // falls is a green down-arrow with a minus sign.
+  const FALL_IS_GOOD = new Set([
+    "ad_spend",
+    "platform_charges",
+    "discounts",
+    "refunds",
+    "cancelled_payout",
+  ]);
+  for (const def of OVERVIEW_CARD_DEFS) {
+    it(`${def.key}: a fall is a ${FALL_IS_GOOD.has(def.key) ? "green" : "red"} down-arrow with a minus sign, a rise the opposite`, () => {
+      const fall = { ...def, value: 95, previous: 100 };
+      expect(formatChangePct(changePct(95, 100))).toBe("-5.0%");
+      expect(changeTone(fall)).toBe(FALL_IS_GOOD.has(def.key) ? "good" : "bad");
+      expect(changeArrow(changePct(95, 100))).toBe("↘");
+      const rise = { ...def, value: 105, previous: 100 };
+      expect(formatChangePct(changePct(105, 100))).toBe("+5.0%");
+      expect(changeTone(rise)).toBe(FALL_IS_GOOD.has(def.key) ? "bad" : "good");
+      expect(changeArrow(changePct(105, 100))).toBe("↗");
+    });
+  }
+
+  it("a change that rounds to 0.0% is a grey flat marker on a good-when-up card and a good-when-down card", () => {
+    const sales = OVERVIEW_CARD_DEFS.find((item) => item.key === "sales");
+    const adSpend = OVERVIEW_CARD_DEFS.find((item) => item.key === "ad_spend");
+    expect(sales && adSpend).toBeTruthy();
+    for (const def of [sales!, adSpend!]) {
+      const even = { ...def, value: 100, previous: 100 };
+      expect(formatChangePct(changePct(100, 100))).toBe("0%");
+      expect(changeTone(even)).toBe("flat");
+      expect(changeArrow(changePct(100, 100))).toBe("→");
+      // A raw minus that rounds to 0.0% still prints 0% and stays flat, not -0%.
+      const tinyDown = { ...def, value: 9_996, previous: 10_000 };
+      expect(formatChangePct(changePct(9_996, 10_000))).toBe("0%");
+      expect(changeTone(tinyDown)).toBe("flat");
+      expect(changeArrow(changePct(9_996, 10_000))).toBe("→");
+    }
   });
 });

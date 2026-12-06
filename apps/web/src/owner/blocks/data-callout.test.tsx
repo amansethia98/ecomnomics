@@ -113,3 +113,10 @@ it("hides the payout line when showPayoutWeek is off, and shows it when on", () 
     "Payout metrics: latest paid week Zomato 16 – 22 Nov · Swiggy 15 – 21 Nov",
   );
 });
+
+it("names a pending payout week next to the latest paid one, and never sums it", () => {
+  const pending = { ...zomato, pendingWeek: { from: "2026-11-23", toInclusive: "2026-11-29" } };
+  expect(buildDataCallout([pending, swiggy]).payoutLine).toBe(
+    "Payout metrics: latest paid week Zomato 16 – 22 Nov (23 – 29 Nov not paid yet) · Swiggy 15 – 21 Nov",
+  );
+});

@@ -10,7 +10,8 @@ import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
 import { overviewFixture } from "./overview/overview-fixture";
-import { OverviewScreen } from "./overview/overview-screen";
+import { LiveOverview } from "./overview/overview-live";
+import { OverviewChrome, OverviewScreen } from "./overview/overview-screen";
 import type { ProfileDraft } from "./settings";
 import "./owner-dash.css";
 import { SettingsProfile } from "./settings";
@@ -116,6 +117,14 @@ export function OwnerPage() {
       <Navigate to={`/restaurants/${restaurantId}/home${readOnly ? "?readonly=1" : ""}`} replace />
     );
   }
+  const base = `/restaurants/${restaurantId}`;
+  const keep = readOnly ? "?readonly=1" : "";
+  // The approved Overview draws its own sidebar. Only pages that exist link anywhere.
+  const sidebarLinks = {
+    Briefing: `${base}/home${keep}`,
+    Overview: `${base}/overview${keep}`,
+    Settings: `${base}/settings${keep}`,
+  };
   const view = effectiveView(parseOwnerView(params, today), profile);
   const setView = (next: OwnerView) => {
     const params = new URLSearchParams();
@@ -167,6 +176,7 @@ export function OwnerPage() {
       onView={setView}
       readOnly={readOnly}
       confirmLeave={confirmLeave}
+      bare={screen === "overview"}
     >
       {screen === "settings" ? (
         readOnly ? (
@@ -179,17 +189,28 @@ export function OwnerPage() {
             ) : null}
           </>
         )
-      ) : screen === "overview" ? (
-        import.meta.env.DEV ? (
-          <OverviewScreen
-            data={overviewFixture({
-              outlets: profile.outlets.length || 1,
-              platforms: linkedPlatforms(profile),
-            })}
-          />
-        ) : (
-          <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
-        )
+      ) : screen === "overview" && restaurantId ? (
+        <LiveOverview
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          fallback={
+            import.meta.env.DEV ? (
+              <OverviewScreen
+                showSidebar
+                sidebarLinks={sidebarLinks}
+                data={overviewFixture({
+                  outlets: profile.outlets.length || 1,
+                  platforms: linkedPlatforms(profile),
+                })}
+              />
+            ) : (
+              <OverviewChrome links={sidebarLinks}>
+                <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
+              </OverviewChrome>
+            )
+          }
+        />
       ) : profile.outlets.length === 0 && screen === "home" ? (
         <MetricState kind="empty" />
       ) : (

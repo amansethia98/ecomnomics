@@ -86,3 +86,35 @@ it("keeps the unfiltered Salt Lake figures that the Overview already approved", 
   expect(formatCardValue(cards.net_payout!)).toBe("₹1,06,373");
   expect(formatCardValue(cards.payout_pct!)).toBe("40.4%");
 });
+
+it("live data is never scaled by outlet, and an app with no paid week shows no payout instead of ₹0", () => {
+  const data = overviewFixture({ outlets: 3 });
+  const swiggyUnpaid = {
+    ...data,
+    platforms: data.platforms.map((block) =>
+      block.platform === "swiggy" ? { ...block, latestPaidWeek: null } : block,
+    ),
+  };
+  const first = data.outlets[0]?.id ?? "";
+  const live = scopeOverview(swiggyUnpaid, { platform: "all", outletIds: [first] }, { live: true });
+  // The server already scoped the figures to this outlet.
+  expect(byKey(live.cards).sales?.value).toBe(
+    data.cards.find((card) => card.key === "sales")?.value,
+  );
+  const swiggy = scopeOverview(
+    swiggyUnpaid,
+    { platform: "swiggy", outletIds: null },
+    { live: true },
+  );
+  const cards = byKey(swiggy.cards);
+  expect(cards.net_payout).toMatchObject({ value: null, empty: "no-payout" });
+  expect(cards.payout_pct).toMatchObject({ value: null, empty: "no-payout" });
+  expect(cards.sales?.value).toBe(data.platforms.find((b) => b.platform === "swiggy")?.salesPaise);
+  expect(cards.ad_spend?.value).toBe(data.platforms.find((b) => b.platform === "swiggy")?.adsPaise);
+  // No outlet picked: nothing to show, not the old figures.
+  const none = scopeOverview(data, { platform: "all", outletIds: [] }, { live: true });
+  expect(none.cards.every((card) => card.value === null)).toBe(true);
+  expect(none.daily).toEqual([]);
+  expect(none.platforms.every((block) => block.latestDaily === null)).toBe(true);
+  expect(none.apps.every((app) => app.latestDaily)).toBe(true);
+});

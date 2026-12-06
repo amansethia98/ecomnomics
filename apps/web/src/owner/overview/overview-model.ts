@@ -1,4 +1,10 @@
-import type { OwnerDatePreset } from "@rakazo/contracts";
+import type {
+  OverviewBasis,
+  OverviewCard,
+  OverviewCardKey,
+  OwnerDatePreset,
+  PlatformBlock,
+} from "@rakazo/contracts";
 import { comparisonRange } from "@rakazo/contracts";
 
 export const OVERVIEW_PRESET_LABELS: Record<OwnerDatePreset, string> = {
@@ -27,122 +33,40 @@ export const LOWER_IS_BETTER_KEYS = new Set([
   "lost_sales_paise",
 ]);
 
-export type OverviewBasis = "daily" | "week";
-
-export type OverviewCardKey =
-  | "sales"
-  | "orders"
-  | "aov"
-  | "net_payout"
-  | "ad_spend"
-  | "platform_charges"
-  | "discounts"
-  | "refunds"
-  | "cancelled_payout"
-  | "payout_pct";
+export type {
+  OutletSeries,
+  OverviewBasis,
+  OverviewCard,
+  OverviewCardKey,
+  OverviewData,
+  OverviewOutlet,
+  OverviewPoint,
+  PlatformBlock,
+  PlatformHistory,
+  PlatformSeries,
+} from "@rakazo/contracts";
 
 export const TOP_ROW: OverviewCardKey[] = ["sales", "orders", "aov", "net_payout"];
 export const TREND_METRICS = ["sales", "orders", "aov", "platform", "outlet"] as const;
 export type TrendMetric = (typeof TREND_METRICS)[number];
 export type TrendGrain = "day" | "week" | "month";
 
-export type OverviewCard = {
-  key: OverviewCardKey;
-  label: string;
-  tooltip: string;
-  basis: OverviewBasis;
-  metricKey: string;
-  value: number | null;
-  previous: number | null;
-  unit: "paise" | "count" | "pct";
-  waiting?: boolean;
-  empty?: "no-payout" | "add-in-settings";
-};
-
-export type PlatformSeries = { salesPaise: number; orders: number };
-
-export type PlatformHistory = {
-  salesPaise: number;
-  orders: number;
-  adsPaise: number;
-  chargesPaise: number;
-  discountsPaise: number;
-  refundsPaise: number;
-  netPayoutPaise: number;
-  cancelledPayoutPaise: number;
-  grossSalesPaise: number;
-};
-
-export type PlatformBlock = {
-  platform: "zomato" | "swiggy";
-  name: string;
-  salesPaise: number;
-  orders: number;
-  adsPaise: number;
-  adsWeekly?: boolean;
-  chargesPaise: number;
-  discountsPaise: number;
-  refundsPaise: number;
-  netPayoutPaise: number;
-  cancelledPayoutPaise: number;
-  grossSalesPaise: number;
-  payoutPct: number;
-  previous: PlatformHistory;
-  latestDaily: string | null;
-  latestPaidWeek: { from: string; toInclusive: string } | null;
-};
-
-export type OutletSeries = {
-  salesPaise: number;
-  orders: number;
-  zomato: PlatformSeries;
-  swiggy: PlatformSeries;
-};
-
-export type OverviewPoint = {
-  date: string;
-  salesPaise: number;
-  orders: number;
-  zomato: PlatformSeries;
-  swiggy: PlatformSeries;
-  /** Per-outlet sales and orders for the Outlet Trends split. Optional on older fixtures. */
-  outlets?: Record<string, OutletSeries>;
-};
-
-export type OverviewOutlet = {
-  id: string;
-  name: string;
-  area?: string;
-  platforms?: ReadonlyArray<"zomato" | "swiggy">;
-};
-
-export type OverviewData = {
-  asOf: string;
-  lastUpdatedLabel: string;
-  outletLabel: string;
-  outlets: OverviewOutlet[];
-  note: string;
-  lagNote?: string;
-  cards: OverviewCard[];
-  platforms: PlatformBlock[];
-  daily: OverviewPoint[];
-  compareDaily: OverviewPoint[];
-  /** Optional longer daily history used by Weekly (last 8 weeks) and Monthly (last 6 months). */
-  historyDaily?: OverviewPoint[];
-  payoutWeekLabel: string;
-};
-
 export function changePct(current: number | null, previous: number | null): number | null {
   if (current == null || previous == null || previous === 0) return null;
   return ((current - previous) / previous) * 100;
 }
 
-/** One decimal, real sign kept. |change| < 0.05 shows as 0 (good). */
+/** One decimal, the way the card prints it. 0.04 and -0.04 both become 0. */
+export function roundedChangePct(pct: number): number {
+  return Math.round(pct * 10) / 10;
+}
+
+/** One decimal, real sign kept. A value that rounds to 0.0 prints as `0%`, never `-0%`. */
 export function formatChangePct(pct: number | null): string | null {
   if (pct == null) return null;
-  if (Math.abs(pct) < 0.05) return "0%";
-  const rounded = Math.round(pct * 10) / 10;
-  const sign = rounded > 0 ? "+" : rounded < 0 ? "-" : "";
+  const rounded = roundedChangePct(pct);
+  if (rounded === 0) return "0%";
+  const sign = rounded > 0 ? "+" : "-";
   return `${sign}${Math.abs(rounded).toFixed(1)}%`;
 }
 
@@ -177,17 +101,23 @@ export function formatCardValue(card: OverviewCard): string {
 export function changeTone(card: OverviewCard): "good" | "bad" | "flat" | null {
   const pct = changePct(card.value, card.previous);
   if (pct == null) return null;
-  if (Math.abs(pct) < 0.05) return "good";
+  const rounded = roundedChangePct(pct);
+  if (rounded === 0) return "flat";
   const lower = LOWER_IS_BETTER_KEYS.has(card.metricKey);
-  const down = pct < 0;
+  const down = rounded < 0;
   return lower === down ? "good" : "bad";
 }
 
-/** Arrow follows good/bad, not the sign of the change. */
-export function changeArrow(tone: "good" | "bad" | "flat" | null): string {
-  if (tone === "bad") return "↘";
-  if (tone === "good" || tone === "flat") return "↗";
-  return "";
+/**
+ * Arrow follows the sign of the displayed (rounded) change. A value that rounds to 0.0%
+ * is a neutral flat marker, not an up or down arrow. Colour comes from changeTone.
+ */
+export function changeArrow(pct: number | null): string {
+  if (pct == null) return "";
+  const rounded = roundedChangePct(pct);
+  if (rounded === 0) return "→";
+  if (rounded < 0) return "↘";
+  return "↗";
 }
 
 export function aovPaise(salesPaise: number | null, orders: number | null): number | null {

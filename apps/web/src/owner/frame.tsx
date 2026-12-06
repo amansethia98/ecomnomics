@@ -126,6 +126,7 @@ export function OwnerFrame({
   onView,
   confirmLeave,
   readOnly = false,
+  bare = false,
   children,
 }: {
   restaurantId: string;
@@ -136,6 +137,8 @@ export function OwnerFrame({
   onView: (next: OwnerView) => void;
   confirmLeave: () => boolean;
   readOnly?: boolean;
+  /** The screen draws its own sidebar, title and filters (the approved Overview): no top bar or sidebar here. */
+  bare?: boolean;
   children: ReactNode;
 }) {
   const { t } = useLingui();
@@ -158,80 +161,84 @@ export function OwnerFrame({
       className="ecomnomics flex min-h-svh max-w-full overflow-x-clip bg-muted text-foreground"
       data-theme="light"
     >
-      <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
-        <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
-        <OwnerSidebarNav
-          base={base}
-          search={windowSearch(view, readOnly)}
-          outletCount={profile.outlets.length}
-          onNavigate={() => confirmLeave()}
-        />
-        <p className="mt-auto px-2 pt-6 text-body-sm text-muted-foreground">
-          {profile.restaurant.name}
-          <br />
-          {profile.outlets.length === 1
-            ? profile.outlets[0]?.city
-            : t`${profile.outlets.length} outlets`}
-        </p>
-      </aside>
+      {bare ? null : (
+        <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
+          <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
+          <OwnerSidebarNav
+            base={base}
+            search={windowSearch(view, readOnly)}
+            outletCount={profile.outlets.length}
+            onNavigate={() => confirmLeave()}
+          />
+          <p className="mt-auto px-2 pt-6 text-body-sm text-muted-foreground">
+            {profile.restaurant.name}
+            <br />
+            {profile.outlets.length === 1
+              ? profile.outlets[0]?.city
+              : t`${profile.outlets.length} outlets`}
+          </p>
+        </aside>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
-          <h1 className="text-heading3 font-medium">{labels[screen]}</h1>
-          {showRange ? (
-            <div className="flex flex-wrap items-center gap-2">
-              {showOutlets ? (
-                <select
-                  aria-label={t`Outlet`}
-                  className="h-8 rounded-lg border border-border bg-background px-2 text-body-sm"
-                  value={view.outlet}
-                  onChange={(event) => go({ ...view, outlet: event.target.value })}
-                >
-                  <option value="all">{t`All outlets`}</option>
-                  {profile.outlets.map((outlet) => (
-                    <option key={outlet.id} value={outlet.id}>
-                      {outlet.name}
-                    </option>
-                  ))}
-                </select>
-              ) : null}
-              <div className="flex rounded-lg bg-background p-0.5">
-                {(["7d", "4w", "12w"] as const).map((range) => (
-                  <Button
-                    key={range}
-                    type="button"
-                    size="sm"
-                    variant="ghost"
-                    aria-pressed={view.range === range}
-                    className={view.range === range ? "bg-primary/10 text-primary" : undefined}
-                    onClick={() => go({ ...view, range, ...ownerRangeBounds(range, today) })}
+        {bare ? null : (
+          <header className="flex flex-wrap items-center justify-between gap-3 px-4 py-4 md:px-8">
+            <h1 className="text-heading3 font-medium">{labels[screen]}</h1>
+            {showRange ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {showOutlets ? (
+                  <select
+                    aria-label={t`Outlet`}
+                    className="h-8 rounded-lg border border-border bg-background px-2 text-body-sm"
+                    value={view.outlet}
+                    onChange={(event) => go({ ...view, outlet: event.target.value })}
                   >
-                    {range === "7d" ? t`7D` : range === "4w" ? t`4W` : t`12W`}
-                  </Button>
-                ))}
-                <CustomRange view={view} today={today} onView={go} />
-              </div>
-              {showPlatform ? (
+                    <option value="all">{t`All outlets`}</option>
+                    {profile.outlets.map((outlet) => (
+                      <option key={outlet.id} value={outlet.id}>
+                        {outlet.name}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
                 <div className="flex rounded-lg bg-background p-0.5">
-                  {(["both", "zomato", "swiggy"] as const).map((platform) => (
+                  {(["7d", "4w", "12w"] as const).map((range) => (
                     <Button
-                      key={platform}
+                      key={range}
                       type="button"
                       size="sm"
                       variant="ghost"
-                      aria-pressed={view.platform === platform}
-                      className={
-                        view.platform === platform ? "bg-primary/10 text-primary" : undefined
-                      }
-                      onClick={() => go({ ...view, platform })}
+                      aria-pressed={view.range === range}
+                      className={view.range === range ? "bg-primary/10 text-primary" : undefined}
+                      onClick={() => go({ ...view, range, ...ownerRangeBounds(range, today) })}
                     >
-                      {platform === "both" ? t`Both` : <PlatformDot platform={platform} />}
+                      {range === "7d" ? t`7D` : range === "4w" ? t`4W` : t`12W`}
                     </Button>
                   ))}
+                  <CustomRange view={view} today={today} onView={go} />
                 </div>
-              ) : null}
-            </div>
-          ) : null}
-        </header>
+                {showPlatform ? (
+                  <div className="flex rounded-lg bg-background p-0.5">
+                    {(["both", "zomato", "swiggy"] as const).map((platform) => (
+                      <Button
+                        key={platform}
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        aria-pressed={view.platform === platform}
+                        className={
+                          view.platform === platform ? "bg-primary/10 text-primary" : undefined
+                        }
+                        onClick={() => go({ ...view, platform })}
+                      >
+                        {platform === "both" ? t`Both` : <PlatformDot platform={platform} />}
+                      </Button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+          </header>
+        )}
         {readOnly ? (
           <p className="border-b border-border bg-card px-4 py-2 text-body-sm md:px-8">
             {t`Viewing ${profile.restaurant.name} as owner · read only ·`}{" "}
@@ -240,9 +247,16 @@ export function OwnerFrame({
             </Link>
           </p>
         ) : null}
-        <main className="relative z-0 min-w-0 flex-1 overflow-x-clip px-4 pb-24 md:px-8 md:pb-10">
-          {children}
-        </main>
+        {bare ? (
+          // The approved page has its own <main>, so this stays a plain box.
+          <div className="relative z-0 min-w-0 flex-1 overflow-x-clip pb-20 md:pb-0">
+            {children}
+          </div>
+        ) : (
+          <main className="relative z-0 min-w-0 flex-1 overflow-x-clip px-4 pb-24 md:px-8 md:pb-10">
+            {children}
+          </main>
+        )}
       </div>
       <nav className="owner-tabbar fixed inset-x-0 bottom-0 z-50 flex w-full max-w-full border-t border-border bg-background pointer-events-auto md:hidden">
         {PHONE_TABS.map((id) => {

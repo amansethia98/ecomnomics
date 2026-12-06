@@ -4,8 +4,11 @@ import {
   LicencePatchSchema,
   OpsDismissSchema,
   OpsSnoozeSchema,
+  OVERVIEW_LIVE_OFF_CODE,
   OwnerMetricsQuerySchema,
+  OwnerOverviewQuerySchema,
   OwnerProfilePatchSchema,
+  overviewLiveEnabled,
   ownerMetricsErrorMessage,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -19,6 +22,7 @@ import {
   readDocumentsForMember,
   readMenuForMember,
   readOpsReportForMember,
+  readOverviewForMember,
   readOwnerMetricsForMember,
   readOwnerProfileForMember,
   readPaymentsForMember,
@@ -33,6 +37,13 @@ import { Hono } from "hono";
 export interface RestaurantOwnerRouteOptions {
   prisma: PrismaClient;
   getSession: (headers: Headers) => Promise<{ userId: string } | null>;
+  /**
+   * ECOM_OVERVIEW_LIVE_RESTAURANTS: which restaurants get the live Overview.
+   * Unset or empty = none (off), "*" = all, else comma-separated restaurant ids.
+   */
+  overviewLiveRestaurants?: string;
+  /** Test hook: the IST civil day treated as today. */
+  overviewToday?: () => string;
 }
 
 /** Session route for the owner dashboard. No agent token. */
@@ -224,6 +235,36 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
       throw error;
     }
   });
+  app.get("/api/v1/restaurants/:restaurantId/overview", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    if (!overviewLiveEnabled(options.overviewLiveRestaurants, restaurantId)) {
+      return ownerError(c, 409, OVERVIEW_LIVE_OFF_CODE, "Live Overview is not switched on yet.");
+    }
+    try {
+      const query = OwnerOverviewQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+        preset: c.req.query("preset"),
+        from: c.req.query("from"),
+        toInclusive: c.req.query("toInclusive"),
+        compare: c.req.query("compare"),
+        grain: c.req.query("grain"),
+      });
+      const today = options.overviewToday?.();
+      const result = await readOverviewForMember(
+        options.prisma,
+        session.userId,
+        restaurantId,
+        query,
+        ...(today ? [today] : []),
+      );
+      return c.json(result);
+    } catch (error) {
+      return ownerFailure(c, error);
+    }
+  });
   app.get("/api/v1/restaurants/:restaurantId/payments", async (c) => {
     const session = await options.getSession(c.req.raw.headers);
     if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
@@ -363,6 +404,11 @@ function ownerFailure(c: Context, error: unknown) {
   throw error;
 }
 
-function ownerError(c: Context, status: 400 | 401 | 403 | 404 | 422, code: string, error: string) {
+function ownerError(
+  c: Context,
+  status: 400 | 401 | 403 | 404 | 409 | 422,
+  code: string,
+  error: string,
+) {
   return c.json({ error, code }, status);
 }
