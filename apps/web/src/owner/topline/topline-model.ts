@@ -182,5 +182,5 @@ export function weeklyTrendThrough(
 
 export function weeklyTrendNote(through: string | null, latestEnd: string | null): string | null {
   if (!through || !latestEnd || through >= latestEnd) return null;
-  return `full Mon–Sun weeks both apps have paid, to ${shortDay(through)}`;
+  return `full weeks both apps paid, to ${shortDay(through)}`;
 }
