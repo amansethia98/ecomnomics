@@ -27,7 +27,7 @@ import { PlatformDot } from "./marks";
 export const OWNER_SCREENS = [
   { id: "home", icon: Home },
   { id: "overview", icon: TrendingUp, group: "metrics" },
-  { id: "sales", icon: TrendingUp, group: "metrics" },
+  { id: "topline", icon: TrendingUp, group: "metrics" },
   { id: "customers", icon: Users, group: "metrics" },
   { id: "ads-offers", icon: Megaphone, group: "metrics" },
   { id: "kitchen", icon: ChefHat, group: "metrics" },
@@ -51,7 +51,7 @@ export function useScreenLabels(): Record<OwnerScreenId, string> {
   return {
     home: t`Home`,
     overview: t`Overview`,
-    sales: t`Sales`,
+    topline: t`Topline`,
     customers: t`Customers & funnel`,
     "ads-offers": t`Ads & offers`,
     kitchen: t`Kitchen`,

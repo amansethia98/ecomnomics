@@ -20,7 +20,7 @@ import { isZomatoComplaintCancellationLine, swiggyChannelCategory } from "./payo
 import { openPayoutWorkbook } from "./payout-workbook.js";
 import { utrLast4 as last4 } from "./utr-last4.js";
 
-export const PAYOUT_PARSER_VERSION = "2026-11-30.payout.8";
+export const PAYOUT_PARSER_VERSION = "2026-12-07.payout.9";
 
 export interface PayoutOrderAmounts {
   grossSalesPaise: number | null;
@@ -71,6 +71,14 @@ export interface ParsedPayoutOrder extends PayoutOrderAmounts {
   recomputedNetPaise: number;
   /** Amounts stored as null because their column was renamed. */
   pendingFields: PayoutPendingField[];
+  /**
+   * Item total on this order line (Zomato `Subtotal (items total)`, Swiggy `Item Total`), kept
+   * for every status. Null when the sheet has no such column or the gross is pending; never 0 for
+   * a missing column.
+   */
+  itemTotalPaise: number | null;
+  /** Packaging on this order line (Zomato `Packaging charge`, Swiggy `Packaging Charges`). Same null rules. */
+  packagingPaise: number | null;
 }
 
 export interface ParsedAdjustment {
@@ -413,6 +421,8 @@ function parseZomato(
       paidAmountPaise: rupeesToPaise(cell(row, paidCol)),
       recomputedNetPaise: recomputed,
       pendingFields: [],
+      itemTotalPaise: subtotalCol == null ? null : subtotal,
+      packagingPaise: packagingCol == null ? null : packaging,
     });
   }
   if (orders.length === 0) {
@@ -713,6 +723,8 @@ function parseSwiggy(
       paidAmountPaise: rupeesToPaise(cell(row, paidCol)),
       recomputedNetPaise: recomputed,
       pendingFields: [],
+      itemTotalPaise: itemCol == null ? null : item,
+      packagingPaise: packagingCol == null ? null : packaging,
     });
   }
   const dated = draft.flatMap((order) => (order.orderDate ? [order.orderDate] : []));
@@ -961,6 +973,10 @@ function finish(
     for (const order of orders) {
       order.pendingFields = pendingFields;
       for (const field of pendingFields) order[field] = null;
+      if (pendingFields.includes("grossSalesPaise")) {
+        order.itemTotalPaise = null;
+        order.packagingPaise = null;
+      }
     }
     totals.pendingFields = pendingFields;
     for (const field of pendingFields) clearCycleField(totals, field);
