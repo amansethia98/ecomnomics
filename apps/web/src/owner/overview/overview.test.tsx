@@ -99,8 +99,7 @@ it("tapping a top-row card selects it and switches Trends, and so does the switc
 
 it("hides every change line when comparison is off", () => {
   const host = render(<OverviewScreen data={overviewFixture()} compareDefault="off" />);
-  expect(host.textContent).not.toContain("vs last period");
-  expect(host.textContent).not.toContain("vs last week");
+  expect(host.textContent).not.toContain("vs prev");
   expect(host.querySelector(".ch")).toBeNull();
 });
 
