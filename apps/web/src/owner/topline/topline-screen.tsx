@@ -26,6 +26,7 @@ import {
 import type { OverviewSidebarLinks } from "../overview/overview-screen";
 import { OverviewSidebar } from "../overview/overview-screen";
 import {
+  pairedWeekly,
   panelSubtitle,
   panelTotals,
   partialMonthNote,
@@ -34,8 +35,7 @@ import {
   shortWeek,
   toplineNote,
   weekChip,
-  weeklyTrendNote,
-  weeklyTrendThrough,
+  weeklyPairingNote,
 } from "./topline-model";
 
 export type ToplinePlatform = "all" | ToplineApp;
@@ -145,22 +145,23 @@ export function ToplineScreen({
       ? data.outlets
       : data.outlets.filter((item) => shownOutletIds.includes(item.id));
   const appsShown = scoped.apps.map((app) => app.platform);
-  const weekThrough = weeklyTrendThrough(scoped.apps, data.historyThrough);
-  const through = grain === "week" ? weekThrough : data.historyThrough;
-  const grainRange = through ? trendGrainRange(grain, through) : null;
-  const trendDaily = grainRange
-    ? sliceDaily(scoped.history, grainRange.from, grainRange.toInclusive)
-    : [];
-  const latestEnd =
-    scoped.apps
-      .flatMap((app) => (app.latestPaidWeek ? [app.latestPaidWeek.toInclusive] : []))
-      .sort()
-      .at(-1) ?? null;
-  const partial =
-    grain === "month" ? partialMonthNote(through) : weeklyTrendNote(weekThrough, latestEnd);
+  const weekly = useMemo(
+    () => pairedWeekly(scoped.history, scoped.apps),
+    [scoped.history, scoped.apps],
+  );
+  const through = grain === "week" ? weekly.end : data.historyThrough;
+  const grainRange = through && grain === "month" ? trendGrainRange(grain, through) : null;
+  const trendDaily =
+    grain === "week"
+      ? weekly.daily
+      : grainRange
+        ? sliceDaily(scoped.history, grainRange.from, grainRange.toInclusive)
+        : [];
+  const partial = grain === "month" ? partialMonthNote(through) : null;
+  const pairingNote = grain === "week" && weekly.paired ? weeklyPairingNote(scoped.apps) : null;
   const subtitle = [
     METRIC_NAME[metric],
-    grain === "week" ? "Weekly view" : "Monthly view",
+    grain === "week" ? "Weekly view · payout weeks" : "Monthly view",
     ...(partial ? [partial] : []),
   ].join(" · ");
   const latestChip = weekChip(scoped.apps, "latestPaidWeek");
@@ -446,6 +447,8 @@ export function ToplineScreen({
                   asOf={through}
                   compareOff
                   platform={platform}
+                  weekLabelShiftDays={weekly.labelShiftDays}
+                  leadingGaps={weekly.gaps}
                 />
               ) : (
                 <div className="empty" data-testid="trend-empty">
@@ -453,6 +456,11 @@ export function ToplineScreen({
                   <i className="odot" />
                 </div>
               )}
+              {pairingNote ? (
+                <p className="tl-pairing-note" data-testid="trend-pairing-note">
+                  {pairingNote}
+                </p>
+              ) : null}
             </div>
             {scoped.apps.length > 0 ? (
               <div className="panel" data-testid="platform-split">

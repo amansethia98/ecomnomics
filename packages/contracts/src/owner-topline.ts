@@ -144,8 +144,9 @@ export const TOPLINE_CARD_DEFS: ReadonlyArray<{
   },
   {
     key: "packaging_pct",
-    label: "Packaging / Order Value",
-    tooltip: "Total packaging charge as a share of Gross Order Value.",
+    label: "Packaging % of Item Total",
+    tooltip:
+      "Total packaging charge as a share of the item total (Gross Order Value minus packaging) on delivered orders. Not a share of Gross Order Value.",
     unit: "pct",
   },
 ];
@@ -196,7 +197,8 @@ export function toplineStats(orders: readonly ToplineOrder[]): ToplineStats {
     minPaise: count > 0 ? Math.min(...values) : null,
     medianPaise: medianPaise(values),
     packagingPaise: packaging,
-    packagingPct: packaging != null && gov > 0 ? (packaging / gov) * 100 : null,
+    packagingPct:
+      packaging != null && gov - packaging > 0 ? (packaging / (gov - packaging)) * 100 : null,
   };
 }
 

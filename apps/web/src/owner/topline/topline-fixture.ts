@@ -70,6 +70,8 @@ function historyPoints(
   outletIds: string[],
   apps: readonly ToplineApp[],
   through: string,
+  latest: Partial<Record<ToplineApp, { from: string; toInclusive: string }>>,
+  current: readonly ToplineOrder[],
 ): OverviewPoint[] {
   const rand = seeded(42);
   const points: OverviewPoint[] = [];
@@ -92,6 +94,27 @@ function historyPoints(
         swiggy: { salesPaise: 0, orders: 0 },
       };
       for (const app of apps) {
+        // Each app has history only through its own latest paid week.
+        const end = latest[app]?.toInclusive;
+        if (end && day > end) continue;
+        const week = latest[app];
+        if (week && day >= week.from) {
+          // The latest paid week is the cards' week: spread its delivered orders over its 7 days.
+          const mine = current.filter(
+            (order) => order.platform === app && order.outletId === outletId,
+          );
+          const dayIndex = Math.round((Date.parse(day) - Date.parse(week.from)) / 86_400_000);
+          const share = (total: number) =>
+            Math.floor(total / 7) + (dayIndex === 6 ? total - Math.floor(total / 7) * 7 : 0);
+          const orders = share(mine.length);
+          const sales = share(mine.reduce((sum, order) => sum + order.valuePaise, 0));
+          row[app] = { salesPaise: sales, orders };
+          row.salesPaise += sales;
+          row.orders += orders;
+          point[app].salesPaise += sales;
+          point[app].orders += orders;
+          continue;
+        }
         const orders = Math.round(
           (app === "zomato" ? 29 : 27) * wave * (1 - index * 0.025) * (0.85 + rand() * 0.3),
         );
@@ -177,7 +200,19 @@ export function toplineFixture(options: ToplineFixtureOptions = {}): ToplineData
     apps: weeks,
     current,
     previous: options.zeroOrders ? [] : previous,
-    history: through && !options.zeroOrders ? historyPoints(ids, paidApps, through) : [],
+    history:
+      through && !options.zeroOrders
+        ? historyPoints(
+            ids,
+            paidApps,
+            through,
+            {
+              zomato: weeks.find((week) => week.platform === "zomato")?.latestPaidWeek ?? undefined,
+              swiggy: weeks.find((week) => week.platform === "swiggy")?.latestPaidWeek ?? undefined,
+            },
+            current,
+          )
+        : [],
     historyThrough: through,
     mealtime: apps.includes("zomato")
       ? {

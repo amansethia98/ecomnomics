@@ -11,6 +11,8 @@ export type OverviewBucket = {
   start: string;
   end: string;
   part: false | "week" | "month";
+  /** A slot on the axis where this line has no data yet (not zero). Left unplotted. */
+  gap?: boolean;
 };
 
 function addDays(iso: string, days: number): string {
@@ -313,7 +315,7 @@ export type PlotPoint = { x: number; y: number; part: boolean };
  * current one) only the first min(lengths) are plotted. Nothing falls back to x = 0.
  */
 export function alignedPoints(
-  buckets: readonly { value: number; part: false | "week" | "month" }[],
+  buckets: readonly { value: number; part: false | "week" | "month"; gap?: boolean }[],
   xs: readonly number[],
   yOf: (value: number) => number,
 ): PlotPoint[] {
@@ -322,7 +324,7 @@ export function alignedPoints(
   for (let index = 0; index < count; index += 1) {
     const bucket = buckets[index];
     const x = xs[index];
-    if (!bucket || x === undefined) continue;
+    if (!bucket || x === undefined || bucket.gap) continue;
     out.push({ x, y: yOf(bucket.value), part: bucket.part !== false });
   }
   return out;

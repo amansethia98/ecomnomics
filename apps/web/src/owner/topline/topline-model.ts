@@ -162,25 +162,125 @@ export function partialMonthNote(historyThrough: string | null): string | null {
   return `${shortDay(historyThrough).split(" ")[1]} is partial (paid to ${shortDay(historyThrough)})`;
 }
 
+const DAY = 86_400_000;
+const isoMs = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
+const isoPlus = (iso: string, days: number) =>
+  new Date(isoMs(iso) + days * DAY).toISOString().slice(0, 10);
+const WEEKS_SHOWN = 9;
+
+export type PairedWeekly = {
+  /** Daily points laid onto Monday-based weeks, one frame week per Zomato (reference) payout week. */
+  daily: OverviewPoint[];
+  /** The last frame day, for the chart's as-of. Null when no app has a paid week. */
+  end: string | null;
+  /** Days to subtract from frame dates to get the real reference-week dates (for axis labels). */
+  labelShiftDays: number;
+  /** Leading weeks with no data for a line. Total is out for any week an app in view has not paid. */
+  gaps: { total: number; zomato: number; swiggy: number };
+  /** Which app the axis weeks belong to. */
+  axisApp: ToplineApp | null;
+  /** Both apps in view, so each point pairs two different weeks. */
+  paired: boolean;
+};
+
 /**
- * Where the Weekly trend ends: the last Monday–Sunday week every app in view has fully paid.
- * Zomato and Swiggy pay on different week edges, so running each app to its own latest week
- * would leave one app's last bar a day short and look like a drop.
+ * Weekly trend by payout week: each app's own weeks (its latest paid week, then 7 days back at a
+ * time) are laid side by side, so a point is a full week for both apps, the same pairing the
+ * cards use (Zomato 23–29 Nov with Swiggy 22–28 Nov). The axis is the Zomato week, or the one
+ * app's own week when only one is in view.
  */
-export function weeklyTrendThrough(
+export function pairedWeekly(
+  history: readonly OverviewPoint[],
   apps: ToplineData["apps"],
-  historyThrough: string | null,
-): string | null {
-  const ends = apps.flatMap((app) => (app.latestPaidWeek ? [app.latestPaidWeek.toInclusive] : []));
-  const end = ends.sort()[0] ?? historyThrough;
-  if (!end) return null;
-  const day = new Date(`${end}T00:00:00Z`).getUTCDay(); // 0 = Sunday
-  const back = day === 0 ? 0 : day;
-  const sunday = new Date(Date.parse(`${end}T00:00:00Z`) - back * 86_400_000);
-  return sunday.toISOString().slice(0, 10);
+): PairedWeekly {
+  const paid = apps.filter((app) => app.latestPaidWeek);
+  const ref = paid.find((app) => app.platform === "zomato") ?? paid[0];
+  const refWeek = ref?.latestPaidWeek;
+  if (!ref || !refWeek) {
+    return {
+      daily: [],
+      end: null,
+      labelShiftDays: 0,
+      gaps: { total: 0, zomato: 0, swiggy: 0 },
+      axisApp: null,
+      paired: false,
+    };
+  }
+  // The chart's weeks run Monday to Sunday: move the frame onto Monday and label it back.
+  const weekday = (new Date(isoMs(refWeek.from)).getUTCDay() + 6) % 7;
+  const shift = weekday <= 3 ? -weekday : 7 - weekday;
+  const frameStart = isoPlus(refWeek.from, shift - 7 * (WEEKS_SHOWN - 1));
+  const byDate = new Map(history.map((point) => [point.date, point]));
+  const offsetOf = (platform: ToplineApp): number | null => {
+    const week = paid.find((app) => app.platform === platform)?.latestPaidWeek;
+    return week ? Math.round((isoMs(week.from) - isoMs(refWeek.from)) / DAY) : null;
+  };
+  const offsets = { zomato: offsetOf("zomato"), swiggy: offsetOf("swiggy") };
+  const source = (platform: ToplineApp, frameDay: string) => {
+    const offset = offsets[platform];
+    return offset == null ? undefined : byDate.get(isoPlus(frameDay, -shift + offset));
+  };
+  const daily: OverviewPoint[] = [];
+  for (let i = 0; i < 7 * WEEKS_SHOWN; i += 1) {
+    const date = isoPlus(frameStart, i);
+    const z = source("zomato", date);
+    const sw = source("swiggy", date);
+    const zomato = z?.zomato ?? ZERO;
+    const swiggy = sw?.swiggy ?? ZERO;
+    const outlets: NonNullable<OverviewPoint["outlets"]> = {};
+    for (const id of new Set([
+      ...Object.keys(z?.outlets ?? {}),
+      ...Object.keys(sw?.outlets ?? {}),
+    ])) {
+      const zo = z?.outlets?.[id]?.zomato ?? ZERO;
+      const so = sw?.outlets?.[id]?.swiggy ?? ZERO;
+      outlets[id] = {
+        salesPaise: zo.salesPaise + so.salesPaise,
+        orders: zo.orders + so.orders,
+        zomato: zo,
+        swiggy: so,
+      };
+    }
+    daily.push({
+      date,
+      salesPaise: zomato.salesPaise + swiggy.salesPaise,
+      orders: zomato.orders + swiggy.orders,
+      zomato,
+      swiggy,
+      outlets,
+    });
+  }
+  const weekOrders = (platform: ToplineApp, week: number) =>
+    daily.slice(week * 7, week * 7 + 7).reduce((sum, point) => sum + point[platform].orders, 0);
+  const firstWeek = (platform: ToplineApp) => {
+    if (offsets[platform] == null) return WEEKS_SHOWN;
+    for (let week = 0; week < WEEKS_SHOWN; week += 1)
+      if (weekOrders(platform, week) > 0) return week;
+    return WEEKS_SHOWN;
+  };
+  const starts = { zomato: firstWeek("zomato"), swiggy: firstWeek("swiggy") };
+  const inView = paid.map((app) => starts[app.platform]);
+  const first = Math.min(...inView, WEEKS_SHOWN - 1);
+  const trimmed = daily.slice(first * 7);
+  const gapOf = (platform: ToplineApp) => Math.min(starts[platform] - first, WEEKS_SHOWN - first);
+  return {
+    daily: trimmed,
+    end: trimmed.at(-1)?.date ?? null,
+    labelShiftDays: -shift,
+    gaps: {
+      total: Math.max(...inView.map((start) => start - first), 0),
+      zomato: gapOf("zomato"),
+      swiggy: gapOf("swiggy"),
+    },
+    axisApp: ref.platform,
+    paired: paid.length > 1,
+  };
 }
 
-export function weeklyTrendNote(through: string | null, latestEnd: string | null): string | null {
-  if (!through || !latestEnd || through >= latestEnd) return null;
-  return `full weeks both apps paid, to ${shortDay(through)}`;
+/** The line under the weekly chart that says how its points pair the two apps' weeks. */
+export function weeklyPairingNote(apps: ToplineData["apps"]): string | null {
+  const z = apps.find((app) => app.platform === "zomato")?.latestPaidWeek;
+  const s = apps.find((app) => app.platform === "swiggy")?.latestPaidWeek;
+  if (!z || !s) return null;
+  return `Each point pairs a Zomato payout week with the Swiggy week paid with it, e.g. Zomato ${shortWeek(z)} with Swiggy ${shortWeek(s)}. The axis shows the Zomato week.`;
 }

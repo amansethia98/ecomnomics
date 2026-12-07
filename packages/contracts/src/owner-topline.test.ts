@@ -66,12 +66,23 @@ describe("Topline stats", () => {
   it("sums real packaging and its share; any unknown packaging leaves both empty", () => {
     expect(toplineStats([order(10_000, 500), order(30_000, 1_500)])).toMatchObject({
       packagingPaise: 2_000,
-      packagingPct: 5,
+      // 2,000 over the item total (40,000 - 2,000), not over the 40,000 gross.
+      packagingPct: (2_000 / 38_000) * 100,
     });
     expect(toplineStats([order(10_000, 500), order(30_000, null)])).toMatchObject({
       packagingPaise: null,
       packagingPct: null,
     });
+  });
+
+  it("pins the packaging % denominator to the item total (₹33,988 of ₹7,47,256 is 4.5%, not 4.4%)", () => {
+    // Gross ₹7,81,244 = item ₹7,47,256 + packaging ₹33,988, in two orders.
+    const stats = toplineStats([order(78_124_400 - 10_000, 3_398_800 - 400), order(10_000, 400)]);
+    expect(stats.govPaise).toBe(78_124_400);
+    expect(stats.packagingPaise).toBe(3_398_800);
+    expect(stats.packagingPct).toBeCloseTo((3_398_800 / 74_725_600) * 100, 10);
+    expect(Math.round((stats.packagingPct ?? 0) * 10) / 10).toBe(4.5);
+    expect(Math.round((3_398_800 / 78_124_400) * 100 * 10) / 10).toBe(4.4);
   });
 
   it("filters by platform and outlet", () => {

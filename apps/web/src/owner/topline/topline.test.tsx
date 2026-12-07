@@ -8,13 +8,13 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it } from "vitest";
 import { toplineFixture } from "./topline-fixture";
 import {
+  pairedWeekly,
   panelTotals,
   partialMonthNote,
   scopeTopline,
   shortWeek,
   toplineNote,
-  weeklyTrendNote,
-  weeklyTrendThrough,
+  weeklyPairingNote,
 } from "./topline-model";
 import { ToplineScreen } from "./topline-screen";
 
@@ -52,7 +52,7 @@ describe("Topline screen", () => {
       "Min Order Value",
       "Median Order Value",
       "Total Packaging Charge",
-      "Packaging / Order Value",
+      "Packaging % of Item Total",
     ]);
     const stats = toplineStats(data.current);
     expect(text(host, "[data-card=orders] .v")).toBe(stats.orders.toLocaleString("en-IN"));
@@ -159,26 +159,84 @@ it("keeps the figures on screen while the outlet picker is cleared", () => {
 });
 
 describe("Topline model", () => {
-  it("ends the Weekly trend at the last full Mon–Sun week every app has paid", () => {
-    const week = (from: string, toInclusive: string) => ({ from, toInclusive });
-    const apps = [
-      {
-        platform: "zomato" as const,
-        latestPaidWeek: week("2026-11-23", "2026-11-29"),
-        previousPaidWeek: null,
-        pendingWeek: null,
-      },
-      {
-        platform: "swiggy" as const,
-        latestPaidWeek: week("2026-11-22", "2026-11-28"),
-        previousPaidWeek: null,
-        pendingWeek: null,
-      },
+  it("pairs each app's own payout weeks, and the last point equals the cards", () => {
+    const data = toplineFixture();
+    const weekly = pairedWeekly(data.history, data.apps);
+    expect(weekly.axisApp).toBe("zomato");
+    expect(weekly.paired).toBe(true);
+    expect(weekly.daily).toHaveLength(63);
+    // Zomato 16–22 Nov pairs with Swiggy 15–21 Nov: the frame's last week is the cards' week.
+    const last = weekly.daily.slice(-7);
+    expect(last[0]?.date).toBe("2026-11-16");
+    const gov = last.reduce((sum, point) => sum + point.salesPaise, 0);
+    expect(gov).toBe(toplineStats(data.current).govPaise);
+    const zomato = last.reduce((sum, point) => sum + point.zomato.salesPaise, 0);
+    expect(zomato).toBe(toplineStats(data.current.filter((o) => o.platform === "zomato")).govPaise);
+    const swiggy = last.reduce((sum, point) => sum + point.swiggy.salesPaise, 0);
+    expect(swiggy).toBe(toplineStats(data.current.filter((o) => o.platform === "swiggy")).govPaise);
+    expect(weekly.gaps).toEqual({ total: 0, zomato: 0, swiggy: 0 });
+    expect(weeklyPairingNote(data.apps)).toContain("Zomato 16–22 Nov with Swiggy 15–21 Nov");
+  });
+
+  it("shows the screen's last weekly point as the Gross Order Value card", () => {
+    const data = toplineFixture();
+    const host = render(<ToplineScreen data={data} />);
+    const legend = [
+      ...host.querySelectorAll("[data-testid=chart-legend] [data-testid=scrub-value]"),
     ];
-    expect(weeklyTrendThrough(apps as never, "2026-11-29")).toBe("2026-11-22");
-    expect(weeklyTrendThrough(apps.slice(0, 1) as never, "2026-11-29")).toBe("2026-11-29");
-    expect(weeklyTrendNote("2026-11-22", "2026-11-29")).toContain("to 22 Nov");
-    expect(weeklyTrendNote("2026-11-29", "2026-11-29")).toBeNull();
+    expect(legend[0]?.textContent).toBe(text(host, "[data-card=gov] .v"));
+    expect(text(host, "[data-testid=trend-subtitle]")).toContain("Weekly view · payout weeks");
+    expect(text(host, "[data-testid=trend-pairing-note]")).toContain("axis shows the Zomato week");
+  });
+
+  it("a single app uses its own weeks only, with no pairing note", () => {
+    const data = toplineFixture();
+    const swiggyOnly = { ...data, apps: data.apps.filter((a) => a.platform === "swiggy") };
+    const weekly = pairedWeekly(swiggyOnly.history, swiggyOnly.apps);
+    expect(weekly.axisApp).toBe("swiggy");
+    expect(weekly.paired).toBe(false);
+    expect(weekly.daily.slice(-7).reduce((s, p) => s + p.swiggy.salesPaise, 0)).toBe(
+      toplineStats(data.current.filter((o) => o.platform === "swiggy")).govPaise,
+    );
+    // Swiggy's week is Sunday to Saturday: labels are moved back one day from the Monday frame.
+    expect(weekly.labelShiftDays).toBe(-1);
+    expect(weeklyPairingNote(swiggyOnly.apps)).toBeNull();
+  });
+
+  it("leaves Total out of a week only one app has paid", () => {
+    const data = toplineFixture();
+    // Swiggy has nothing before 1 Nov: the first frame weeks are Zomato only.
+    const history = data.history.map((point) =>
+      point.date < "2026-11-01"
+        ? {
+            ...point,
+            salesPaise: point.zomato.salesPaise,
+            orders: point.zomato.orders,
+            swiggy: { salesPaise: 0, orders: 0 },
+          }
+        : point,
+    );
+    const weekly = pairedWeekly(history, data.apps);
+    expect(weekly.gaps.swiggy).toBeGreaterThan(0);
+    expect(weekly.gaps.total).toBe(weekly.gaps.swiggy);
+    expect(weekly.gaps.zomato).toBe(0);
+  });
+
+  it("packaging % divides by the item total, not Gross Order Value", () => {
+    const orders = [
+      { outletId: "a", platform: "zomato" as const, valuePaise: 10_500, packagingPaise: 500 },
+      { outletId: "a", platform: "zomato" as const, valuePaise: 21_000, packagingPaise: 1_000 },
+    ];
+    const stats = toplineStats(orders);
+    // 1,500 / (31,500 - 1,500) = 5%. Over gross it would be 4.76%.
+    expect(stats.packagingPct).toBeCloseTo(5, 10);
+    const host = render(<ToplineScreen data={toplineFixture()} />);
+    const now = toplineStats(toplineFixture().current);
+    expect(now.packagingPct).toBeCloseTo(
+      ((now.packagingPaise ?? 0) / (now.govPaise - (now.packagingPaise ?? 0))) * 100,
+      10,
+    );
+    expect(text(host, "[data-card=packaging_pct] .t")).toBe("Packaging % of Item Total");
   });
 
   it("scopes orders and trend points to one platform and some outlets", () => {
