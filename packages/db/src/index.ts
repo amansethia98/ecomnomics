@@ -61,6 +61,7 @@ export * from "./owner-overview.js";
 export * from "./owner-overview-assemble.js";
 export * from "./page-shares.js";
 export * from "./payout-estimates.js";
+export * from "./payout-parts-backfill.js";
 export * from "./payout-reports.js";
 export * from "./platform-admin.js";
 export * from "./platform-admin-role.js";
