@@ -401,7 +401,7 @@ describe("round 4 · 7. platform comparison gives a missing figure a reason", ()
     expect(reasons("ad_spend_paise")).toBe("— No Swiggy ad spend data yet");
     expect(reasons("payout_pct")).toBe("— No settled payouts for Swiggy yet");
     // A bare dash with no reason never appears.
-    expect(host.querySelectorAll(".owner-dash:not(button)")).toHaveLength(0);
+    expect(host.querySelectorAll(".owner-empty-dash:not(button)")).toHaveLength(0);
     // Larger labels, and the cells share one auto-fitting grid.
     expect(host.querySelector("dt")?.className).toContain("text-body");
     expect(host.querySelector("dt")?.className).not.toContain("text-label");
