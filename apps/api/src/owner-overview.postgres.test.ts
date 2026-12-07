@@ -904,7 +904,8 @@ describePostgres("live Overview (PostgreSQL)", () => {
       govPaise: 100_000,
       orders: 2,
       packagingPaise: 5_000,
-      packagingPct: 5,
+      // 5,000 over the item total (100,000 - 5,000).
+      packagingPct: (5_000 / 95_000) * 100,
     });
     const one = await topline(`outletIds=${outlet.one}`);
     expect(toplineStats(one.current)).toMatchObject({ govPaise: 90_000, orders: 2 });
