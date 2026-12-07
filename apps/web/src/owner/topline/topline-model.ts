@@ -161,3 +161,26 @@ export function partialMonthNote(historyThrough: string | null): string | null {
   if (day === last) return null;
   return `${shortDay(historyThrough).split(" ")[1]} is partial (paid to ${shortDay(historyThrough)})`;
 }
+
+/**
+ * Where the Weekly trend ends: the last Monday–Sunday week every app in view has fully paid.
+ * Zomato and Swiggy pay on different week edges, so running each app to its own latest week
+ * would leave one app's last bar a day short and look like a drop.
+ */
+export function weeklyTrendThrough(
+  apps: ToplineData["apps"],
+  historyThrough: string | null,
+): string | null {
+  const ends = apps.flatMap((app) => (app.latestPaidWeek ? [app.latestPaidWeek.toInclusive] : []));
+  const end = ends.sort()[0] ?? historyThrough;
+  if (!end) return null;
+  const day = new Date(`${end}T00:00:00Z`).getUTCDay(); // 0 = Sunday
+  const back = day === 0 ? 0 : day;
+  const sunday = new Date(Date.parse(`${end}T00:00:00Z`) - back * 86_400_000);
+  return sunday.toISOString().slice(0, 10);
+}
+
+export function weeklyTrendNote(through: string | null, latestEnd: string | null): string | null {
+  if (!through || !latestEnd || through >= latestEnd) return null;
+  return `full Mon–Sun weeks both apps have paid, to ${shortDay(through)}`;
+}

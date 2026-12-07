@@ -13,6 +13,8 @@ import {
   scopeTopline,
   shortWeek,
   toplineNote,
+  weeklyTrendNote,
+  weeklyTrendThrough,
 } from "./topline-model";
 import { ToplineScreen } from "./topline-screen";
 
@@ -103,7 +105,7 @@ describe("Topline screen", () => {
       (b) => b.textContent,
     );
     expect(grains).toEqual(["Weekly", "Monthly"]);
-    expect(text(host, "[data-testid=trend-subtitle]")).toContain("Weekly view (payout weeks)");
+    expect(text(host, "[data-testid=trend-subtitle]")).toContain("Weekly view");
     const monthly = [...host.querySelectorAll("button")].find((b) => b.textContent === "Monthly");
     act(() => monthly?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
     expect(text(host, "[data-testid=trend-subtitle]")).toContain("Nov is partial (paid to 22 Nov)");
@@ -157,6 +159,28 @@ it("keeps the figures on screen while the outlet picker is cleared", () => {
 });
 
 describe("Topline model", () => {
+  it("ends the Weekly trend at the last full Mon–Sun week every app has paid", () => {
+    const week = (from: string, toInclusive: string) => ({ from, toInclusive });
+    const apps = [
+      {
+        platform: "zomato" as const,
+        latestPaidWeek: week("2026-11-23", "2026-11-29"),
+        previousPaidWeek: null,
+        pendingWeek: null,
+      },
+      {
+        platform: "swiggy" as const,
+        latestPaidWeek: week("2026-11-22", "2026-11-28"),
+        previousPaidWeek: null,
+        pendingWeek: null,
+      },
+    ];
+    expect(weeklyTrendThrough(apps as never, "2026-11-29")).toBe("2026-11-22");
+    expect(weeklyTrendThrough(apps.slice(0, 1) as never, "2026-11-29")).toBe("2026-11-29");
+    expect(weeklyTrendNote("2026-11-22", "2026-11-29")).toContain("to 22 Nov");
+    expect(weeklyTrendNote("2026-11-29", "2026-11-29")).toBeNull();
+  });
+
   it("scopes orders and trend points to one platform and some outlets", () => {
     const data = toplineFixture({ outlets: 3 });
     const zomato = scopeTopline(data, { platform: "zomato", outletIds: null });

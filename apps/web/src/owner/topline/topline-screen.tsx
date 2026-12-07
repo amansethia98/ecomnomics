@@ -34,6 +34,8 @@ import {
   shortWeek,
   toplineNote,
   weekChip,
+  weeklyTrendNote,
+  weeklyTrendThrough,
 } from "./topline-model";
 
 export type ToplinePlatform = "all" | ToplineApp;
@@ -143,15 +145,22 @@ export function ToplineScreen({
       ? data.outlets
       : data.outlets.filter((item) => shownOutletIds.includes(item.id));
   const appsShown = scoped.apps.map((app) => app.platform);
-  const through = data.historyThrough;
+  const weekThrough = weeklyTrendThrough(scoped.apps, data.historyThrough);
+  const through = grain === "week" ? weekThrough : data.historyThrough;
   const grainRange = through ? trendGrainRange(grain, through) : null;
   const trendDaily = grainRange
     ? sliceDaily(scoped.history, grainRange.from, grainRange.toInclusive)
     : [];
-  const partial = grain === "month" ? partialMonthNote(through) : null;
+  const latestEnd =
+    scoped.apps
+      .flatMap((app) => (app.latestPaidWeek ? [app.latestPaidWeek.toInclusive] : []))
+      .sort()
+      .at(-1) ?? null;
+  const partial =
+    grain === "month" ? partialMonthNote(through) : weeklyTrendNote(weekThrough, latestEnd);
   const subtitle = [
     METRIC_NAME[metric],
-    grain === "week" ? "Weekly view (payout weeks)" : "Monthly view",
+    grain === "week" ? "Weekly view" : "Monthly view",
     ...(partial ? [partial] : []),
   ].join(" · ");
   const latestChip = weekChip(scoped.apps, "latestPaidWeek");
