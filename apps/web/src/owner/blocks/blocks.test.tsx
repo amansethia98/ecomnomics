@@ -426,7 +426,9 @@ describe("week table, sparkline and chart", () => {
     const late = reasonIn("orders_ratio_demo:2026-01-18", "orders_ratio_demo:swiggy");
     expect(late?.getAttribute("aria-label")).toContain("arrives");
     // A platform with every figure has no dash at all.
-    expect(host.querySelector("[data-line='orders_ratio_demo:zomato'] .owner-dash")).toBeNull();
+    expect(
+      host.querySelector("[data-line='orders_ratio_demo:zomato'] .owner-empty-dash"),
+    ).toBeNull();
     // Hover shows the reason as a tooltip; Escape closes it.
     expect(host.querySelector("[role='tooltip']")).toBeNull();
     act(() => {

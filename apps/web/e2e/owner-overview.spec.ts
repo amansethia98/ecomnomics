@@ -69,4 +69,12 @@ test.describe("owner overview", () => {
     await expect(page.getByTestId("outlet-picker-menu")).toContainText("Cedar Lane");
     await expect(page.locator("[data-outlet-row]")).toHaveCount(1);
   });
+
+  test("the Overview page root stays at full opacity", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/owner-overview");
+    const root = page.getByTestId("owner-overview");
+    await expect(root).toBeVisible();
+    await expect(root).toHaveCSS("opacity", "1");
+  });
 });

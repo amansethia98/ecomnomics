@@ -31,6 +31,8 @@ vi.mock("@lingui/react", () => ({
 
 import { overviewFixture } from "./overview-fixture";
 import { OverviewScreen } from "./overview-screen";
+import "../owner.css";
+import "../owner-dash.css";
 
 let root: Root | null = null;
 
@@ -482,4 +484,16 @@ it("keeps Daily compare and the selected 7-day subtitle", () => {
   );
   expect(host.querySelector(".leg")?.textContent).toMatch(/Last period/);
   expect(host.querySelectorAll("circle[data-series=compare]").length).toBeGreaterThan(0);
+});
+
+it("keeps the Overview page root at full opacity inside the owner frame", () => {
+  const host = render(
+    <div className="ecomnomics">
+      <OverviewScreen data={overviewFixture()} showSidebar />
+    </div>,
+  );
+  const root = host.querySelector("[data-testid=owner-overview]");
+  expect(root).not.toBeNull();
+  expect(root?.className).toContain("owner-dash");
+  expect(getComputedStyle(root as HTMLElement).opacity).toBe("1");
 });
