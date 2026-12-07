@@ -8,8 +8,10 @@ import {
   OwnerMetricsQuerySchema,
   OwnerOverviewQuerySchema,
   OwnerProfilePatchSchema,
+  OwnerToplineQuerySchema,
   overviewLiveEnabled,
   ownerMetricsErrorMessage,
+  TOPLINE_LIVE_OFF_CODE,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -27,6 +29,7 @@ import {
   readOwnerProfileForMember,
   readPaymentsForMember,
   readRatingsForMember,
+  readToplineForMember,
   saveLicenceForMember,
   snoozeOpsAlertForMember,
   updateOwnerProfileForMember,
@@ -254,6 +257,32 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
       });
       const today = options.overviewToday?.();
       const result = await readOverviewForMember(
+        options.prisma,
+        session.userId,
+        restaurantId,
+        query,
+        ...(today ? [today] : []),
+      );
+      return c.json(result);
+    } catch (error) {
+      return ownerFailure(c, error);
+    }
+  });
+  // Topline shares the live switch with Overview: both read the same restaurant's live rows.
+  app.get("/api/v1/restaurants/:restaurantId/topline", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    if (!overviewLiveEnabled(options.overviewLiveRestaurants, restaurantId)) {
+      return ownerError(c, 409, TOPLINE_LIVE_OFF_CODE, "Live Topline is not switched on yet.");
+    }
+    try {
+      const query = OwnerToplineQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+      });
+      const today = options.overviewToday?.();
+      const result = await readToplineForMember(
         options.prisma,
         session.userId,
         restaurantId,

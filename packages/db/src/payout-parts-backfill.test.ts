@@ -99,7 +99,8 @@ describe("payout parts backfill", () => {
     // Cancelled orders keep their real item total; the delivered-only filter leaves them out.
     expect(written?.itemTotalPaise).toBe(cancelled?.itemTotalPaise);
     for (const order of parsed.filter((item) => item.orderStatus === "DELIVERED")) {
-      expect((order.itemTotalPaise ?? 0) + (order.packagingPaise ?? 0)).toBe(order.grossSalesPaise);
+      const row = rows.find((item) => item.platformOrderId === order.platformOrderId);
+      expect((order.itemTotalPaise ?? 0) + (order.packagingPaise ?? 0)).toBe(row?.grossSalesPaise);
     }
   });
 
