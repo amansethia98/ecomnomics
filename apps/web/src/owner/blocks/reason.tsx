@@ -63,7 +63,7 @@ export function Dash({ reason }: { reason?: string }) {
   }, [visible]);
   if (!reason) {
     return (
-      <span className="owner-dash" aria-hidden="true">
+      <span className="owner-empty-dash" aria-hidden="true">
         —
       </span>
     );
@@ -73,7 +73,7 @@ export function Dash({ reason }: { reason?: string }) {
       <button
         ref={ref}
         type="button"
-        className="owner-dash owner-dash-reason"
+        className="owner-empty-dash owner-dash-reason"
         aria-label={`— ${reason}`}
         aria-describedby={visible ? id : undefined}
         aria-expanded={visible}

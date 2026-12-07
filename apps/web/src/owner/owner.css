@@ -298,7 +298,7 @@
   background: var(--owner-swiggy);
 }
 
-.ecomnomics .owner-dash {
+.ecomnomics .owner-empty-dash {
   color: var(--muted-foreground);
   opacity: 0.55;
 }
