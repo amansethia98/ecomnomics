@@ -20,6 +20,49 @@ test.describe("owner overview", () => {
     expect(wide).toBe(false);
   });
 
+  test("card values and changes line up across each row, whatever the title", async ({ page }) => {
+    // Cards that share a row (same top) must put the value, and the change line, at one height.
+    const rowsOf = () =>
+      page.evaluate(() => {
+        const rows = new Map<number, { v: number[]; ch: number[]; chOneLine: boolean }>();
+        for (const card of document.querySelectorAll<HTMLElement>(".owner-dash .card")) {
+          const top = Math.round(card.getBoundingClientRect().top);
+          const row = rows.get(top) ?? { v: [], ch: [], chOneLine: true };
+          const v = card.querySelector(".v")?.getBoundingClientRect().top;
+          const ch = card.querySelector<HTMLElement>(".ch");
+          if (v != null) row.v.push(Math.round(v));
+          if (ch) {
+            row.ch.push(Math.round(ch.getBoundingClientRect().top));
+            row.chOneLine &&= ch.getBoundingClientRect().height < 24;
+          }
+          rows.set(top, row);
+        }
+        return [...rows.values()];
+      });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/owner-overview");
+      await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+      // A very long title in one card must not move any figure.
+      await page.evaluate(() => {
+        const title = document.querySelector(".owner-dash .card[data-card=refunds] .t");
+        if (title) title.textContent = "An extremely long card name that would wrap to many lines";
+      });
+      const rows = await rowsOf();
+      expect(rows.length).toBeGreaterThanOrEqual(2);
+      for (const row of rows) {
+        expect(new Set(row.v).size, `values at ${width}px`).toBe(1);
+        expect(new Set(row.ch).size, `changes at ${width}px`).toBe(1);
+        expect(row.chOneLine, `change on one line at ${width}px`).toBe(true);
+      }
+    }
+    // The full name stays reachable when a title is clamped.
+    await expect(page.locator("[data-card=cancelled_payout] .t")).toHaveAttribute(
+      "title",
+      "Cancelled Order Payout",
+    );
+  });
+
   test("filters, tooltips, card tap, single platform, and empty payout", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-overview");

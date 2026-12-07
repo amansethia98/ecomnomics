@@ -118,7 +118,7 @@ function cards(
     },
     {
       key: "cancelled_payout",
-      label: "Payout for Cancelled Orders",
+      label: "Cancelled Order Payout",
       tooltip: TOOLTIPS.cancelled_payout ?? "",
       basis: "week",
       metricKey: "cancelled_payout_paise",

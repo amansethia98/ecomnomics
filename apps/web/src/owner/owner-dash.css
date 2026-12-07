@@ -209,7 +209,15 @@
   color: #2d4543;
   line-height: 1.35;
   padding-right: 30px;
-  min-height: 18px;
+  /* Always two lines tall, so every value in a row starts at the same height. Longer names are
+     clamped (the full name is in the title tooltip). */
+  height: 2.7em;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
 }
 .owner-dash .card .i {
   position: absolute;
@@ -241,14 +249,20 @@
   font-size: 22px;
   margin-top: 24px;
 }
+/* The title area is always two lines tall, so the headline row needs less gap under it. */
+.owner-dash .g4 .card .v {
+  margin-top: 10px;
+}
 .owner-dash .card .ch {
   font-size: 11.5px;
   color: #47605d;
   margin-top: 8px;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex-wrap: wrap;
+  /* One line only, so the change never pushes anything down; the full text is in the title. */
+  line-height: 1.5;
+  height: 1.5em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .owner-dash .up {
   color: #166534;
@@ -1045,6 +1059,9 @@
   .owner-dash .g5 .card .v {
     font-size: 19px;
     margin-top: 16px;
+  }
+  .owner-dash .g4 .card .v {
+    margin-top: 8px;
   }
   .owner-dash .card .ch {
     font-size: 11px;

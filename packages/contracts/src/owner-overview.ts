@@ -100,7 +100,7 @@ export const OVERVIEW_CARD_DEFS: ReadonlyArray<{
   },
   {
     key: "cancelled_payout",
-    label: "Payout for Cancelled Orders",
+    label: "Cancelled Order Payout",
     tooltip: "What the apps still paid you for orders that were cancelled.",
     basis: "week",
     metricKey: "cancelled_payout_paise",

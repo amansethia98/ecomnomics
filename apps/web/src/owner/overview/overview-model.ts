@@ -218,5 +218,5 @@ export function compareWords(
   noEarlier: boolean,
 ): string {
   if (compareOff || noEarlier) return "";
-  return basis === "week" ? "vs last week" : "vs last period";
+  return basis === "week" ? "vs prev week" : "vs prev";
 }

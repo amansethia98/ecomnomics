@@ -612,12 +612,13 @@ function OverviewCardView({
         <button
           type="button"
           className="card-hit"
+          title={card.label}
           aria-pressed={selected}
           aria-label={card.label}
           onClick={onSelect}
         />
       ) : null}
-      <div className="t">
+      <div className="t" title={card.label}>
         {card.label}
         {card.waiting && !empty ? (
           <i className="odot" style={{ marginLeft: 9 }} title="Latest week not in yet" />
@@ -632,14 +633,16 @@ function OverviewCardView({
         <>
           <div className="v">{formatCardValue(card)}</div>
           {!compareOff && !noEarlier && pct && vs ? (
-            <div className="ch">
+            <div className="ch" title={`${pct} ${vs}`}>
               <span className={tone === "bad" ? "dn" : tone === "good" ? "up" : "flat"}>
                 {changeArrow(changePct(card.value, card.previous))} {pct}
               </span>{" "}
               {vs}
             </div>
           ) : noEarlier && !compareOff ? (
-            <div className="ch">No earlier data to compare</div>
+            <div className="ch" title="No earlier data to compare">
+              No earlier data
+            </div>
           ) : null}
         </>
       )}
