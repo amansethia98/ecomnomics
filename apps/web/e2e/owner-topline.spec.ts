@@ -1,4 +1,27 @@
+import type { Page } from "@playwright/test";
 import { expect, test } from "@playwright/test";
+
+/** Viewport boxes of every KPI card and of Platform Split. */
+async function outsideChartBoxes(page: Page) {
+  return page.evaluate(() => {
+    const box = (el: Element | null) => {
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return {
+        x: +r.x.toFixed(1),
+        y: +r.y.toFixed(1),
+        w: +r.width.toFixed(1),
+        h: +r.height.toFixed(1),
+      };
+    };
+    const cards: Record<string, ReturnType<typeof box>> = {};
+    for (const el of document.querySelectorAll("[data-card]")) {
+      const key = el.getAttribute("data-card");
+      if (key) cards[key] = box(el);
+    }
+    return { cards, platformSplit: box(document.querySelector("[data-testid=platform-split]")) };
+  });
+}
 
 test.describe("owner topline", () => {
   test("lays out the cards and panels at 1280 and does not overflow at 390", async ({ page }) => {
@@ -43,7 +66,16 @@ test.describe("owner topline", () => {
     await page.getByRole("button", { name: "Weekly" }).click();
     const chart = page.getByTestId("chart-box");
     const box = await chart.boundingBox();
-    if (box) await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
+    expect(box).toBeTruthy();
+    const before = await outsideChartBoxes(page);
+    if (box) {
+      for (let i = 0; i <= 10; i++) {
+        await page.mouse.move(box.x + box.width * (0.1 + i * 0.08), box.y + box.height * 0.5);
+        expect(await outsideChartBoxes(page)).toEqual(before);
+      }
+    }
+    await page.mouse.move(10, 10);
+    expect(await outsideChartBoxes(page)).toEqual(before);
   });
 
   test("touch scrub pins on a phone", async ({ browser }) => {
@@ -57,7 +89,34 @@ test.describe("owner topline", () => {
     const chart = page.getByTestId("chart-box");
     await chart.scrollIntoViewIfNeeded();
     const box = await chart.boundingBox();
-    if (box) await page.touchscreen.tap(box.x + box.width * 0.5, box.y + box.height * 0.5);
+    expect(box).toBeTruthy();
+    const before = await outsideChartBoxes(page);
+    if (box) {
+      await page.touchscreen.tap(box.x + box.width * 0.4, box.y + box.height * 0.5);
+      expect(await outsideChartBoxes(page)).toEqual(before);
+      // A horizontal swipe on the plot (not a page pan) across the weeks.
+      await page.evaluate(
+        ({ x0, x1, y }) => {
+          const svg = document.querySelector("[data-testid=chart-box] svg");
+          if (!svg) return;
+          const fire = (type: string, x: number) =>
+            svg.dispatchEvent(
+              new PointerEvent(type, {
+                bubbles: true,
+                pointerType: "touch",
+                clientX: x,
+                clientY: y,
+                pointerId: 1,
+              }),
+            );
+          fire("pointerdown", x0);
+          for (let i = 0; i <= 10; i++) fire("pointermove", x0 + ((x1 - x0) * i) / 10);
+          fire("pointerup", x1);
+        },
+        { x0: box.x + box.width * 0.25, x1: box.x + box.width * 0.8, y: box.y + box.height * 0.5 },
+      );
+      expect(await outsideChartBoxes(page)).toEqual(before);
+    }
     await context.close();
   });
 
