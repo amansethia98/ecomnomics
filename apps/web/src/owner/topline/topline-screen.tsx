@@ -292,7 +292,7 @@ export function ToplineScreen({
                     role="dialog"
                     aria-label="Filters"
                   >
-                    {data.apps.length > 1 ? (
+                    {new Set(data.outlets.flatMap((outlet) => outlet.platforms ?? [])).size > 1 ? (
                       <Segmented
                         label="Platform"
                         options={[

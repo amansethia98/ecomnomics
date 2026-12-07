@@ -134,6 +134,15 @@ describe("Topline screen", () => {
   });
 });
 
+it("keeps the Platform choice after a live answer narrows to one app", () => {
+  const data = toplineFixture();
+  const zomatoOnly = { ...data, apps: data.apps.filter((app) => app.platform === "zomato") };
+  const host = render(<ToplineScreen data={zomatoOnly} />);
+  const filters = host.querySelector("[data-testid=filters-btn]");
+  act(() => filters?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(host.querySelector("#topline-filters")?.textContent).toContain("Platform");
+});
+
 describe("Topline model", () => {
   it("scopes orders and trend points to one platform and some outlets", () => {
     const data = toplineFixture({ outlets: 3 });
