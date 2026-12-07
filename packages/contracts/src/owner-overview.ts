@@ -183,7 +183,7 @@ export const OverviewPointSchema = z.object({
   outlets: z.record(z.string(), OutletSeriesSchema).optional(),
 });
 
-export const OverviewOutletSchema = z.object({
+const OverviewOutletSchema = z.object({
   id: z.string(),
   name: z.string(),
   area: z.string().optional(),

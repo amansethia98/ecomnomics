@@ -661,13 +661,7 @@ function Metric({ label, value, emphasis }: { label: string; value: string; emph
   );
 }
 
-export function OverviewSidebar({
-  current,
-  links,
-}: {
-  current: string;
-  links?: OverviewSidebarLinks;
-}) {
+function OverviewSidebar({ current, links }: { current: string; links?: OverviewSidebarLinks }) {
   const entry = (item: string) => {
     const to = links?.[item];
     const className = item === current ? "it on" : "it";
@@ -707,16 +701,14 @@ export function OverviewSidebar({
 export function OverviewChrome({
   links,
   children,
-  current = "Overview",
 }: {
   links?: OverviewSidebarLinks;
   children: ReactNode;
-  current?: string;
 }) {
   return (
     <div className="owner-dash ecomnomics" data-theme="light" data-testid="owner-overview-chrome">
       <div className="app">
-        <OverviewSidebar current={current} links={links} />
+        <OverviewSidebar current="Overview" links={links} />
         <main>
           <div className="wrap">{children}</div>
         </main>

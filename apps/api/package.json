@@ -14,7 +14,6 @@
     "test": "vitest run --root ../.. apps/api/src",
     "db:migrate": "tsx src/cli/migrate-database.ts",
     "db:seed-labels": "tsx src/cli/seed-labels.ts",
-    "db:backfill-payout-parts": "tsx src/cli/backfill-payout-parts.ts",
     "restaurant:mint-token": "tsx src/cli/mint-restaurant-token.ts",
     "db:deploy": "node --enable-source-maps dist/cli/migrate-database.js",
     "secrets:infisical": "tsx src/cli/secrets-infisical.ts",

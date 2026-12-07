@@ -75,7 +75,7 @@ it("lists the owner screens with a Metrics group", () => {
   expect(OWNER_SCREENS.map((screen) => screen.id)).toEqual([
     "home",
     "overview",
-    "topline",
+    "sales",
     "customers",
     "ads-offers",
     "kitchen",
@@ -242,7 +242,7 @@ it("prefills Custom with the open range's last day", () => {
     <OwnerFrame
       restaurantId="r1"
       profile={profile}
-      screen="topline"
+      screen="sales"
       view={{ ...view, range: "4w", from: "2026-10-26", to: "2026-11-23" }}
       today="2026-11-22"
       onView={() => undefined}
@@ -295,7 +295,7 @@ it("keeps every phone tab inside the bar", () => {
     <OwnerFrame
       restaurantId="r1"
       profile={profile}
-      screen="topline"
+      screen="sales"
       view={view}
       today="2026-11-15"
       onView={() => undefined}
