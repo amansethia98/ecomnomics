@@ -212,11 +212,12 @@ export function rangeForPreset(
   return comparisonRange({ preset, asOf, compare, custom, firstDataDay });
 }
 
-export function compareWords(
-  basis: OverviewBasis,
-  compareOff: boolean,
-  noEarlier: boolean,
-): string {
+export function compareWords(compareOff: boolean, noEarlier: boolean): string {
   if (compareOff || noEarlier) return "";
-  return basis === "week" ? "vs prev week" : "vs prev";
+  return "vs prev";
+}
+
+/** The same words in full, for the hover text on a change line. */
+export function compareWordsFull(basis: OverviewBasis): string {
+  return basis === "week" ? "vs last week" : "vs last period";
 }

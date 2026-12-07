@@ -24,6 +24,7 @@ import {
   changePct,
   changeTone,
   compareWords,
+  compareWordsFull,
   formatCardValue,
   formatChangePct,
   formatCount,
@@ -604,7 +605,7 @@ function OverviewCardView({
 }) {
   const tone = changeTone(card);
   const pct = formatChangePct(changePct(card.value, card.previous));
-  const vs = compareWords(card.basis, compareOff, noEarlier);
+  const vs = compareWords(compareOff, noEarlier);
   const empty = card.empty === "no-payout" || card.empty === "add-in-settings";
   return (
     <div className={`card${selected ? " sel" : ""}`} data-card={card.key}>
@@ -633,7 +634,7 @@ function OverviewCardView({
         <>
           <div className="v">{formatCardValue(card)}</div>
           {!compareOff && !noEarlier && pct && vs ? (
-            <div className="ch" title={`${pct} ${vs}`}>
+            <div className="ch" title={`${pct} ${compareWordsFull(card.basis)}`}>
               <span className={tone === "bad" ? "dn" : tone === "good" ? "up" : "flat"}>
                 {changeArrow(changePct(card.value, card.previous))} {pct}
               </span>{" "}

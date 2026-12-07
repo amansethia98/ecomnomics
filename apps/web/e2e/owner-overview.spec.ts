@@ -33,7 +33,8 @@ test.describe("owner overview", () => {
           if (v != null) row.v.push(Math.round(v));
           if (ch) {
             row.ch.push(Math.round(ch.getBoundingClientRect().top));
-            row.chOneLine &&= ch.getBoundingClientRect().height < 24;
+            row.chOneLine &&=
+              ch.getBoundingClientRect().height < 24 && ch.scrollWidth <= ch.clientWidth + 1;
           }
           rows.set(top, row);
         }
@@ -56,6 +57,11 @@ test.describe("owner overview", () => {
         expect(row.chOneLine, `change on one line at ${width}px`).toBe(true);
       }
     }
+    await expect(page.locator("[data-card=net_payout] .ch")).toContainText("vs prev");
+    await expect(page.locator("[data-card=net_payout] .ch")).toHaveAttribute(
+      "title",
+      /vs last week$/,
+    );
     // The full name stays reachable when a title is clamped.
     await expect(page.locator("[data-card=cancelled_payout] .t")).toHaveAttribute(
       "title",
