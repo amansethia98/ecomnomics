@@ -71,8 +71,8 @@ function emptyPoint(date: string): OverviewPoint {
   };
 }
 
-function minIso(values: readonly string[]): string | null {
-  return [...values].sort()[0] ?? null;
+function maxIso(values: readonly string[]): string | null {
+  return [...values].sort().at(-1) ?? null;
 }
 
 /** Daily-report counts summed per outlet over the panel days. A key with no rows stays null. */
@@ -143,13 +143,18 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
       .filter((cycle) => cycle.paidAmountPaise != null)
       .map((cycle) => `${cycle.outletId}|${cycle.platform}|${cycle.from}`),
   );
-  const historyThrough = minIso(
-    appWeeks.flatMap((item) => (item.latestPaidWeek ? [item.latestPaidWeek.toInclusive] : [])),
+  // Each app runs through its own latest paid week, so the newest paired week is whole.
+  const appThrough = new Map(
+    appWeeks.flatMap((item) =>
+      item.latestPaidWeek ? [[item.platform, item.latestPaidWeek.toInclusive] as const] : [],
+    ),
   );
+  const historyThrough = maxIso([...appThrough.values()]);
   const byDay = new Map<string, OverviewPoint>();
   if (historyThrough) {
     for (const order of orders) {
-      if (order.orderDate > historyThrough) continue;
+      const through = appThrough.get(order.platform);
+      if (!through || order.orderDate > through) continue;
       if (!paidCycle.has(`${order.outletId}|${order.platform}|${order.cycleFrom}`)) continue;
       const point = byDay.get(order.orderDate) ?? emptyPoint(order.orderDate);
       point.salesPaise += order.valuePaise;

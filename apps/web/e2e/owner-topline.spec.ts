@@ -6,7 +6,7 @@ test.describe("owner topline", () => {
     await page.goto("/owner-topline");
     await expect(page.getByRole("heading", { name: "Topline Dashboard" })).toBeVisible();
     await expect(page.locator("[data-card=gov] .t")).toHaveText("Gross Order Value");
-    await expect(page.getByTestId("week-chip")).toContainText("Nov 16 – Nov 22, 2026");
+    await expect(page.getByTestId("week-chip")).toContainText("16 – 22 Nov 2026");
     await expect(page.getByTestId("mealtime")).toContainText("25 Nov – 1 Dec");
     await expect(page.getByTestId("bill-size")).toContainText("Over ₹850");
     expect(await page.evaluate(() => document.documentElement.scrollWidth > 1280)).toBe(false);

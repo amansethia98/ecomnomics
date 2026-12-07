@@ -167,7 +167,8 @@ export function toplineFixture(options: ToplineFixtureOptions = {}): ToplineData
   const through = paidApps.length
     ? (paidApps
         .map((app) => (app === "zomato" ? ZOMATO_WEEK : SWIGGY_WEEK).toInclusive)
-        .sort()[0] ?? null)
+        .sort()
+        .at(-1) ?? null)
     : null;
   return {
     asOf: "2026-12-01",

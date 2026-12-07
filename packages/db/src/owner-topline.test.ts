@@ -75,9 +75,9 @@ describe("assembleTopline", () => {
     expect(data.previous.map((order) => order.valuePaise)).toEqual([40_000]);
   });
 
-  it("draws the trend from paid weeks only, through the last day both apps have paid", () => {
+  it("draws the trend from paid weeks only, each app through its own latest paid week", () => {
     const data = assembleTopline({ ...base, spans: [], cycles, orders, facts: [] });
-    expect(data.historyThrough).toBe("2026-11-21");
+    expect(data.historyThrough).toBe("2026-11-22");
     expect(data.history.map((point) => point.date)).toEqual([
       "2026-11-10",
       "2026-11-17",

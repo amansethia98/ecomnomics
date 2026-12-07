@@ -106,7 +106,7 @@ describe("Topline screen", () => {
     expect(text(host, "[data-testid=trend-subtitle]")).toContain("Weekly view (payout weeks)");
     const monthly = [...host.querySelectorAll("button")].find((b) => b.textContent === "Monthly");
     act(() => monthly?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
-    expect(text(host, "[data-testid=trend-subtitle]")).toContain("Nov is partial (paid to 21 Nov)");
+    expect(text(host, "[data-testid=trend-subtitle]")).toContain("Nov is partial (paid to 22 Nov)");
   });
 
   it("turns the Outlet switcher off for one outlet and on for three", () => {

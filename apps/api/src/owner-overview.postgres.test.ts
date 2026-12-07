@@ -894,7 +894,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
     });
     expect(toplineStats(data.previous)).toMatchObject({ govPaise: 45_000, orders: 1 });
     expect(data.history.reduce((total, point) => total + point.orders, 0)).toBe(5);
-    expect(data.historyThrough).toBe("2026-02-28");
+    expect(data.historyThrough).toBe("2026-03-01");
   });
 
   it("Topline follows one platform and one outlet, and stays behind the live switch", async () => {

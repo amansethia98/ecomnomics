@@ -62,7 +62,7 @@ export const ToplineDataSchema = z.object({
   previous: z.array(ToplineOrderSchema),
   /** Delivered payout-file value by order date, per app and outlet, through the latest paid week. */
   history: z.array(OverviewPointSchema),
-  /** Last order date the paid weeks cover for every shown app; a month after it is partial. */
+  /** Newest day any shown app's latest paid week covers (each app runs to its own week). A month that ends later is partial. */
   historyThrough: IsoDate.nullable(),
   mealtime: ToplineDailyPanelSchema.nullable(),
   billSize: ToplineDailyPanelSchema.nullable(),
