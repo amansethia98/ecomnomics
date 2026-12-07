@@ -143,6 +143,19 @@ it("keeps the Platform choice after a live answer narrows to one app", () => {
   expect(host.querySelector("#topline-filters")?.textContent).toContain("Platform");
 });
 
+it("keeps the figures on screen while the outlet picker is cleared", () => {
+  const host = render(<ToplineScreen data={toplineFixture({ outlets: 2 })} />);
+  const before = host.querySelector("[data-card=gov] .v")?.textContent;
+  const open = host.querySelector("[data-testid=outlet-picker-btn]");
+  act(() => open?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  const clear = [...host.querySelectorAll("[data-testid=outlet-picker-menu] button")].find(
+    (button) => button.textContent === "Clear",
+  );
+  expect(clear).toBeTruthy();
+  act(() => clear?.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+  expect(host.querySelector("[data-card=gov] .v")?.textContent).toBe(before);
+});
+
 describe("Topline model", () => {
   it("scopes orders and trend points to one platform and some outlets", () => {
     const data = toplineFixture({ outlets: 3 });

@@ -92,7 +92,10 @@ export function ToplineScreen({
   const filtersBtnRef = useRef<HTMLButtonElement>(null);
   const [grain, setGrain] = useState<ToplineGrain>("week");
   const [metric, setMetric] = useState<TrendMetric>("sales");
-  const [narrow, setNarrow] = useState(false);
+  // Read the width up front so a phone's first paint already has the narrow chart (no jump).
+  const [narrow, setNarrow] = useState(
+    () => typeof window !== "undefined" && window.innerWidth <= 700,
+  );
 
   useEffect(() => {
     const update = () => setNarrow(window.innerWidth <= 700);
@@ -120,9 +123,14 @@ export function ToplineScreen({
     onQuery({ platform, outletIds });
   }, [onQuery, platform, outletIds]);
 
+  // While the picker is cleared (nothing picked yet), keep showing the last real selection.
+  const lastPicked = useRef<string[] | null>(null);
+  if (outletIds === null || outletIds.length > 0) lastPicked.current = outletIds;
+  const shownOutletIds =
+    outletIds !== null && outletIds.length === 0 ? lastPicked.current : outletIds;
   const scoped = useMemo(
-    () => scopeTopline(data, { platform, outletIds }),
-    [data, platform, outletIds],
+    () => scopeTopline(data, { platform, outletIds: shownOutletIds }),
+    [data, platform, shownOutletIds],
   );
   const now = useMemo(() => toplineStats(scoped.current), [scoped.current]);
   const before = useMemo(() => toplineStats(scoped.previous), [scoped.previous]);
@@ -131,7 +139,9 @@ export function ToplineScreen({
   const compareOff = compare === "off" || !anyPrevious;
   const packagingMissing = now.orders > 0 && now.packagingPaise == null;
   const selectedOutlets =
-    outletIds === null ? data.outlets : data.outlets.filter((item) => outletIds.includes(item.id));
+    shownOutletIds === null
+      ? data.outlets
+      : data.outlets.filter((item) => shownOutletIds.includes(item.id));
   const appsShown = scoped.apps.map((app) => app.platform);
   const through = data.historyThrough;
   const grainRange = through ? trendGrainRange(grain, through) : null;
@@ -458,7 +468,8 @@ export function ToplineScreen({
                   labels={MEALTIME_LABELS}
                   values={TOPLINE_MEALTIME_KEYS.map(
                     (key) =>
-                      panelTotals(data.mealtime!, TOPLINE_MEALTIME_KEYS, outletIds)[key] ?? null,
+                      panelTotals(data.mealtime!, TOPLINE_MEALTIME_KEYS, shownOutletIds)[key] ??
+                      null,
                   )}
                 />
               ) : null}
@@ -471,7 +482,8 @@ export function ToplineScreen({
                   labels={BILL_LABELS}
                   values={TOPLINE_BILL_SIZE_KEYS.map(
                     (key) =>
-                      panelTotals(data.billSize!, TOPLINE_BILL_SIZE_KEYS, outletIds)[key] ?? null,
+                      panelTotals(data.billSize!, TOPLINE_BILL_SIZE_KEYS, shownOutletIds)[key] ??
+                      null,
                   )}
                 />
               ) : null}
