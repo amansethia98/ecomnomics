@@ -41,17 +41,6 @@ function asSeries(
   });
 }
 
-function shiftIso(iso: string, days: number): string {
-  if (days === 0) return iso;
-  return new Date(Date.parse(`${iso}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
-}
-
-function withGaps<T extends { gap?: boolean }>(buckets: T[], count: number): T[] {
-  return count > 0
-    ? buckets.map((bucket, i) => (i < count ? { ...bucket, gap: true } : bucket))
-    : buckets;
-}
-
 function valuesOf(
   daily: readonly OverviewPoint[],
   grain: TrendGrain,
@@ -73,8 +62,6 @@ export function OverviewChart({
   compareRangeLabel,
   apps = ["zomato", "swiggy"],
   outlets = [],
-  weekLabelShiftDays = 0,
-  leadingGaps,
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -89,10 +76,6 @@ export function OverviewChart({
   apps?: readonly ("zomato" | "swiggy")[];
   /** The selected outlets. The Outlet tab draws one line each (top 5; Others is legend-only). */
   outlets?: readonly OverviewOutlet[];
-  /** Weekly labels show the real week when the days were shifted onto Monday-based weeks. */
-  weekLabelShiftDays?: number;
-  /** Leading weekly slots with no data for a line (Total counts for the Outlet lines too). Left unplotted. */
-  leadingGaps?: { total?: number; zomato?: number; swiggy?: number };
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
@@ -131,20 +114,14 @@ export function OverviewChart({
   };
 
   const drawsLines = splitLines || perApp;
-  const gapTotal = grain === "week" ? (leadingGaps?.total ?? 0) : 0;
-  const gapZomato = grain === "week" ? (leadingGaps?.zomato ?? 0) : 0;
-  const gapSwiggy = grain === "week" ? (leadingGaps?.swiggy ?? 0) : 0;
-  const total = useMemo(
-    () => withGaps(valuesOf(daily, grain, metric, "total"), gapTotal),
-    [daily, grain, metric, gapTotal],
-  );
+  const total = useMemo(() => valuesOf(daily, grain, metric, "total"), [daily, grain, metric]);
   const zomato = useMemo(
-    () => (drawsLines ? withGaps(valuesOf(daily, grain, metric, "zomato"), gapZomato) : []),
-    [daily, grain, metric, drawsLines, gapZomato],
+    () => (drawsLines ? valuesOf(daily, grain, metric, "zomato") : []),
+    [daily, grain, metric, drawsLines],
   );
   const swiggy = useMemo(
-    () => (drawsLines ? withGaps(valuesOf(daily, grain, metric, "swiggy"), gapSwiggy) : []),
-    [daily, grain, metric, drawsLines, gapSwiggy],
+    () => (drawsLines ? valuesOf(daily, grain, metric, "swiggy") : []),
+    [daily, grain, metric, drawsLines],
   );
   const compare = useMemo(
     () =>
@@ -157,13 +134,10 @@ export function OverviewChart({
     const map = new Map<string, ReturnType<typeof bucketize>>();
     if (!perOutlet) return map;
     for (const line of outletLines) {
-      map.set(
-        line.id,
-        withGaps(bucketize(outletDaily(daily, line.memberIds), grain, metric), gapTotal),
-      );
+      map.set(line.id, bucketize(outletDaily(daily, line.memberIds), grain, metric));
     }
     return map;
-  }, [perOutlet, outletLines, daily, grain, metric, gapTotal]);
+  }, [perOutlet, outletLines, daily, grain, metric]);
   const bucketsOf = (id: string) =>
     id === "total"
       ? total
@@ -181,22 +155,19 @@ export function OverviewChart({
   const height = 262;
   const top = 14;
   const baseline = 216;
-  const shown = (item: { value: number; gap?: boolean }) => (item.gap ? null : item.value);
   const plottedOutlet = perOutlet
     ? outletLines.filter((line) => line.plotted && !off[line.id])
     : [];
   const othersLine = perOutlet ? outletLines.find((line) => !line.plotted) : undefined;
   // The y-axis is fitted only to the plotted outlet lines: Others is excluded.
   const visibleValues = perOutlet
-    ? plottedOutlet
-        .flatMap((line) => (outletBuckets.get(line.id) ?? []).map(shown))
-        .filter((value): value is number => value != null)
+    ? plottedOutlet.flatMap((line) => (outletBuckets.get(line.id) ?? []).map((item) => item.value))
     : [
-        ...(show("total") ? total.map(shown) : []),
-        ...(show("zomato") ? zomato.map(shown) : []),
-        ...(show("swiggy") ? swiggy.map(shown) : []),
-        ...(show("compare") ? compare.map(shown) : []),
-      ].filter((value): value is number => value != null);
+        ...(show("total") ? total.map((item) => item.value) : []),
+        ...(show("zomato") ? zomato.map((item) => item.value) : []),
+        ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
+        ...(show("compare") ? compare.map((item) => item.value) : []),
+      ];
   // Additive metrics (sales, orders) start at zero. AOV is not additive: fit its own range.
   const fitted = metric === "aov" && visibleValues.length > 0;
   const domain = fitted
@@ -298,11 +269,9 @@ export function OverviewChart({
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
   const figureFor = (id: string) => {
-    const values = bucketsOf(id).map(shown);
+    const values = bucketsOf(id).map((item) => item.value);
     return legendValue(values, active, id === "compare" ? undefined : settled);
   };
-  const valueAt = (item: { value: number; gap?: boolean } | undefined) =>
-    item && !item.gap ? item.value : null;
   const compareBucket = active != null ? compare[active] : undefined;
   const compareName = compareBucket
     ? `Last period (${bucketTitle({ start: compareBucket.start, end: compareBucket.end, part: false, withYear })})`
@@ -312,8 +281,8 @@ export function OverviewChart({
     const item = series[index];
     return item
       ? bucketTitle({
-          start: grain === "week" ? shiftIso(mondayOf(item.start), weekLabelShiftDays) : item.start,
-          end: grain === "week" ? shiftIso(item.end, weekLabelShiftDays) : item.end,
+          start: grain === "week" ? mondayOf(item.start) : item.start,
+          end: item.end,
           part: item.part,
           withYear,
         })
@@ -333,13 +302,16 @@ export function OverviewChart({
           rows: [
             ...drawn.map((item) => ({
               name: item.label,
-              value: formatChartValue(valueAt(bucketsOf(item.id)[active]), metric),
+              value: formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
             })),
             ...(othersLine
               ? [
                   {
                     name: othersLine.name,
-                    value: formatChartValue(valueAt(bucketsOf(othersLine.id)[active]), metric),
+                    value: formatChartValue(
+                      bucketsOf(othersLine.id)[active]?.value ?? null,
+                      metric,
+                    ),
                   },
                 ]
               : []),
@@ -359,10 +331,10 @@ export function OverviewChart({
     grain === "day"
       ? dailyAxisLabel(item.label, { narrow, withYear })
       : grain === "week"
-        ? weeklyAxisLabel(shiftIso(mondayOf(item.start), weekLabelShiftDays), {
+        ? weeklyAxisLabel(mondayOf(item.start), {
             part: item.part === "week",
             withYear,
-            toInclusive: shiftIso(item.end, weekLabelShiftDays),
+            toInclusive: item.end,
           })
         : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );

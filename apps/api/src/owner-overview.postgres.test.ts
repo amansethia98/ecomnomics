@@ -1,11 +1,5 @@
-import type { OverviewData, ToplineData } from "@rakazo/contracts";
-import {
-  addIsoDays,
-  formatOwnerDateRange,
-  OverviewDataSchema,
-  ToplineDataSchema,
-  toplineStats,
-} from "@rakazo/contracts";
+import type { OverviewData } from "@rakazo/contracts";
+import { addIsoDays, formatOwnerDateRange, OverviewDataSchema } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createDb,
@@ -375,44 +369,6 @@ describePostgres("live Overview (PostgreSQL)", () => {
           order("two", "zomato", 2, "REJECTED", 500, 3),
           order("two", "swiggy", 2, "cancelled", 300, 4),
           order("one", "zomato", 1, "CANCELLED", 800, 5),
-          // Topline: delivered orders with a payout-file value, plus cancelled ones that must not count.
-          {
-            ...order("one", "zomato", 2, "DELIVERED", 0, 10),
-            grossSalesPaise: 40_000,
-            itemTotalPaise: 38_000,
-            packagingPaise: 2_000,
-          },
-          {
-            ...order("two", "zomato", 2, "DELIVERED", 0, 11),
-            grossSalesPaise: 60_000,
-            itemTotalPaise: 57_000,
-            packagingPaise: 3_000,
-          },
-          {
-            ...order("one", "swiggy", 2, "DELIVERED", 0, 12),
-            grossSalesPaise: 50_000,
-            itemTotalPaise: 49_000,
-            packagingPaise: 1_000,
-          },
-          { ...order("two", "swiggy", 2, "DELIVERED", 0, 13), grossSalesPaise: 30_000 },
-          {
-            ...order("one", "zomato", 2, "CANCELLED", 0, 14),
-            grossSalesPaise: 0,
-            itemTotalPaise: 70_000,
-            packagingPaise: 5_000,
-          },
-          {
-            ...order("two", "swiggy", 2, "CANCELLED", 0, 15),
-            grossSalesPaise: 90_000,
-            itemTotalPaise: 88_000,
-            packagingPaise: 2_000,
-          },
-          {
-            ...order("one", "zomato", 1, "DELIVERED", 0, 16),
-            grossSalesPaise: 45_000,
-            itemTotalPaise: 43_000,
-            packagingPaise: 2_000,
-          },
         ],
       });
 
@@ -854,68 +810,6 @@ describePostgres("live Overview (PostgreSQL)", () => {
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "overview_live_off" });
-  });
-
-  async function topline(query = "", restaurantId = restaurant.a, user = ids.a.user) {
-    const response = await routes.request(
-      `/api/v1/restaurants/${restaurantId}/topline${query ? `?${query}` : ""}`,
-      { headers: { authorization: `Bearer ${user}` } },
-    );
-    expect(response.status).toBe(200);
-    const body = (await response.json()) as ToplineData;
-    expect(ToplineDataSchema.parse(body)).toEqual(body);
-    return body;
-  }
-
-  it("Topline pools delivered payout orders of the latest paid week; cancelled and pending gross stay out", async () => {
-    const data = await topline();
-    expect(data.apps).toEqual([
-      expect.objectContaining({
-        platform: "zomato",
-        latestPaidWeek: { from: "2026-02-23", toInclusive: "2026-03-01" },
-        previousPaidWeek: { from: "2026-02-16", toInclusive: "2026-02-22" },
-      }),
-      expect.objectContaining({
-        platform: "swiggy",
-        latestPaidWeek: { from: "2026-02-22", toInclusive: "2026-02-28" },
-      }),
-    ]);
-    const now = toplineStats(data.current);
-    // ord-2 is delivered with no gross (pending): left out, not a 0.
-    expect(now).toMatchObject({
-      govPaise: 180_000,
-      orders: 4,
-      aovPaise: 45_000,
-      maxPaise: 60_000,
-      minPaise: 30_000,
-      medianPaise: 45_000,
-      // One Swiggy order has no stored packaging: no partial sum.
-      packagingPaise: null,
-    });
-    expect(toplineStats(data.previous)).toMatchObject({ govPaise: 45_000, orders: 1 });
-    expect(data.history.reduce((total, point) => total + point.orders, 0)).toBe(5);
-    expect(data.historyThrough).toBe("2026-03-01");
-  });
-
-  it("Topline follows one platform and one outlet, and stays behind the live switch", async () => {
-    const zomato = await topline("platform=zomato");
-    expect(zomato.apps.map((app) => app.platform)).toEqual(["zomato"]);
-    expect(toplineStats(zomato.current)).toMatchObject({
-      govPaise: 100_000,
-      orders: 2,
-      packagingPaise: 5_000,
-      // 5,000 over the item total (100,000 - 5,000).
-      packagingPct: (5_000 / 95_000) * 100,
-    });
-    const one = await topline(`outletIds=${outlet.one}`);
-    expect(toplineStats(one.current)).toMatchObject({ govPaise: 90_000, orders: 2 });
-    expect((await routes.request(`/api/v1/restaurants/${restaurant.a}/topline`)).status).toBe(401);
-    const off = restaurantOwnerRoutes({ ...options, overviewLiveRestaurants: undefined });
-    const response = await off.request(`/api/v1/restaurants/${restaurant.a}/topline`, {
-      headers: { authorization: `Bearer ${ids.a.user}` },
-    });
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ code: "topline_live_off" });
   });
 
   it("loads weekly and monthly history from daily points", async () => {

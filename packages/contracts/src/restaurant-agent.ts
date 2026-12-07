@@ -639,4 +639,3 @@ export function restaurantComputerEnv(token: string, apiBaseUrl: string): Record
     [RESTAURANT_AGENT_API_BASE_URL_ENV]: apiBaseUrl,
   };
 }
-export * from "./owner-topline.js";

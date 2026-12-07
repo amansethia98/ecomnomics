@@ -3137,10 +3137,6 @@ model PayoutOrder {
   gstDeductionPaise Int?       @map("gst_deduction_paise")
   complaintsCancellationChargesPaise Int? @map("complaints_cancellation_charges_paise")
   netPayoutPaise   Int?        @map("net_payout_paise")
-  /// Item total from the Order Level sheet, on every status. Null when the file has no such column or the row is not backfilled.
-  itemTotalPaise   Int?        @map("item_total_paise")
-  /// Packaging from the Order Level sheet, on every status. Null when the file has no such column or the row is not backfilled.
-  packagingPaise   Int?        @map("packaging_paise")
   /// Amount fields still waiting on a renamed column. Empty when every amount is known.
   pendingFields    String[]    @default([]) @map("pending_fields")
   /// Bank paid amount for this order. Null when the file has no per-order settled amount.
