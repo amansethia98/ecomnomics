@@ -486,8 +486,19 @@
 .owner-dash .mg {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 20px 12px;
-  margin-top: 20px;
+  /* The rows between figures are the cells' own bottom padding, so each cell can share its
+     label / number / note rows with the cells beside it (subgrid, below). */
+  gap: 0 12px;
+  margin: 20px 0 -20px;
+}
+/* Every cell spans three shared rows (label, number, note), so the numbers in one row sit at the
+   same height however many lines each label wraps to, in any font. */
+.owner-dash .mg > * {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  padding-bottom: 20px;
 }
 .owner-dash .mg .l {
   font-size: 11px;
@@ -1136,7 +1147,13 @@
   }
   .owner-dash .mg {
     grid-template-columns: repeat(2, 1fr);
-    gap: 14px 12px;
+    gap: 0 12px;
+  }
+  .owner-dash .mg {
+    margin-bottom: -14px;
+  }
+  .owner-dash .mg > * {
+    padding-bottom: 14px;
   }
   .owner-dash .mg .n {
     margin-top: 4px;
@@ -1539,6 +1556,8 @@
   letter-spacing: -0.01em;
 }
 .owner-dash .mg .mg-est {
+  /* The note's own width counts when the columns are sized, so "Estimated ≈ ₹16,506" is never cut. */
+  min-width: min-content;
   font-size: 11px;
   color: #47605d;
   line-height: 17px;
