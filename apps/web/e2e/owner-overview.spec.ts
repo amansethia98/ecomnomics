@@ -197,8 +197,13 @@ test.describe("owner overview", () => {
         expect(now.legendH, label).toBe(before.legendH);
         expect(now.legendY, label).toBe(before.legendY);
       };
-      await page.getByRole("button", { name: "Filters" }).click();
       const dialog = page.getByRole("dialog", { name: "Filters" });
+      // A preset closes the dialog; the other choices leave it open.
+      const openFilters = async () => {
+        if (!(await dialog.isVisible())) await page.getByRole("button", { name: "Filters" }).click();
+        await expect(dialog).toBeVisible();
+      };
+      await openFilters();
       await dialog.getByLabel("Compare with last period").uncheck();
       await expect(page.locator("[data-compare-chip]")).toHaveCount(0);
       await same("compare off");
@@ -206,9 +211,11 @@ test.describe("owner overview", () => {
       await same("compare on");
       await dialog.getByRole("button", { name: /Last 30 days/i }).click();
       await same("last 30 days");
+      await openFilters();
       await dialog.getByRole("button", { name: "Swiggy", exact: true }).click();
       await expect(page.locator("[data-platform-chip]")).toHaveText("Swiggy only");
       await same("Swiggy only");
+      await openFilters();
       await dialog.getByRole("button", { name: /^All/ }).first().click();
       await expect(page.locator("[data-platform-chip]")).toHaveCount(0);
       await same("both apps");
