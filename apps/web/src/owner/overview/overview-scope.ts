@@ -42,6 +42,7 @@ function scaleParts(
     cancelled_payout: scaleSplit(parts.cancelled_payout, num, den),
     order_value: scaleSplit(parts.order_value, num, den),
     ads: scaleSplit(parts.ads, num, den),
+    discounts: scaleSplit(parts.discounts, num, den),
   };
 }
 

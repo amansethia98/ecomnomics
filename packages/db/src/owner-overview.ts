@@ -75,6 +75,7 @@ type PayoutDaySumRow = {
   charges: number;
   refunds: number;
   cancelled: number;
+  discounts: number;
 };
 
 function isApp(value: string): value is OverviewApp {
@@ -256,7 +257,8 @@ export async function readOverview(
         ), 0)::float8 AS charges,
         coalesce(sum("complaints_cancellation_charges_paise"), 0)::float8 AS refunds,
         coalesce(sum("net_payout_paise") FILTER (WHERE upper("orderStatus") <> 'DELIVERED'), 0)::float8
-          AS cancelled
+          AS cancelled,
+        coalesce(sum("discount_paise"), 0)::float8 AS discounts
       FROM "payout_orders"
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
@@ -329,6 +331,7 @@ export async function readOverview(
       chargesPaise: Number(row.charges),
       refundsPaise: Number(row.refunds),
       cancelledPayoutPaise: Number(row.cancelled),
+      discountsPaise: Number(row.discounts),
     }));
   const cycleKey = (row: { outletId: string; platform: string; cycleId: string }) =>
     `${row.outletId}|${row.platform}|${row.cycleId}`;

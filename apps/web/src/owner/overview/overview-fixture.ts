@@ -212,6 +212,7 @@ type FixturePayoutTotals = {
   cancelled_payout: number;
   order_value: number;
   ads: number;
+  discounts: number;
 };
 
 /** Made-up kind H parts: `estimatedShare` of each total is estimated, the rest confirmed. */
@@ -263,6 +264,7 @@ function totalsOf(
     | "cancelledPayoutPaise"
     | "grossSalesPaise"
     | "adsPaise"
+    | "discountsPaise"
   >,
 ): FixturePayoutTotals {
   return {
@@ -272,6 +274,7 @@ function totalsOf(
     cancelled_payout: block.cancelledPayoutPaise,
     order_value: block.grossSalesPaise,
     ads: block.adsPaise,
+    discounts: block.discountsPaise,
   };
 }
 

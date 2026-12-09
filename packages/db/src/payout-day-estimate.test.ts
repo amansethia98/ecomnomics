@@ -277,3 +277,30 @@ describe("estimatePayouts (kind H)", () => {
     expect(result.droppedBeforeFirstFile.sort()).toEqual(["2026-10-01", "2026-10-02"]);
   });
 });
+
+describe("estimatePayouts discounts (daily-discount base)", () => {
+  it("is exact on settled days and estimates later days from the daily report's discount", () => {
+    for (const app of ["zomato", "swiggy"] as const) {
+      const { cycles, orders, base } = scenario({ app });
+      const result = estimatePayouts({
+        apps: [app],
+        outlets: [{ id: "o1", name: "Alpha Road" }],
+        spans: [{ outletId: "o1", platform: app, first: WEEKS[0] ?? "", latest: "2026-12-31" }],
+        // Payout discount is twice the daily report's discount on settled days.
+        base: base.map((fact) => ({
+          ...fact,
+          discountPaise: fact.date >= PENDING ? 1_500 : 1_000,
+        })),
+        cycles,
+        orders: orders.map((row) => ({ ...row, discountsPaise: 2_000 })),
+        current: [...days("2026-11-02", 7), ...days(PENDING, 7)],
+        compare: null,
+        passList: staticPassList(new Map(), STARTING_PASS_TABLE),
+      });
+      const block = result.blocks.get(app);
+      expect(block?.current.discounts).toEqual({ confirmed: 7 * 2_000, estimated: 7 * 3_000 });
+      // backtest-final.json: Zomato passes "Discounts (daily-discount base)", Swiggy fails it.
+      expect(block?.passes.discounts).toBe(app === "zomato");
+    }
+  });
+});

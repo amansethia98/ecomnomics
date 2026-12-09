@@ -21,6 +21,7 @@ export const PAYOUT_ESTIMATE_PARTS = [
   "cancelled_payout",
   "order_value",
   "ads",
+  "discounts",
 ] as const;
 export type PayoutEstimatePart = (typeof PAYOUT_ESTIMATE_PARTS)[number];
 
@@ -32,6 +33,8 @@ export type PayoutPassMetric = (typeof PAYOUT_PASS_METRICS)[number];
  * Starting verdicts from the 9 Dec backtest (METRIC-MAP §3). Zomato passes everything;
  * Swiggy passes order value and platform charges only (its ad charge steps with the
  * owner's budget, so Net Payout and Payout % miss; Refund and Cancelled Payout are near misses).
+ * Discounts are estimated on the daily report's discount (the "daily-discount base" row of
+ * backtest-final.json): Zomato passes, Swiggy fails.
  */
 export const STARTING_PASS_TABLE: Readonly<
   Record<PayoutEstimateApp, Readonly<Record<PayoutPassMetric, boolean>>>
@@ -44,6 +47,7 @@ export const STARTING_PASS_TABLE: Readonly<
     order_value: true,
     ads: true,
     payout_pct: true,
+    discounts: true,
   },
   swiggy: {
     net_payout: false,
@@ -53,6 +57,7 @@ export const STARTING_PASS_TABLE: Readonly<
     order_value: true,
     ads: false,
     payout_pct: false,
+    discounts: false,
   },
 };
 
@@ -93,6 +98,7 @@ const PartsSchema = z.object({
   cancelled_payout: SplitSchema,
   order_value: SplitSchema,
   ads: SplitSchema,
+  discounts: SplitSchema,
 });
 export type PayoutParts = z.infer<typeof PartsSchema>;
 
@@ -137,6 +143,7 @@ export const PayoutEstimateBlockSchema = z.object({
     order_value: z.boolean(),
     ads: z.boolean(),
     payout_pct: z.boolean(),
+    discounts: z.boolean(),
   }),
   current: PartsSchema,
   /** Comparison days (same count, paired like-for-like). Null when comparison is off or empty. */
@@ -153,7 +160,9 @@ export type PayoutCardMetric =
   | "refunds"
   | "cancelled_payout"
   | "payout_pct"
-  | "ads";
+  | "ads"
+  | "order_value"
+  | "discounts";
 
 /** What a payout card shows. */
 export const PayoutCardEstimateSchema = z.object({
@@ -187,6 +196,8 @@ const PART_OF: Record<Exclude<PayoutCardMetric, "payout_pct">, PayoutEstimatePar
   refunds: "refunds",
   cancelled_payout: "cancelled_payout",
   ads: "ads",
+  order_value: "order_value",
+  discounts: "discounts",
 };
 
 function total(split: PayoutSplit): number {
@@ -372,5 +383,6 @@ export function zeroParts(): PayoutParts {
     cancelled_payout: zeroSplit(),
     order_value: zeroSplit(),
     ads: zeroSplit(),
+    discounts: zeroSplit(),
   };
 }

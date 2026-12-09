@@ -32,6 +32,8 @@ export type PayoutDayRow = {
   chargesPaise: number;
   refundsPaise: number;
   cancelledPayoutPaise: number;
+  /** Discounts on the payout rows (restaurant-funded). */
+  discountsPaise?: number;
 };
 
 /** A stored payout cycle. Settled = it has current order rows. Ads are spread evenly over its days. */
@@ -56,6 +58,8 @@ export type PayoutBaseFact = {
   date: string;
   salesPaise: number | null;
   adSpendPaise: number | null;
+  /** The daily report's discount: the base for estimating payout discounts (backtest row). */
+  discountPaise?: number | null;
 };
 
 export type PayoutEstimateInput = {
@@ -95,6 +99,8 @@ type Ratios = {
   platform_charges: number;
   refunds: number;
   cancelled_payout: number;
+  /** Payout discount per ₹ of daily-report discount. */
+  discounts: number;
   /** Zomato: payout ad charge per ₹ of daily ad spend. Swiggy (or no daily spend): paise per day. */
   ads: { kind: "per_spend" | "per_day"; value: number };
 };
@@ -120,6 +126,7 @@ const PARTS: readonly PayoutEstimatePart[] = [
   "cancelled_payout",
   "order_value",
   "ads",
+  "discounts",
 ];
 
 function emptyDay(): DayParts {
@@ -130,6 +137,7 @@ function emptyDay(): DayParts {
     cancelled_payout: 0,
     order_value: 0,
     ads: 0,
+    discounts: 0,
   };
 }
 
@@ -175,6 +183,7 @@ function buildModel(
     parts.platform_charges += row.chargesPaise;
     parts.refunds += row.refundsPaise;
     parts.cancelled_payout += row.cancelledPayoutPaise;
+    parts.discounts += row.discountsPaise ?? 0;
     settled.set(row.date, parts);
   }
   // A cycle's bank payment should equal its order rows minus its ad invoices. When it doesn't,
@@ -194,6 +203,8 @@ function buildModel(
     const days = trailing.flatMap((cycle) => daysOf(cycle.from, cycle.toInclusive));
     let baseSum = 0;
     let spendSum = 0;
+    let dailyDiscountSum = 0;
+    let payoutDiscountSum = 0;
     const sums = emptyDay();
     for (const day of days) {
       const parts = settled.get(day);
@@ -201,9 +212,14 @@ function buildModel(
       const fact = base.get(day);
       spendSum += fact?.adSpendPaise ?? 0;
       sums.ads += parts.ads;
+      if (fact?.discountPaise != null) {
+        dailyDiscountSum += fact.discountPaise;
+        payoutDiscountSum += parts.discounts;
+      }
       if (fact?.salesPaise == null) continue;
       baseSum += fact.salesPaise;
-      for (const part of PARTS) if (part !== "ads") sums[part] += parts[part];
+      for (const part of PARTS)
+        if (part !== "ads" && part !== "discounts") sums[part] += parts[part];
     }
     if (baseSum > 0) {
       // Net here is after ads; the ratio is taken before ads so ads can follow their own rule.
@@ -215,6 +231,7 @@ function buildModel(
         platform_charges: sums.platform_charges / baseSum,
         refunds: sums.refunds / baseSum,
         cancelled_payout: sums.cancelled_payout / baseSum,
+        discounts: dailyDiscountSum > 0 ? payoutDiscountSum / dailyDiscountSum : 0,
         ads: adsByDay
           ? { kind: "per_spend", value: sums.ads / spendSum }
           : { kind: "per_day", value: days.length > 0 ? sums.ads / days.length : 0 },
@@ -274,6 +291,7 @@ function dayValue(
       refunds: Math.round(ratios.refunds * sales),
       cancelled_payout: Math.round(ratios.cancelled_payout * sales),
       ads,
+      discounts: Math.round(ratios.discounts * (fact.discountPaise ?? 0)),
     },
   };
 }

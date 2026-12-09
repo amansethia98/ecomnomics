@@ -686,7 +686,8 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
     if (!selected.has(fact.outletId) || fact.value == null) continue;
     const isSales = fact.key === OVERVIEW_SALES_KEY[fact.platform];
     const isAds = fact.key === OVERVIEW_ADS_KEY;
-    if (!isSales && !isAds) continue;
+    const isDiscount = fact.key === OVERVIEW_DISCOUNT_KEY;
+    if (!isSales && !isAds && !isDiscount) continue;
     const id = `${fact.outletId}|${fact.platform}|${fact.date}`;
     const row = baseByKey.get(id) ?? {
       outletId: fact.outletId,
@@ -694,9 +695,11 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
       date: fact.date,
       salesPaise: null,
       adSpendPaise: null,
+      discountPaise: null,
     };
     if (isSales) row.salesPaise = fact.value;
-    else row.adSpendPaise = fact.value;
+    else if (isAds) row.adSpendPaise = fact.value;
+    else row.discountPaise = fact.value;
     baseByKey.set(id, row);
   }
   const estimate = estimatePayouts({
