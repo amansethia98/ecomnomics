@@ -47,18 +47,24 @@ export function LiveOverview({
   readOnly = false,
   fallback,
   sidebarLinks,
+  showSidebar = Boolean(sidebarLinks),
+  initial,
 }: {
   restaurantId: string;
   readOnly?: boolean;
   fallback: ReactNode;
   /** When given, the page draws the approved sidebar itself (the owner frame stays out of the way). */
   sidebarLinks?: OverviewSidebarLinks;
+  /** Show the sidebar even without links (the dev page). */
+  showSidebar?: boolean;
+  /** Filters to open on (the dev page's URL); later changes are the screen's own. */
+  initial?: Partial<OverviewLiveQuery>;
 }) {
   const { t } = useLingui();
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [updating, setUpdating] = useState(false);
   const [updateFailed, setUpdateFailed] = useState(false);
-  const [query, setQuery] = useState<OverviewLiveQuery>(DEFAULT_QUERY);
+  const [query, setQuery] = useState<OverviewLiveQuery>(() => ({ ...DEFAULT_QUERY, ...initial }));
   const [attempt, setAttempt] = useState(0);
   const lastKey = useRef("");
   const key = overviewQueryString(query);
@@ -130,8 +136,9 @@ export function LiveOverview({
   return (
     <OverviewScreen
       data={state.data}
-      showSidebar={Boolean(sidebarLinks)}
+      showSidebar={showSidebar}
       sidebarLinks={sidebarLinks}
+      initial={initial}
       live={{ onQuery, loading: updating, error: updateFailed, onRetry }}
     />
   );
