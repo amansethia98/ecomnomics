@@ -191,9 +191,7 @@ export function isAdAffected(key: string): boolean {
   return (
     key === "net_payout" ||
     key === "payout_pct" ||
-    key === "total_deductions" ||
-    key === "ads" ||
-    key === "ad_spend"
+    key === "total_deductions"
   );
 }
 

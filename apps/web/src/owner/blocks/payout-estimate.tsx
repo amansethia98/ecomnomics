@@ -140,7 +140,7 @@ export function carryoverLines(estimate: PayoutCardEstimate): string[] {
 
 /**
  * The accuracy note for a figure that fails the backtest. The ~10% Swiggy ad-budget wording only
- * goes on rows an ad change moves (Net Payout, Payout %, Total Deductions, Ads).
+ * goes on rows an ad change moves (Net Payout, Payout %, Total Deductions only).
  */
 export function accuracyNote(failing: readonly PayoutEstimateApp[], adAffected: boolean): string {
   if (adAffected && failing.includes("swiggy")) {
@@ -160,7 +160,7 @@ export function payoutTooltip(options: {
   unit: PayoutUnit;
   /** e.g. "+2.2% vs last period", when the face doesn't show it. */
   change?: string | null;
-  /** True for Net Payout, Payout %, Total Deductions and Ads: the ~10% Swiggy ad-budget note applies. */
+  /** True for Net Payout, Payout % and Total Deductions: the ~10% Swiggy ad-budget note applies. */
   adAffected?: boolean;
 }): string {
   const { base, estimate, unit } = options;
@@ -246,7 +246,7 @@ export function PayoutMetric({
   emphasis?: boolean;
   /** Help line for the hover text. */
   help?: string;
-  /** True for Net Payout, Payout % and Ads: the ~10% Swiggy ad-budget note applies. */
+  /** True for Net Payout, Payout % and Total Deductions: the ~10% Swiggy ad-budget note applies. */
   adAffected?: boolean;
 }) {
   const face = payoutFace(estimate, value, unit);

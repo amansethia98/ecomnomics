@@ -538,7 +538,6 @@ export function OverviewScreen({
                             label={figureLabel("ads_payout")}
                             {...payoutRow(block, "ads")}
                             help={figureInfo("ads_payout")}
-                            adAffected
                           />
                         ) : (
                           <Metric

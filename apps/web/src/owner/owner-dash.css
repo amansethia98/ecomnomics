@@ -496,8 +496,9 @@
   font-weight: 600;
   text-transform: uppercase;
   line-height: 1.35;
-  /* Two lines whichever way the label wraps, so one app and two apps are the same height. */
-  min-height: 2.7em;
+  /* Three lines whichever way a name that says its source wraps, so every number in a row starts
+     at the same height (and one app and two apps are the same height). */
+  min-height: 4.05em;
 }
 .owner-dash .mg .n {
   font-size: 15px;
@@ -1136,9 +1137,6 @@
   .owner-dash .mg {
     grid-template-columns: repeat(2, 1fr);
     gap: 14px 12px;
-  }
-  .owner-dash .mg .l {
-    min-height: 0;
   }
   .owner-dash .mg .n {
     margin-top: 4px;
