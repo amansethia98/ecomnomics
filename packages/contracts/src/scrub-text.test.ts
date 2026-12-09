@@ -146,6 +146,17 @@ describe("scrubRunId", () => {
     expect(scrubRunId("run 1234567")).not.toContain("1234567");
   });
 
+  it("never turns a plain id into one shared placeholder (that would merge different runs)", () => {
+    for (const id of [
+      "nightly-765199-1796851012575",
+      "nightly-20261209-0550-abc123",
+      "ops-gap",
+      "run_1",
+    ]) {
+      expect(scrubRunId(id)).toBe(id);
+    }
+  });
+
   it("is applied to the record's runId before storing", () => {
     const record = FetchRunRequestSchema.parse({
       schemaVersion: 1,

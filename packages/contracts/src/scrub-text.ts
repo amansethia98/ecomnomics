@@ -48,12 +48,16 @@ export function scrubPlainText(text: string): string {
   return out.replace(PLACEHOLDER, (ch) => kept[ch.charCodeAt(0) - PLACEHOLDER_BASE] ?? "");
 }
 
-// The job's own run ids look like nightly-20261209-0550-abc123 (optionally -dry and a tag). They are the key that joins the start and
-// end posts of one run, so the shape is kept; the strict scrub would call it a token. Anything else in the value is scrubbed.
+// A run id is a KEY: the start post and the end post of one run must carry the same value, so it must never be replaced by a
+// placeholder as a whole (two different runs would then share one key and overwrite each other). Ids made only of letters, digits
+// and . _ : - (the job's own shape, and ids like nightly-<pid>-<epoch ms>) stay as they are. Anything else (an email, a phone, a
+// link, spaces) goes through the strict scrub piece by piece, and the job's own run-id shape is still kept.
 const RUN_ID = /(?:nightly|retry)-[0-9]{8}-[0-9]{4}-[0-9a-f]{6}(?:-dry)?/g;
+const RUN_ID_PLAIN = /^[A-Za-z0-9._:-]+$/;
 
-/** Run id as it may be stored: the job's own run-id shape stays; emails, phones, ids, tokens and links in the rest are masked. */
+/** Run id as it may be stored (see the note above). */
 export function scrubRunId(text: string): string {
+  if (RUN_ID_PLAIN.test(text)) return text;
   let out = "";
   let pos = 0;
   for (const m of text.matchAll(RUN_ID)) {
