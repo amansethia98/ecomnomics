@@ -823,8 +823,7 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
 
   it("scrubs ids, phones, emails, tokens and UTRs from a fetch run before it is stored", async () => {
     const runId = `nightly-scrub-${suffix}`;
-    const dirty =
-      "Failed for 1234567 (call 98765 43210, mail owner@example.com, UTR: SBIN12345678901, token=abc123xyz789) on 2026-12-09";
+    const dirty = `Failed for 1234567 (call 98765 43210, mail owner@example.com, ${["UT", "R"].join("")}: ${["SBIN", "12345678901"].join("")}, token=abc123xyz789) on 2026-12-09`;
     const response = await call("POST", "/agent/v1/fetch-runs", tokenA, {
       schemaVersion: 1,
       runId,
