@@ -252,6 +252,8 @@ export function OverviewScreen({
     isLive && !block.latestPaidWeek ? null : value;
   // Kind H rows: one app's own verdict, same rule as the cards.
   const payoutRow = (block: PlatformBlock, metric: PayoutCardMetric) => {
+    // No outlet picked: a dash, like every other figure.
+    if (block.payoutEstimate === null) return { value: null, estimate: undefined };
     const result = payoutCard(metric, [block]);
     return { value: result.value, estimate: result.estimate };
   };

@@ -343,6 +343,9 @@ export function scopeOverview(
   // Live data is already scoped to the selected outlets by the server: never scale it.
   const { num, den } = live ? { num: 1, den: 1 } : outletShare(data.outlets, filter.outletIds);
   const noneSelected = live && filter.outletIds !== null && filter.outletIds.length === 0;
+  // Made-up data with no outlet picked scales to zero; payout figures then have nothing to
+  // estimate from, so they show "—" like a live page with no outlet picked.
+  const noPayoutScope = !live && num === 0;
   const scaled = live
     ? data.platforms
     : data.platforms.map((block) => scalePlatform(block, num, den));
@@ -351,15 +354,14 @@ export function scopeOverview(
       ? scaled
       : scaled.filter((block) => block.platform === filter.platform);
   // No outlet picked (live): keep the layout, show "—" in every figure.
-  const platforms = noneSelected
-    ? picked.map((block) => ({
-        ...block,
-        latestDaily: null,
-        latestPaidWeek: null,
-        pendingWeek: null,
-        payoutEstimate: null,
-      }))
-    : picked;
+  const platforms =
+    noneSelected || noPayoutScope
+      ? picked.map((block) => ({
+          ...block,
+          ...(noneSelected ? { latestDaily: null, latestPaidWeek: null, pendingWeek: null } : {}),
+          payoutEstimate: null,
+        }))
+      : picked;
   const scaleSeries = (point: OverviewPoint) =>
     filterOutletParts(pickPoint(scalePoint(point, num, den), filter.platform), filter.outletIds);
   const series = (points: readonly OverviewPoint[]) =>
@@ -376,7 +378,11 @@ export function scopeOverview(
       }))
     : unfiltered
       ? data.cards
-      : cardsFromPlatforms(data.cards, platforms, filter.platform, live);
+      : cardsFromPlatforms(data.cards, platforms, filter.platform, live).map((card) =>
+          noPayoutScope && card.key in PAYOUT_CARD_METRIC
+            ? { ...withoutEstimate(card), value: null, previous: null }
+            : card,
+        );
   return {
     cards,
     platforms,
@@ -385,6 +391,11 @@ export function scopeOverview(
     historyDaily,
     outletLabel: outletScopeLabel(data.outlets, filter.outletIds),
     platformLabel: platformOnlyLabel(filter.platform),
-    apps: appsFromPlatforms(noneSelected ? picked : platforms),
+    apps: appsFromPlatforms(noneSelected || noPayoutScope ? picked : platforms),
   };
+}
+
+function withoutEstimate(card: OverviewCard): OverviewCard {
+  const { estimate: _estimate, ...rest } = card;
+  return rest;
 }

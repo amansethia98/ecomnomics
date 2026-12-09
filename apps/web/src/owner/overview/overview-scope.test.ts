@@ -131,3 +131,20 @@ it("live data is never scaled by outlet, and an app with no payout file shows No
   expect(none.platforms.every((block) => block.latestDaily === null)).toBe(true);
   expect(none.apps.every((app) => app.latestDaily)).toBe(true);
 });
+
+it("shows payout figures as a dash, with no estimate, when the made-up data has no outlet picked", () => {
+  const data = overviewFixture({ outlets: 3 });
+  const none = scopeOverview(data, { platform: "all", outletIds: [] });
+  for (const key of [
+    "net_payout",
+    "platform_charges",
+    "refunds",
+    "cancelled_payout",
+    "payout_pct",
+  ]) {
+    const card = none.cards.find((item) => item.key === key);
+    expect(card?.value).toBeNull();
+    expect(card?.estimate).toBeUndefined();
+  }
+  expect(none.platforms.every((block) => block.payoutEstimate === null)).toBe(true);
+});
