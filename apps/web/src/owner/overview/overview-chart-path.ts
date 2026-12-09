@@ -11,6 +11,8 @@ export type OverviewBucket = {
   start: string;
   end: string;
   part: false | "week" | "month";
+  /** A calendar day with no stored data: the line breaks here and the axis says "no data". */
+  missing?: boolean;
 };
 
 function addDays(iso: string, days: number): string {
@@ -254,6 +256,7 @@ export function bucketize(
   const present = new Set(daily.map((point) => point.date));
   if (grain === "day") {
     return daily.map((point) => ({
+      missing: (point as { missing?: boolean }).missing === true,
       label: point.date,
       value:
         metric === "orders"

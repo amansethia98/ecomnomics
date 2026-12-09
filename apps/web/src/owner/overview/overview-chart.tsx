@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { fittedDomain, rupeeTick, zeroBasedNiceDomain } from "../blocks/axis";
-import { legendValue, scrubLabelAnchor } from "../blocks/scrub";
+import { legendIndex, legendValue, scrubLabelAnchor } from "../blocks/scrub";
 import { ScrubCrosshair, useChartScrub } from "../blocks/use-chart-scrub";
 import {
   alignedPoints,
@@ -62,6 +62,8 @@ export function OverviewChart({
   compareRangeLabel,
   apps = ["zomato", "swiggy"],
   outlets = [],
+  showLegendDay = false,
+  evenDayLabels = false,
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -76,6 +78,13 @@ export function OverviewChart({
   apps?: readonly ("zomato" | "swiggy")[];
   /** The selected outlets. The Outlet tab draws one line each (top 5; Others is legend-only). */
   outlets?: readonly OverviewOutlet[];
+  /** Name the bucket the legend figures come from (the scrubbed one, else the newest). Off by default. */
+  showLegendDay?: boolean;
+  /**
+   * Daily grain: thin day labels evenly (first and last day, plus every 2nd, 3rd, 5th or 7th day),
+   * and mark days with no stored data "no data" with the line broken there. Off by default.
+   */
+  evenDayLabels?: boolean;
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
@@ -151,8 +160,8 @@ export function OverviewChart({
 
   // The x axis follows the current period's buckets (Platform has no Total, but the same buckets).
   const series = total;
+  const evenSteps = evenDayLabels && grain === "day";
   const width = narrow ? 330 : 910;
-  const height = 262;
   const top = 14;
   const baseline = 216;
   const plottedOutlet = perOutlet
@@ -199,14 +208,28 @@ export function OverviewChart({
 
   const pathFor = (buckets: typeof total, parts = true) => {
     const pts = pointsFor(buckets);
-    return pathsForSegments(
-      areaSegments(
-        pts.map((item) => item.x),
-        pts.map((item) => item.y),
+    // Break the line at days with no stored data instead of joining across them.
+    const runs: (typeof pts)[] = [];
+    let run: typeof pts = [];
+    pts.forEach((item, index) => {
+      if (evenSteps && buckets[index]?.missing) {
+        if (run.length > 0) runs.push(run);
+        run = [];
+        return;
+      }
+      run.push(item);
+    });
+    if (run.length > 0) runs.push(run);
+    return runs.flatMap((items) =>
+      pathsForSegments(
+        areaSegments(
+          items.map((item) => item.x),
+          items.map((item) => item.y),
+          baseline,
+          parts ? items.map((item) => item.part) : items.map(() => false),
+        ),
         baseline,
-        parts ? pts.map((item) => item.part) : pts.map(() => false),
       ),
-      baseline,
     );
   };
 
@@ -329,7 +352,14 @@ export function OverviewChart({
 
   const axisLabels = series.map((item) =>
     grain === "day"
-      ? dailyAxisLabel(item.label, { narrow, withYear })
+      ? evenSteps && item.missing
+        ? {
+            primary: narrow
+              ? item.label.slice(8).replace(/^0/, "")
+              : dailyAxisLabel(item.label, { narrow, withYear }).primary,
+            secondary: "no data",
+          }
+        : dailyAxisLabel(item.label, { narrow, withYear })
       : grain === "week"
         ? weeklyAxisLabel(mondayOf(item.start), {
             part: item.part === "week",
@@ -338,7 +368,8 @@ export function OverviewChart({
           })
         : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
-  const placedLabels = layoutAxisLabels(axisLabels, xs);
+  const placedLabels = layoutAxisLabels(axisLabels, xs, evenSteps ? { evenSteps: true } : {});
+  const height = 262;
   const legendSeries = perOutlet
     ? outletLines.map((line) => ({
         id: line.id,
@@ -358,6 +389,19 @@ export function OverviewChart({
       {series.length > 0 ? (
         <fieldset className="leg" data-testid="chart-legend">
           <legend className="sr-only">Trends legend</legend>
+          {showLegendDay ? (
+            <p className="owner-scrub-day" data-testid="legend-day">
+              {(() => {
+                // titleAt can be a full label with a weekday ("1 Dec 2026 · Tue"); keep the date.
+                const at = legendIndex(
+                  bucketsOf(legendSeries[0]?.id ?? "total").map((item) => item.value),
+                  active,
+                  settled,
+                );
+                return at == null ? "" : titleAt(at).split(" · ")[0];
+              })()}
+            </p>
+          ) : null}
           {legendSeries.map((item) => {
             const value = (
               <span className="owner-scrub-value" data-testid="scrub-value">
@@ -500,17 +544,19 @@ export function OverviewChart({
               )
             : null}
           {drawn.map((item) =>
-            pointsFor(bucketsOf(item.id)).map((point, i) => (
-              <circle
-                key={`${item.id}-dot-${i}`}
-                data-series={item.id}
-                cx={point.x}
-                cy={point.y}
-                r={2.2}
-                fill={item.color}
-                opacity={point.part ? 0.45 : 1}
-              />
-            )),
+            pointsFor(bucketsOf(item.id)).map((point, i) =>
+              evenSteps && bucketsOf(item.id)[i]?.missing ? null : (
+                <circle
+                  key={`${item.id}-dot-${i}`}
+                  data-series={item.id}
+                  cx={point.x}
+                  cy={point.y}
+                  r={2.2}
+                  fill={item.color}
+                  opacity={point.part ? 0.45 : 1}
+                />
+              ),
+            ),
           )}
           {showCompare
             ? pointsFor(compare).map((point, i) => (
@@ -530,13 +576,13 @@ export function OverviewChart({
             if (!item) return null;
             return (
               <g key={`${item.label}-${placed.x}-${placed.index}`}>
-                <text x={placed.x} y="238" textAnchor={placed.anchor} className="ax">
+                <text x={placed.x} y={238} textAnchor={placed.anchor} className="ax">
                   {placed.label.primary}
                 </text>
                 {placed.label.secondary ? (
                   <text
                     x={placed.x}
-                    y="252"
+                    y={252}
                     textAnchor={placed.anchor}
                     className={
                       item.part || placed.label.secondary.startsWith("part") ? "ax part" : "ax"
