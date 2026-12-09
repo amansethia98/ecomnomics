@@ -1,5 +1,5 @@
-import type { OwnerDatePreset } from "@rakazo/contracts";
-import { addIsoDays, comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
+import type { OwnerDatePreset, PayoutCardMetric } from "@rakazo/contracts";
+import { addIsoDays, comparisonRange, formatOwnerDateRange, payoutCard } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -7,6 +7,12 @@ import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerPageHeader } from "../blocks/page-header";
+import {
+  PayoutMetric,
+  PayoutSecondLine,
+  payoutFace,
+  payoutTooltip,
+} from "../blocks/payout-estimate";
 import { InfoTooltip } from "./info-tooltip";
 import { OverviewChart } from "./overview-chart";
 import { overviewFixture } from "./overview-fixture";
@@ -25,7 +31,6 @@ import {
   changeTone,
   compareWords,
   compareWordsFull,
-  formatCardValue,
   formatChangePct,
   formatCount,
   formatPctCard,
@@ -245,6 +250,11 @@ export function OverviewScreen({
     isLive && !block.latestDaily ? null : value;
   const weekVal = (block: PlatformBlock, value: number) =>
     isLive && !block.latestPaidWeek ? null : value;
+  // Kind H rows: one app's own verdict, same rule as the cards.
+  const payoutRow = (block: PlatformBlock, metric: PayoutCardMetric) => {
+    const result = payoutCard(metric, [block]);
+    return { value: result.value, estimate: result.estimate };
+  };
 
   const onCard = (card: OverviewCard) => {
     if (!isTrendCard(card.key)) return;
@@ -480,35 +490,75 @@ export function OverviewScreen({
                           value={formatRupeeCard(dayValOf(block, block.salesPaise))}
                         />
                         <Metric label="Orders" value={formatCount(dayValOf(block, block.orders))} />
-                        <Metric
-                          label={block.adsWeekly ? "Ads (weekly)" : "Ads"}
-                          value={formatRupeeCard(
-                            block.adsWeekly
-                              ? weekVal(block, block.adsPaise)
-                              : dayValOf(block, block.adsPaise),
-                          )}
-                        />
-                        <Metric
-                          label="Platform charges"
-                          value={formatRupeeCard(weekVal(block, block.chargesPaise))}
-                        />
+                        {block.adsWeekly && block.payoutEstimate !== undefined ? (
+                          <PayoutMetric
+                            label="Ads (weekly)"
+                            {...payoutRow(block, "ads")}
+                            help="Swiggy's ad charge from its payout file."
+                          />
+                        ) : (
+                          <Metric
+                            label={block.adsWeekly ? "Ads (weekly)" : "Ads"}
+                            value={formatRupeeCard(
+                              block.adsWeekly
+                                ? weekVal(block, block.adsPaise)
+                                : dayValOf(block, block.adsPaise),
+                            )}
+                          />
+                        )}
+                        {block.payoutEstimate !== undefined ? (
+                          <PayoutMetric
+                            label="Platform charges"
+                            {...payoutRow(block, "platform_charges")}
+                            help="Commission, fees, tax on fees, TDS and TCS."
+                          />
+                        ) : (
+                          <Metric
+                            label="Platform charges"
+                            value={formatRupeeCard(weekVal(block, block.chargesPaise))}
+                          />
+                        )}
                         <Metric
                           label="Discounts"
                           value={formatRupeeCard(dayValOf(block, block.discountsPaise))}
                         />
-                        <Metric
-                          label="Refunds"
-                          value={formatRupeeCard(weekVal(block, block.refundsPaise))}
-                        />
-                        <Metric
-                          label="Net payout"
-                          value={formatRupeeCard(weekVal(block, block.netPayoutPaise))}
-                          emphasis
-                        />
-                        <Metric
-                          label="Payout %"
-                          value={formatPctCard(weekVal(block, block.payoutPct))}
-                        />
+                        {block.payoutEstimate !== undefined ? (
+                          <>
+                            <PayoutMetric
+                              label="Refunds"
+                              {...payoutRow(block, "refunds")}
+                              help="Money taken back for complaints."
+                            />
+                            <PayoutMetric
+                              label="Net payout"
+                              {...payoutRow(block, "net_payout")}
+                              emphasis
+                              help="What the app pays you after its charges and ads."
+                            />
+                            <PayoutMetric
+                              label="Payout %"
+                              {...payoutRow(block, "payout_pct")}
+                              unit="pct"
+                              help="Net payout as a share of order value."
+                            />
+                          </>
+                        ) : (
+                          <>
+                            <Metric
+                              label="Refunds"
+                              value={formatRupeeCard(weekVal(block, block.refundsPaise))}
+                            />
+                            <Metric
+                              label="Net payout"
+                              value={formatRupeeCard(weekVal(block, block.netPayoutPaise))}
+                              emphasis
+                            />
+                            <Metric
+                              label="Payout %"
+                              value={formatPctCard(weekVal(block, block.payoutPct))}
+                            />
+                          </>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -604,11 +654,40 @@ function OverviewCardView({
   onSelect: () => void;
 }) {
   const tone = changeTone(card);
-  const pct = formatChangePct(changePct(card.value, card.previous));
+  const rawPct = changePct(card.value, card.previous);
+  const pct = formatChangePct(rawPct);
   const vs = compareWords(compareOff, noEarlier);
   const empty = card.empty === "no-payout" || card.empty === "add-in-settings";
+  const face = payoutFace(card.estimate, card.value, card.unit);
+  const state = card.estimate?.state;
+  const estimated = state === "estimated" || state === "not-in-yet";
+  const fullChange =
+    !compareOff && !noEarlier && pct ? `${pct} ${compareWordsFull(card.basis)}` : null;
+  const tooltip = payoutTooltip({
+    base: card.tooltip,
+    estimate: card.estimate,
+    unit: card.unit,
+    change: estimated ? fullChange : null,
+  });
+  const toneClass = tone === "bad" ? "dn" : tone === "good" ? "up" : "flat";
+  // Estimated cards keep the change in the (i): the reserved line carries the tag instead.
+  const changeLine =
+    estimated || !face.showsChange ? null : !compareOff && !noEarlier && pct && vs ? (
+      <span title={fullChange ?? undefined}>
+        <span className={toneClass}>
+          {changeArrow(rawPct)} {pct}
+        </span>{" "}
+        {vs}
+      </span>
+    ) : noEarlier && !compareOff ? (
+      <span title="No earlier data to compare">No earlier data</span>
+    ) : null;
   return (
-    <div className={`card${selected ? " sel" : ""}`} data-card={card.key}>
+    <div
+      className={`card${selected ? " sel" : ""}`}
+      data-card={card.key}
+      data-estimate-state={state}
+    >
       {isTrendCard(card.key) ? (
         <button
           type="button"
@@ -621,33 +700,23 @@ function OverviewCardView({
       ) : null}
       <div className="t" title={card.label}>
         {card.label}
-        {card.waiting && !empty ? (
-          <i className="odot" style={{ marginLeft: 9 }} title="Latest week not in yet" />
-        ) : null}
       </div>
       {empty ? (
-        <div className="empty">
-          {card.empty === "add-in-settings" ? "Add in settings" : "First payout not in yet"}
-          <i className="odot" />
-        </div>
+        <>
+          <div className="v nyi">
+            {card.empty === "add-in-settings" ? "Add in settings" : "Not in yet"}
+          </div>
+          <div className="ch" data-estimate="none" />
+        </>
       ) : (
         <>
-          <div className="v">{formatCardValue(card)}</div>
-          {!compareOff && !noEarlier && pct && vs ? (
-            <div className="ch" title={`${pct} ${compareWordsFull(card.basis)}`}>
-              <span className={tone === "bad" ? "dn" : tone === "good" ? "up" : "flat"}>
-                {changeArrow(changePct(card.value, card.previous))} {pct}
-              </span>{" "}
-              {vs}
-            </div>
-          ) : noEarlier && !compareOff ? (
-            <div className="ch" title="No earlier data to compare">
-              No earlier data
-            </div>
-          ) : null}
+          <div className={face.main === "Not in yet" ? "v nyi" : "v"}>{face.main}</div>
+          <PayoutSecondLine face={face} className="ch">
+            {changeLine}
+          </PayoutSecondLine>
         </>
       )}
-      <InfoTooltip label={card.label}>{card.tooltip}</InfoTooltip>
+      <InfoTooltip label={card.label}>{tooltip}</InfoTooltip>
     </div>
   );
 }
@@ -757,6 +826,7 @@ export function overviewDataFromSearch(search: string): OverviewData {
     outlets: Number.isFinite(outlets) && outlets > 0 ? outlets : 1,
     platforms: named,
     emptyPayout: params.get("empty") === "payout",
+    settled: params.get("settled") === "all",
     lakhAxis: params.get("axis") === "lakh",
   });
 }

@@ -1,3 +1,5 @@
+import type { PayoutCardMetric, PayoutEstimateBlock, PayoutParts } from "@rakazo/contracts";
+import { payoutCard, STARTING_PASS_TABLE, zeroParts } from "@rakazo/contracts";
 import type {
   OutletSeries,
   OverviewCard,
@@ -201,6 +203,163 @@ const PLATFORMS: PlatformBlock[] = [
     latestPaidWeek: { from: "2026-11-15", toInclusive: "2026-11-21" },
   },
 ];
+
+type FixturePayoutTotals = {
+  net_payout: number;
+  platform_charges: number;
+  refunds: number;
+  cancelled_payout: number;
+  order_value: number;
+  ads: number;
+};
+
+/** Made-up kind H parts: `estimatedShare` of each total is estimated, the rest confirmed. */
+function fixturePayout(options: {
+  app: "zomato" | "swiggy";
+  lastActual: string | null;
+  totals: FixturePayoutTotals;
+  previous: FixturePayoutTotals;
+  estimatedShare: number;
+  previousEstimatedShare: number;
+  estimatedDays: number;
+  previousEstimatedDays: number;
+  confirmedFrom: string | null;
+  confirmedTo: string | null;
+  estimatedFrom: string | null;
+  estimatedTo: string | null;
+}): PayoutEstimateBlock {
+  const split = (totals: FixturePayoutTotals, share: number): PayoutParts => {
+    const parts = zeroParts();
+    for (const key of Object.keys(totals) as Array<keyof FixturePayoutTotals>) {
+      const estimated = Math.round(totals[key] * share);
+      parts[key] = { confirmed: totals[key] - estimated, estimated };
+    }
+    return parts;
+  };
+  return {
+    lastActual: options.lastActual,
+    weeks: options.estimatedDays > 0 ? 4 : 0,
+    days: options.lastActual ? 7 : 0,
+    estimatedDays: options.estimatedDays,
+    confirmedFrom: options.confirmedFrom,
+    confirmedTo: options.confirmedTo,
+    estimatedFrom: options.estimatedFrom,
+    estimatedTo: options.estimatedTo,
+    passes: { ...STARTING_PASS_TABLE[options.app] },
+    current: split(options.totals, options.estimatedShare),
+    previous: options.lastActual ? split(options.previous, options.previousEstimatedShare) : null,
+    previousEstimatedDays: options.previousEstimatedDays,
+    leftOutOutlets: [],
+  };
+}
+
+function totalsOf(
+  block: Pick<
+    PlatformBlock,
+    | "netPayoutPaise"
+    | "chargesPaise"
+    | "refundsPaise"
+    | "cancelledPayoutPaise"
+    | "grossSalesPaise"
+    | "adsPaise"
+  >,
+): FixturePayoutTotals {
+  return {
+    net_payout: block.netPayoutPaise,
+    platform_charges: block.chargesPaise,
+    refunds: block.refundsPaise,
+    cancelled_payout: block.cancelledPayoutPaise,
+    order_value: block.grossSalesPaise,
+    ads: block.adsPaise,
+  };
+}
+
+/** Fixture payout parts per app: "estimate" (default, Last 7 Days), "settled" or "empty". */
+function withFixturePayout(
+  block: PlatformBlock,
+  mode: "estimate" | "settled" | "empty",
+): PlatformBlock {
+  const totals = totalsOf(block);
+  const previous = totalsOf({ ...block.previous, adsPaise: block.previous.adsPaise });
+  if (mode === "empty") {
+    return {
+      ...block,
+      payoutEstimate: fixturePayout({
+        app: block.platform,
+        lastActual: null,
+        totals,
+        previous,
+        estimatedShare: 0,
+        previousEstimatedShare: 0,
+        estimatedDays: 0,
+        previousEstimatedDays: 0,
+        confirmedFrom: null,
+        confirmedTo: null,
+        estimatedFrom: null,
+        estimatedTo: null,
+      }),
+    };
+  }
+  if (mode === "settled") {
+    return {
+      ...block,
+      payoutEstimate: fixturePayout({
+        app: block.platform,
+        lastActual: "2026-12-01",
+        totals,
+        previous,
+        estimatedShare: 0,
+        previousEstimatedShare: 0,
+        estimatedDays: 0,
+        previousEstimatedDays: 0,
+        confirmedFrom: "2026-11-25",
+        confirmedTo: "2026-12-01",
+        estimatedFrom: null,
+        estimatedTo: null,
+      }),
+    };
+  }
+  const zomato = block.platform === "zomato";
+  return {
+    ...block,
+    payoutEstimate: fixturePayout({
+      app: block.platform,
+      lastActual: zomato ? "2026-11-29" : "2026-11-21",
+      totals,
+      previous,
+      estimatedShare: zomato ? 2 / 7 : 1,
+      previousEstimatedShare: zomato ? 0 : 3 / 7,
+      estimatedDays: zomato ? 2 : 7,
+      previousEstimatedDays: zomato ? 0 : 3,
+      confirmedFrom: zomato ? "2026-11-25" : null,
+      confirmedTo: zomato ? "2026-11-29" : null,
+      estimatedFrom: zomato ? "2026-11-30" : "2026-11-25",
+      estimatedTo: "2026-12-01",
+    }),
+  };
+}
+
+const FIXTURE_PAYOUT_CARDS: Partial<Record<OverviewCard["key"], PayoutCardMetric>> = {
+  net_payout: "net_payout",
+  platform_charges: "platform_charges",
+  refunds: "refunds",
+  cancelled_payout: "cancelled_payout",
+  payout_pct: "payout_pct",
+};
+
+/** Payout cards worked out from the platform parts, the same way the server does. */
+function withPayoutCards(
+  cardList: OverviewCard[],
+  platforms: readonly PlatformBlock[],
+): OverviewCard[] {
+  return cardList.map((card) => {
+    const metric = FIXTURE_PAYOUT_CARDS[card.key];
+    if (!metric) return card;
+    const result = payoutCard(metric, platforms);
+    const { empty: _empty, waiting: _waiting, ...rest } = card;
+    return { ...rest, value: result.value, previous: result.previous, estimate: result.estimate };
+  });
+}
 
 const DAILY: OverviewPoint[] = [
   {
@@ -537,12 +696,17 @@ export function overviewFixture(options?: {
   platforms?: Array<"zomato" | "swiggy">;
   emptyPayout?: boolean;
   lakhAxis?: boolean;
+  /** Every shown day settled: payout cards exact, no tag. */
+  settled?: boolean;
 }): OverviewData {
   const outletCount = options?.lakhAxis ? 2 : (options?.outlets ?? 1);
   const outlets = fixtureOutlets(outletCount);
   const wanted = options?.platforms ?? (["zomato", "swiggy"] as const);
-  const platforms = PLATFORMS.filter((item) => wanted.includes(item.platform));
   const empty = Boolean(options?.emptyPayout);
+  const payoutMode = empty ? "empty" : options?.settled ? "settled" : "estimate";
+  const platforms = PLATFORMS.filter((item) => wanted.includes(item.platform)).map((item) =>
+    withFixturePayout(item, payoutMode),
+  );
   const payoutEmpty = empty
     ? {
         net_payout: { value: null, previous: null, empty: "no-payout" as const, waiting: true },
@@ -568,16 +732,10 @@ export function overviewFixture(options?: {
     outletLabel:
       outlets.length === 1 ? `${outlets[0]?.name} (1 outlet)` : `${outlets.length} outlets`,
     outlets,
-    note: empty
-      ? "Payout figures will appear once a paid week is in."
-      : wanted.length === 2
-        ? "Payout figures are for 16–22 Nov, the latest week both apps have paid (Swiggy 15–21 Nov). Swiggy's daily data runs to 1 Dec."
-        : wanted.includes("swiggy")
-          ? "Payout figures are for 15–21 Nov, the latest week Swiggy has paid."
-          : "Payout figures are for 16–22 Nov, the latest week Zomato has paid.",
+    note: empty ? "Payout figures will appear once the first payout file is in." : "",
     lagNote:
       "Swiggy figures after 1 Dec haven't come in yet, so changes compare 25 Nov–1 Dec with 18–24 Nov.",
-    cards: cards(payoutEmpty),
+    cards: withPayoutCards(cards(payoutEmpty), platforms),
     platforms: platforms.map((item) =>
       empty
         ? {
