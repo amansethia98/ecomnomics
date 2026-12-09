@@ -50,6 +50,7 @@ import type {
 import { OverviewSidebar } from "../overview/overview-screen";
 import type { ToplineFixtureOptions } from "./topline-fixture";
 import { toplineFixtureInput } from "./topline-fixture";
+import { fillMissingDays, missingDaysText } from "./topline-missing-days";
 
 const PRESETS: OwnerDatePreset[] = [
   "latest_day",
@@ -240,13 +241,28 @@ export function ToplineScreen({
     grain === "day"
       ? { from: range.current.from, toInclusive: rangeEnd }
       : trendGrainRange(grain, rangeEnd);
-  const trendDaily = sliceDaily(data.historyDaily, grainRange.from, grainRange.toInclusive);
+  const slicedDaily = sliceDaily(data.historyDaily, grainRange.from, grainRange.toInclusive);
   const compareWindow = range.compare
     ? { from: range.compare.from, toInclusive: addIsoDays(range.compare.to, -1) }
     : null;
-  const trendCompare = compareWindow
+  const slicedCompare = compareWindow
     ? sliceDaily(data.historyDaily, compareWindow.from, compareWindow.toInclusive)
     : [];
+  const filled =
+    grain === "day"
+      ? fillMissingDays(
+          slicedDaily,
+          grainRange.from,
+          grainRange.toInclusive,
+          compareWindow ? slicedCompare : undefined,
+        )
+      : { current: slicedDaily, compare: slicedCompare, missing: [] as string[] };
+  const trendDaily = filled.current;
+  const trendCompare = filled.compare;
+  const missingNote =
+    filled.missing.length > 0
+      ? `No data for ${missingDaysText(filled.missing)} in this chart range; the trend line breaks there.`
+      : undefined;
   const compareOff = compare === "off" || range.compareOff;
   const grainCompareOff = !grainShowsCompare(grain, compareOff);
   const subtitle = trendSubtitle({
@@ -441,7 +457,18 @@ export function ToplineScreen({
             <div className="chipsrow">
               <span className="c">
                 <i className="live" />
-                Last updated <b>{data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}</b>
+                Daily reports till{" "}
+                <b>
+                  {data.platforms.length > 0
+                    ? data.platforms
+                        .map((block) =>
+                          block.latestDaily
+                            ? `${block.name} ${formatOwnerDateRange(block.latestDaily, block.latestDaily, "never")}`
+                            : `${block.name} not in yet`,
+                        )
+                        .join(" · ")
+                    : data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}
+                </b>
               </span>
               <span className="c">
                 <CalendarIcon />
@@ -466,7 +493,9 @@ export function ToplineScreen({
                 name: block.name,
                 latestDaily: block.latestDaily,
               }))}
-              notes={data.platforms.length > 0 ? [filesLine, data.lagNote, data.note] : []}
+              notes={
+                data.platforms.length > 0 ? [filesLine, data.lagNote, missingNote, data.note] : []
+              }
             />
             {live.loading ? (
               <p className="sr-only" data-testid="topline-updating" aria-live="polite">
@@ -600,6 +629,7 @@ export function ToplineScreen({
                 platform={platform}
                 compareRangeLabel={range.compareLabel}
                 showLegendDay
+                keepAllDayLabels
               />
             </div>
             {data.mealtime || data.billSize ? (

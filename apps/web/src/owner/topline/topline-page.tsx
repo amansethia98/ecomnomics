@@ -22,8 +22,7 @@ function liveInitial(params: URLSearchParams): Partial<ToplineLiveQuery> {
     else delete initial.preset;
   }
   const platform = params.get("platform") ?? params.get("platforms");
-  if (platform === "zomato" || platform === "swiggy")
-    initial.platform = platform;
+  if (platform === "zomato" || platform === "swiggy") initial.platform = platform;
   if (params.get("compare") === "off") initial.compare = "off";
   return initial;
 }

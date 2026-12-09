@@ -63,6 +63,7 @@ export function OverviewChart({
   apps = ["zomato", "swiggy"],
   outlets = [],
   showLegendDay = false,
+  keepAllDayLabels = false,
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -79,6 +80,11 @@ export function OverviewChart({
   outlets?: readonly OverviewOutlet[];
   /** Name the bucket the legend figures come from (the scrubbed one, else the newest). Off by default. */
   showLegendDay?: boolean;
+  /**
+   * Daily grain: label every day (a middle label that would collide moves to a second row), and
+   * mark days with no stored data "no data" with the line broken there. Off by default.
+   */
+  keepAllDayLabels?: boolean;
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
@@ -154,8 +160,8 @@ export function OverviewChart({
 
   // The x axis follows the current period's buckets (Platform has no Total, but the same buckets).
   const series = total;
+  const keepAll = keepAllDayLabels && grain === "day";
   const width = narrow ? 330 : 910;
-  const height = 262;
   const top = 14;
   const baseline = 216;
   const plottedOutlet = perOutlet
@@ -202,14 +208,28 @@ export function OverviewChart({
 
   const pathFor = (buckets: typeof total, parts = true) => {
     const pts = pointsFor(buckets);
-    return pathsForSegments(
-      areaSegments(
-        pts.map((item) => item.x),
-        pts.map((item) => item.y),
+    // Break the line at days with no stored data instead of joining across them.
+    const runs: (typeof pts)[] = [];
+    let run: typeof pts = [];
+    pts.forEach((item, index) => {
+      if (keepAll && buckets[index]?.missing) {
+        if (run.length > 0) runs.push(run);
+        run = [];
+        return;
+      }
+      run.push(item);
+    });
+    if (run.length > 0) runs.push(run);
+    return runs.flatMap((items) =>
+      pathsForSegments(
+        areaSegments(
+          items.map((item) => item.x),
+          items.map((item) => item.y),
+          baseline,
+          parts ? items.map((item) => item.part) : items.map(() => false),
+        ),
         baseline,
-        parts ? pts.map((item) => item.part) : pts.map(() => false),
       ),
-      baseline,
     );
   };
 
@@ -332,7 +352,14 @@ export function OverviewChart({
 
   const axisLabels = series.map((item) =>
     grain === "day"
-      ? dailyAxisLabel(item.label, { narrow, withYear })
+      ? keepAll && item.missing
+        ? {
+            primary: narrow
+              ? item.label.slice(8).replace(/^0/, "")
+              : dailyAxisLabel(item.label, { narrow, withYear }).primary,
+            secondary: "no data",
+          }
+        : dailyAxisLabel(item.label, { narrow, withYear })
       : grain === "week"
         ? weeklyAxisLabel(mondayOf(item.start), {
             part: item.part === "week",
@@ -341,7 +368,9 @@ export function OverviewChart({
           })
         : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
-  const placedLabels = layoutAxisLabels(axisLabels, xs);
+  const placedLabels = layoutAxisLabels(axisLabels, xs, keepAll ? { keepAll: true } : {});
+  const secondRow = placedLabels.some((item) => item.row === 1);
+  const height = secondRow ? 290 : 262;
   const legendSeries = perOutlet
     ? outletLines.map((line) => ({
         id: line.id,
@@ -516,17 +545,19 @@ export function OverviewChart({
               )
             : null}
           {drawn.map((item) =>
-            pointsFor(bucketsOf(item.id)).map((point, i) => (
-              <circle
-                key={`${item.id}-dot-${i}`}
-                data-series={item.id}
-                cx={point.x}
-                cy={point.y}
-                r={2.2}
-                fill={item.color}
-                opacity={point.part ? 0.45 : 1}
-              />
-            )),
+            pointsFor(bucketsOf(item.id)).map((point, i) =>
+              keepAll && bucketsOf(item.id)[i]?.missing ? null : (
+                <circle
+                  key={`${item.id}-dot-${i}`}
+                  data-series={item.id}
+                  cx={point.x}
+                  cy={point.y}
+                  r={2.2}
+                  fill={item.color}
+                  opacity={point.part ? 0.45 : 1}
+                />
+              ),
+            ),
           )}
           {showCompare
             ? pointsFor(compare).map((point, i) => (
@@ -546,13 +577,18 @@ export function OverviewChart({
             if (!item) return null;
             return (
               <g key={`${item.label}-${placed.x}-${placed.index}`}>
-                <text x={placed.x} y="238" textAnchor={placed.anchor} className="ax">
+                <text
+                  x={placed.x}
+                  y={placed.row === 1 ? 266 : 238}
+                  textAnchor={placed.anchor}
+                  className="ax"
+                >
                   {placed.label.primary}
                 </text>
                 {placed.label.secondary ? (
                   <text
                     x={placed.x}
-                    y="252"
+                    y={placed.row === 1 ? 280 : 252}
                     textAnchor={placed.anchor}
                     className={
                       item.part || placed.label.secondary.startsWith("part") ? "ax part" : "ax"
