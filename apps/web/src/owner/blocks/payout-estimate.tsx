@@ -161,11 +161,7 @@ export function PayoutSecondLine({
 }) {
   if (face.second?.kind === "estimate") {
     return (
-      <div
-        className={`${className} est-line`}
-        data-estimate="line"
-        title={face.second.text}
-      >
+      <div className={`${className} est-line`} data-estimate="line" title={face.second.text}>
         <span className="est-text">{face.second.text}</span>
       </div>
     );
