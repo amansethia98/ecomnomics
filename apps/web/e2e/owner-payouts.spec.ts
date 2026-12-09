@@ -26,7 +26,7 @@ test.describe("owner payouts", () => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/owner-payouts");
       await expect(page.getByRole("heading", { name: "Payouts" })).toBeVisible();
-      await expect(page.locator("[data-card=order_value] .t")).toHaveText("Order Value");
+      await expect(page.locator("[data-card=order_value] .t")).toHaveText("Order Value (payout)");
       const before = await sample();
       // Every list row is one height, whether it shows a figure or Not in yet with ≈.
       expect(new Set(before.steps.slice(0, 7)).size).toBe(1);
