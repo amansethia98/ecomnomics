@@ -11,6 +11,9 @@ import type {
   OverviewOutlet,
   OverviewPoint,
   OwnerDatePreset,
+  PayoutCardMetric,
+  PayoutEstimatePart,
+  PayoutPassList,
   PlatformBlock,
   PlatformHistory,
 } from "@rakazo/contracts";
@@ -19,7 +22,11 @@ import {
   comparisonRange,
   formatOwnerDateRange,
   OVERVIEW_CARD_DEFS,
+  payoutCard,
+  staticPassList,
 } from "@rakazo/contracts";
+import type { PayoutBaseFact, PayoutCycleSpan, PayoutDayRow } from "./payout-day-estimate.js";
+import { estimatePayouts } from "./payout-day-estimate.js";
 
 export type OverviewApp = "zomato" | "swiggy";
 export const OVERVIEW_APPS: readonly OverviewApp[] = ["zomato", "swiggy"];
@@ -556,6 +563,11 @@ export type OverviewAssembleInput = {
   facts: readonly OverviewDailyFact[];
   cycles: readonly OverviewCycleRow[];
   cancelled: readonly OverviewCancelledRow[];
+  /** Kind H inputs: payout cycles (ads, and whether order rows exist) and order sums per day. */
+  payoutCycles?: readonly PayoutCycleSpan[];
+  payoutOrders?: readonly PayoutDayRow[];
+  /** Which (outlet, app, metric) pass the backtest. Defaults to the 9 Dec starting table. */
+  passList?: PayoutPassList;
 };
 
 /** Builds the full `OverviewData` from loaded rows. */
@@ -620,6 +632,43 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
   const zomatoNow = sumDaily(facts, currentDays, ["zomato"]);
   const zomatoBefore = compareOn ? sumDaily(facts, compareDays, ["zomato"]) : null;
 
+  const prev = (value: number | null) => (compareOn ? value : null);
+
+  // Kind H: payout figures for the whole shown range, settled days exact, later days estimated.
+  const orderedDays = (window: { from: string; to: string } | null, keep: ReadonlySet<string>) =>
+    window
+      ? daysBetweenInclusive(window.from, addIsoDays(window.to, -1)).filter((day) => keep.has(day))
+      : [];
+  const baseByKey = new Map<string, PayoutBaseFact>();
+  for (const fact of input.facts) {
+    if (!selected.has(fact.outletId) || fact.value == null) continue;
+    const isSales = fact.key === OVERVIEW_SALES_KEY[fact.platform];
+    const isAds = fact.key === OVERVIEW_ADS_KEY;
+    if (!isSales && !isAds) continue;
+    const id = `${fact.outletId}|${fact.platform}|${fact.date}`;
+    const row = baseByKey.get(id) ?? {
+      outletId: fact.outletId,
+      platform: fact.platform,
+      date: fact.date,
+      salesPaise: null,
+      adSpendPaise: null,
+    };
+    if (isSales) row.salesPaise = fact.value;
+    else row.adSpendPaise = fact.value;
+    baseByKey.set(id, row);
+  }
+  const estimate = estimatePayouts({
+    apps,
+    outlets: input.outlets.filter((outlet) => selected.has(outlet.id)),
+    spans: expected,
+    base: [...baseByKey.values()],
+    cycles: (input.payoutCycles ?? []).filter((cycle) => selected.has(cycle.outletId)),
+    orders: (input.payoutOrders ?? []).filter((row) => selected.has(row.outletId)),
+    current: orderedDays(range.current, currentDays),
+    compare: compareOn ? orderedDays(range.compare, compareDays) : null,
+    passList: input.passList ?? staticPassList(),
+  });
+
   const cycles = input.cycles.filter((cycle) => selected.has(cycle.outletId));
   const weekChoice = chooseWeeks(cycles, apps);
   const chosenWeeks = apps
@@ -633,25 +682,59 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
           cycles: chosenWeeks.flatMap((week) => week.cycles),
         }
       : null;
-  const previousWeeks = apps
-    .map((app) => weekChoice.get(app)?.previous)
-    .filter((week): week is PaidWeek => Boolean(week));
-  const allPrevious: PaidWeek | null =
-    previousWeeks.length > 0
-      ? { from: "", toInclusive: "", cycles: previousWeeks.flatMap((week) => week.cycles) }
-      : null;
-  const weekNow = sumWeek(allChosen, input.cancelled);
-  const weekBefore = sumWeek(allPrevious, input.cancelled);
-  const pendingAny = apps.some((app) => weekChoice.get(app)?.pending);
-  const noPayout = chosenWeeks.length === 0;
 
-  const prev = (value: number | null) => (compareOn ? value : null);
-  const weekCard = (key: OverviewCardKey, value: number | null, previous: number | null) => {
-    const base = card(key, value, previous);
-    if (noPayout)
-      return { ...base, value: null, previous: null, empty: "no-payout" as const, waiting: true };
-    return pendingAny ? { ...base, waiting: true } : base;
+  const platforms: PlatformBlock[] = apps.map((app) => {
+    const dNow = sumDaily(facts, currentDays, [app]);
+    const dBefore = sumDaily(facts, compareDays, [app]);
+    const choice = weekChoice.get(app);
+    const payout = estimate.blocks.get(app) ?? null;
+    const nowOf = (part: PayoutEstimatePart) =>
+      payout ? payout.current[part].confirmed + payout.current[part].estimated : 0;
+    const beforeOf = (part: PayoutEstimatePart) =>
+      payout?.previous ? payout.previous[part].confirmed + payout.previous[part].estimated : 0;
+    const appSpans = live.filter((span) => span.platform === app);
+    const latestDaily = minIso(appSpans.map((span) => span.latest)) ?? null;
+    const previous: PlatformHistory = {
+      salesPaise: dBefore.sales ?? 0,
+      orders: dBefore.orders ?? 0,
+      adsPaise: (app === "swiggy" ? beforeOf("ads") : dBefore.ads) ?? 0,
+      chargesPaise: beforeOf("platform_charges"),
+      discountsPaise: dBefore.discounts ?? 0,
+      refundsPaise: beforeOf("refunds"),
+      netPayoutPaise: beforeOf("net_payout"),
+      cancelledPayoutPaise: beforeOf("cancelled_payout"),
+      grossSalesPaise: beforeOf("order_value"),
+    };
+    const block: PlatformBlock = {
+      platform: app,
+      name: APP_NAME[app],
+      salesPaise: dNow.sales ?? 0,
+      orders: dNow.orders ?? 0,
+      adsPaise: (app === "swiggy" ? nowOf("ads") : dNow.ads) ?? 0,
+      chargesPaise: nowOf("platform_charges"),
+      discountsPaise: dNow.discounts ?? 0,
+      refundsPaise: nowOf("refunds"),
+      netPayoutPaise: nowOf("net_payout"),
+      cancelledPayoutPaise: nowOf("cancelled_payout"),
+      grossSalesPaise: nowOf("order_value"),
+      payoutPct: pct(nowOf("net_payout"), nowOf("order_value")) ?? 0,
+      previous,
+      latestDaily,
+      latestPaidWeek: choice?.chosen
+        ? { from: choice.chosen.from, toInclusive: choice.chosen.toInclusive }
+        : null,
+      pendingWeek: choice?.pending ?? null,
+      payoutEstimate: payout,
+    };
+    if (app === "swiggy") block.adsWeekly = true;
+    return block;
+  });
+
+  const payoutCardOf = (key: OverviewCardKey, metric: PayoutCardMetric): OverviewCard => {
+    const result = payoutCard(metric, platforms);
+    return { ...card(key, result.value, prev(result.previous)), estimate: result.estimate };
   };
+  const noPayout = platforms.every((block) => !block.payoutEstimate?.lastActual);
   const cards: OverviewCard[] = [
     card("sales", now.sales, prev(before?.sales ?? null)),
     card("orders", now.orders, prev(before?.orders ?? null)),
@@ -660,61 +743,18 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
       aov(now.sales, now.orders),
       prev(aov(before?.sales ?? null, before?.orders ?? null)),
     ),
-    weekCard("net_payout", weekNow.net, weekBefore.net),
+    payoutCardOf("net_payout", "net_payout"),
     card(
       "ad_spend",
       apps.includes("zomato") ? zomatoNow.ads : null,
       apps.includes("zomato") ? prev(zomatoBefore?.ads ?? null) : null,
     ),
-    weekCard("platform_charges", weekNow.charges, weekBefore.charges),
+    payoutCardOf("platform_charges", "platform_charges"),
     card("discounts", now.discounts, prev(before?.discounts ?? null)),
-    weekCard("refunds", weekNow.refunds, weekBefore.refunds),
-    weekCard("cancelled_payout", weekNow.cancelled, weekBefore.cancelled),
-    weekCard("payout_pct", pct(weekNow.net, weekNow.gross), pct(weekBefore.net, weekBefore.gross)),
+    payoutCardOf("refunds", "refunds"),
+    payoutCardOf("cancelled_payout", "cancelled_payout"),
+    payoutCardOf("payout_pct", "payout_pct"),
   ];
-
-  const platforms: PlatformBlock[] = apps.map((app) => {
-    const dNow = sumDaily(facts, currentDays, [app]);
-    const dBefore = sumDaily(facts, compareDays, [app]);
-    const choice = weekChoice.get(app);
-    const wNow = sumWeek(choice?.chosen ?? null, input.cancelled);
-    const wBefore = sumWeek(choice?.previous ?? null, input.cancelled);
-    const appSpans = live.filter((span) => span.platform === app);
-    const latestDaily = minIso(appSpans.map((span) => span.latest)) ?? null;
-    const previous: PlatformHistory = {
-      salesPaise: dBefore.sales ?? 0,
-      orders: dBefore.orders ?? 0,
-      adsPaise: (app === "swiggy" ? wBefore.ads : dBefore.ads) ?? 0,
-      chargesPaise: wBefore.charges ?? 0,
-      discountsPaise: dBefore.discounts ?? 0,
-      refundsPaise: wBefore.refunds ?? 0,
-      netPayoutPaise: wBefore.net ?? 0,
-      cancelledPayoutPaise: wBefore.cancelled ?? 0,
-      grossSalesPaise: wBefore.gross ?? 0,
-    };
-    const block: PlatformBlock = {
-      platform: app,
-      name: APP_NAME[app],
-      salesPaise: dNow.sales ?? 0,
-      orders: dNow.orders ?? 0,
-      adsPaise: (app === "swiggy" ? wNow.ads : dNow.ads) ?? 0,
-      chargesPaise: wNow.charges ?? 0,
-      discountsPaise: dNow.discounts ?? 0,
-      refundsPaise: wNow.refunds ?? 0,
-      netPayoutPaise: wNow.net ?? 0,
-      cancelledPayoutPaise: wNow.cancelled ?? 0,
-      grossSalesPaise: wNow.gross ?? 0,
-      payoutPct: pct(wNow.net, wNow.gross) ?? 0,
-      previous,
-      latestDaily,
-      latestPaidWeek: choice?.chosen
-        ? { from: choice.chosen.from, toInclusive: choice.chosen.toInclusive }
-        : null,
-      pendingWeek: choice?.pending ?? null,
-    };
-    if (app === "swiggy") block.adsWeekly = true;
-    return block;
-  });
 
   const outlets: OverviewOutlet[] = input.outlets.map((outlet) => ({
     id: outlet.id,
@@ -733,7 +773,18 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
   // The callout already names each app's paid and pending week, so the note only adds
   // what the callout cannot: no paid week at all, and days left out of both periods.
   const notes: string[] = [];
-  if (noPayout) notes.push("Payout figures will appear once a paid week is in.");
+  if (noPayout && apps.length > 0) {
+    notes.push("Payout figures will appear once the first payout file is in.");
+  }
+  const payoutDropped = estimate.droppedDays.filter((day) => currentDays.has(day)).sort();
+  if (!noPayout && payoutDropped.length > 0) {
+    const first = payoutDropped[0] ?? "";
+    const last = payoutDropped.at(-1) ?? first;
+    const span = first === last ? shortDay(first) : formatOwnerDateRange(first, last, "never");
+    const count = payoutDropped.length === 1 ? "1 day" : `${payoutDropped.length} days`;
+    const pair = compareOn ? ", and the matching earlier days" : "";
+    notes.push(`Payout cards leave out ${count} with no payout data yet (${span})${pair}.`);
+  }
   const nominal = comparisonRange({
     preset: request.preset,
     asOf,

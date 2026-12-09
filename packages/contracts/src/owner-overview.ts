@@ -5,6 +5,7 @@
  */
 import * as z from "zod";
 import { OWNER_DATE_PRESETS } from "./owner-shown-metrics.js";
+import { PayoutCardEstimateSchema, PayoutEstimateBlockSchema } from "./payout-estimate.js";
 
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Use a date as YYYY-MM-DD." });
 
@@ -60,8 +61,9 @@ export const OVERVIEW_CARD_DEFS: ReadonlyArray<{
   {
     key: "net_payout",
     label: "Net Payout",
-    tooltip: "What the apps paid into your bank for the latest paid week. Not profit.",
-    basis: "week",
+    tooltip:
+      "What the apps pay you for orders in this period, after their charges and ads. Not profit.",
+    basis: "daily",
     metricKey: "net_payout_paise",
     unit: "paise",
   },
@@ -78,7 +80,7 @@ export const OVERVIEW_CARD_DEFS: ReadonlyArray<{
     key: "platform_charges",
     label: "Platform Charges",
     tooltip: "Commission, fees, tax on fees, TDS and TCS taken by the apps.",
-    basis: "week",
+    basis: "daily",
     metricKey: "platform_charges_paise",
     unit: "paise",
   },
@@ -94,7 +96,7 @@ export const OVERVIEW_CARD_DEFS: ReadonlyArray<{
     key: "refunds",
     label: "Refund for Complaint",
     tooltip: "Money taken back for complaints on delivered orders.",
-    basis: "week",
+    basis: "daily",
     metricKey: "complaints_cancellation_charges_paise",
     unit: "paise",
   },
@@ -102,15 +104,15 @@ export const OVERVIEW_CARD_DEFS: ReadonlyArray<{
     key: "cancelled_payout",
     label: "Cancelled Order Payout",
     tooltip: "What the apps still paid you for orders that were cancelled.",
-    basis: "week",
+    basis: "daily",
     metricKey: "cancelled_payout_paise",
     unit: "paise",
   },
   {
     key: "payout_pct",
     label: "Payout %",
-    tooltip: "Share of order value that reached you. Not profit.",
-    basis: "week",
+    tooltip: "Net Payout as a share of order value. Not profit.",
+    basis: "daily",
     metricKey: "payout_pct",
     unit: "pct",
   },
@@ -130,6 +132,8 @@ export const OverviewCardSchema = z.object({
   unit: z.enum(["paise", "count", "pct"]),
   waiting: z.boolean().optional(),
   empty: z.enum(["no-payout", "add-in-settings"]).optional(),
+  /** Payout cards: confirmed + estimated split and what the face shows (kind H). */
+  estimate: PayoutCardEstimateSchema.optional(),
 });
 
 const PlatformSeriesSchema = z.object({ salesPaise: z.number(), orders: z.number() });
@@ -165,6 +169,8 @@ export const PlatformBlockSchema = z.object({
   latestPaidWeek: CivilWeek.nullable(),
   /** The newest payout week that is out but not paid yet. Named in the callout, never summed. */
   pendingWeek: CivilWeek.nullable().optional(),
+  /** Payout figures for the shown range: settled days exact, later days estimated (kind H). */
+  payoutEstimate: PayoutEstimateBlockSchema.nullable().optional(),
 });
 
 const OutletSeriesSchema = z.object({
