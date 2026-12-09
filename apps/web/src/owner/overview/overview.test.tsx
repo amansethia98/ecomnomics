@@ -65,11 +65,11 @@ it("renders the Overview copy, figures, and mixed-basis note", () => {
     "All outlets (1)",
   );
   expect(host.textContent).toContain("₹1,77,713");
-  expect(host.textContent).toContain("₹1,06,373");
+  expect(host.textContent).toContain("₹1,06,372");
   expect(host.textContent).toContain("₹390");
   expect(host.textContent).toContain("All metrics: data till Zomato 1 Dec · Swiggy 1 Dec");
   expect(host.textContent).toContain(
-    "Payout metrics: latest paid week Zomato 16 – 22 Nov · Swiggy 15 – 21 Nov",
+    "Payout figures: Zomato actual to 29 Nov, Swiggy actual to 21 Nov; later days are estimated.",
   );
   expect(host.textContent).not.toContain("Payout figures are for 16–22 Nov");
   expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
@@ -100,7 +100,8 @@ it("tapping a top-row card selects it and switches Trends, and so does the switc
 it("hides every change line when comparison is off", () => {
   const host = render(<OverviewScreen data={overviewFixture()} compareDefault="off" />);
   expect(host.textContent).not.toContain("vs prev");
-  expect(host.querySelector(".ch")).toBeNull();
+  // The second-line slot stays (heights never change); it just has no change in it.
+  expect(host.querySelector(".ch .up, .ch .dn, .ch .flat")).toBeNull();
 });
 
 it("omits an unlinked app and disables Outlet at one outlet", () => {
@@ -126,9 +127,12 @@ it("rebuilds the Trends chart on the Weekly grain without throwing", () => {
   expect(host.querySelector(".plot svg")).toBeTruthy();
 });
 
-it("shows the first-payout empty state", () => {
+it("shows Not in yet with no orange dot before the first payout file", () => {
   const host = render(<OverviewScreen data={overviewFixture({ emptyPayout: true })} />);
-  expect(host.textContent).toContain("First payout not in yet");
+  expect(host.querySelector("[data-card=net_payout] .v")?.textContent).toBe("Not in yet");
+  expect(host.querySelector("[data-card=net_payout] .ch")?.textContent).toBe("");
+  expect(host.textContent).not.toContain("First payout not in yet");
+  expect(host.querySelector(".grid .odot")).toBeNull();
 });
 
 function setInputValue(input: HTMLInputElement, value: string) {
@@ -142,7 +146,7 @@ function setInputValue(input: HTMLInputElement, value: string) {
 
 it("hides the Last Period chip and every change line when comparison is off", () => {
   const host = render(<OverviewScreen data={overviewFixture()} compareDefault="off" />);
-  expect(host.querySelector(".ch")).toBeNull();
+  expect(host.querySelector(".ch .up, .ch .dn, .ch .flat")).toBeNull();
   expect(host.querySelector("[data-compare-chip]")).toBeNull();
   expect(host.textContent).not.toMatch(/Last Period/);
   expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
@@ -393,7 +397,7 @@ it("closes the Filters panel on Escape and returns focus to the Filters button",
 });
 
 it("shows different change percentages for Zomato-only than for All", () => {
-  const allHost = render(<OverviewScreen data={overviewFixture()} />);
+  const allHost = render(<OverviewScreen data={overviewFixture({ settled: true })} />);
   const allChanges: Record<string, string> = {};
   for (const key of ["sales", "net_payout", "platform_charges", "discounts", "cancelled_payout"]) {
     allChanges[key] = allHost.querySelector(`[data-card=${key}] .ch`)?.textContent ?? "";
@@ -407,7 +411,7 @@ it("shows different change percentages for Zomato-only than for All", () => {
   root = null;
   document.body.replaceChildren();
 
-  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const host = render(<OverviewScreen data={overviewFixture({ settled: true })} />);
   act(() => {
     host
       .querySelector("[data-testid=filters-btn]")

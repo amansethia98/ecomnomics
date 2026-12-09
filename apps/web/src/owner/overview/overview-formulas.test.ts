@@ -114,7 +114,7 @@ describe("overview formulas", () => {
     expect(formatCardValue(byKey.sales!)).toBe("₹1,77,713");
     expect(formatCardValue(byKey.orders!)).toBe("363");
     expect(formatCardValue(byKey.aov!)).toBe("₹490");
-    expect(formatCardValue(byKey.net_payout!)).toBe("₹1,06,373");
+    expect(formatCardValue(byKey.net_payout!)).toBe("₹1,06,372");
     expect(formatCardValue(byKey.cancelled_payout!)).toBe("₹390");
     expect(formatCardValue(byKey.payout_pct!)).toBe("40.4%");
     expect(formatChangePct(changePct(byKey.sales!.value, byKey.sales!.previous))).toBe("+2.1%");
@@ -125,7 +125,7 @@ describe("overview formulas", () => {
       "-1.6%",
     );
     const empty = overviewFixture({ emptyPayout: true });
-    expect(empty.cards.find((card) => card.key === "net_payout")?.empty).toBe("no-payout");
+    expect(empty.cards.find((card) => card.key === "net_payout")?.estimate?.state).toBe("none");
   });
 });
 

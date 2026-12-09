@@ -27,6 +27,8 @@ it("scopes every card and the daily series to one app, and rebuilds AOV and payo
       name: "Zomato",
       latestDaily: "2026-12-01",
       latestPaidWeek: { from: "2026-11-16", toInclusive: "2026-11-22" },
+      lastActualPayout: "2026-11-29",
+      payoutEstimated: true,
     },
   ]);
 });
@@ -83,16 +85,27 @@ it("keeps the unfiltered Salt Lake figures that the Overview already approved", 
   expect(formatCardValue(cards.sales!)).toBe("₹1,77,713");
   expect(formatCardValue(cards.orders!)).toBe("363");
   expect(formatCardValue(cards.aov!)).toBe("₹490");
-  expect(formatCardValue(cards.net_payout!)).toBe("₹1,06,373");
+  expect(formatCardValue(cards.net_payout!)).toBe("₹1,06,372");
   expect(formatCardValue(cards.payout_pct!)).toBe("40.4%");
 });
 
-it("live data is never scaled by outlet, and an app with no paid week shows no payout instead of ₹0", () => {
+it("live data is never scaled by outlet, and an app with no payout file shows Not in yet instead of ₹0", () => {
   const data = overviewFixture({ outlets: 3 });
   const swiggyUnpaid = {
     ...data,
     platforms: data.platforms.map((block) =>
-      block.platform === "swiggy" ? { ...block, latestPaidWeek: null } : block,
+      block.platform === "swiggy" && block.payoutEstimate
+        ? {
+            ...block,
+            latestPaidWeek: null,
+            payoutEstimate: {
+              ...block.payoutEstimate,
+              lastActual: null,
+              days: 0,
+              estimatedDays: 0,
+            },
+          }
+        : block,
     ),
   };
   const first = data.outlets[0]?.id ?? "";
@@ -107,8 +120,8 @@ it("live data is never scaled by outlet, and an app with no paid week shows no p
     { live: true },
   );
   const cards = byKey(swiggy.cards);
-  expect(cards.net_payout).toMatchObject({ value: null, empty: "no-payout" });
-  expect(cards.payout_pct).toMatchObject({ value: null, empty: "no-payout" });
+  expect(cards.net_payout).toMatchObject({ value: null, estimate: { state: "none" } });
+  expect(cards.payout_pct).toMatchObject({ value: null, estimate: { state: "none" } });
   expect(cards.sales?.value).toBe(data.platforms.find((b) => b.platform === "swiggy")?.salesPaise);
   expect(cards.ad_spend?.value).toBe(data.platforms.find((b) => b.platform === "swiggy")?.adsPaise);
   // No outlet picked: nothing to show, not the old figures.
