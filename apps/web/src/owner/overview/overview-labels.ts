@@ -225,11 +225,14 @@ export function estimateAxisLabelWidth(label: AxisLabel): number {
   return Math.max(12, Math.ceil(width) + 4);
 }
 
+const EVEN_STEPS = [1, 2, 3, 5, 7] as const;
+
 /**
- * Keeps every x-axis label: a middle label that would collide with its neighbours on the first
- * row goes to a second row under it (checked against the other second-row labels).
+ * Thins x-axis labels evenly: always the first and last day, plus every k-th day in between,
+ * where k is the smallest of 1, 2, 3, 5, 7 whose labels do not overlap. A stepped label that
+ * would crowd the last label is dropped. If no step fits, only the first and last are shown.
  */
-function layoutAllAxisLabels(
+function layoutEvenAxisLabels(
   labels: readonly AxisLabel[],
   xs: readonly number[],
   gap: number,
@@ -240,30 +243,27 @@ function layoutAllAxisLabels(
     const x = xs[index] ?? 0;
     const label = labels[index] ?? { primary: "", secondary: null };
     const box = boxFor(x, estimateAxisLabelWidth(label), anchor);
-    return { index, x, anchor, left: box.left, right: box.right, label, row: 0 };
+    return { index, x, anchor, left: box.left, right: box.right, label };
   };
   if (count === 1) return [place(0, "middle")];
   const first = place(0, "start");
   const last = place(count - 1, "end");
-  const top: PlacedAxisLabel[] = [first];
-  const bottom: PlacedAxisLabel[] = [];
-  for (let index = 1; index < count - 1; index++) {
-    const prev = top[top.length - 1] ?? first;
-    const candidates = (["middle", "end", "start"] as const).map((anchor) => place(index, anchor));
-    const fits = candidates.find(
-      (item) => !boxesOverlap(prev, item, gap) && !boxesOverlap(item, last, gap),
-    );
-    if (fits) {
-      top.push(fits);
-      continue;
+  for (const step of EVEN_STEPS) {
+    const middle: PlacedAxisLabel[] = [];
+    let ok = true;
+    for (let index = step; index < count - 1; index += step) {
+      const item = place(index, "middle");
+      const prev = middle[middle.length - 1] ?? first;
+      if (boxesOverlap(prev, item, gap)) {
+        ok = false;
+        break;
+      }
+      if (boxesOverlap(item, last, gap)) continue;
+      middle.push(item);
     }
-    const lower = candidates.find((item) => {
-      const prevLower = bottom[bottom.length - 1];
-      return !prevLower || !boxesOverlap(prevLower, item, gap);
-    });
-    bottom.push({ ...(lower ?? candidates[0] ?? place(index, "middle")), row: 1 });
+    if (ok) return [first, ...middle, last];
   }
-  return [...top, ...bottom, last].sort((a, b) => a.index - b.index);
+  return boxesOverlap(first, last, gap) ? [last] : [first, last];
 }
 
 export type PlacedAxisLabel = {
@@ -273,8 +273,6 @@ export type PlacedAxisLabel = {
   left: number;
   right: number;
   label: AxisLabel;
-  /** 1 when the label sits on a second row under the axis (keepAll only). */
-  row?: 0 | 1;
 };
 
 function boxFor(
@@ -303,10 +301,10 @@ function boxesOverlap(
 export function layoutAxisLabels(
   labels: readonly AxisLabel[],
   xs: readonly number[],
-  options: { gap?: number; keepAll?: boolean } = {},
+  options: { gap?: number; evenSteps?: boolean } = {},
 ): PlacedAxisLabel[] {
   const gap = options.gap ?? 4;
-  if (options.keepAll) return layoutAllAxisLabels(labels, xs, gap);
+  if (options.evenSteps) return layoutEvenAxisLabels(labels, xs, gap);
   const count = Math.min(labels.length, xs.length);
   if (count === 0) return [];
   const place = (index: number, anchor: "start" | "middle" | "end"): PlacedAxisLabel => {

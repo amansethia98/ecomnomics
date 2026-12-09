@@ -243,15 +243,15 @@ describe("assembleTopline", () => {
 
 describe("lag note", () => {
   it("only shows when the chosen range runs past a lagging app's latest daily day", () => {
-    // Swiggy daily runs to 7 Mar, Zomato to 9 Mar: last 7 ends on 7 Mar, so the lag is explained.
-    expect(run({ preset: "last_7" }).lagNote).toContain("Swiggy figures after");
+    // Swiggy daily runs to 7 Mar, Zomato to 9 Mar: last 7 ends on 7 Mar, not past it.
+    expect(run({ preset: "last_7" }).lagNote).toBeUndefined();
     // A past range ends before both apps' latest days.
     expect(
       run({ preset: "custom", custom: { from: "2026-02-10", toInclusive: "2026-02-20" } }).lagNote,
     ).toBeUndefined();
-    // A range ending on Swiggy's latest daily day (7 Mar) still explains the lag.
+    // A range ending on Swiggy's latest daily day (7 Mar) does not run past it.
     expect(
       run({ preset: "custom", custom: { from: "2026-03-01", toInclusive: "2026-03-07" } }).lagNote,
-    ).toContain("Swiggy figures after");
+    ).toBeUndefined();
   });
 });

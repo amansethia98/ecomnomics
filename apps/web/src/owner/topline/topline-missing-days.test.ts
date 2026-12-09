@@ -47,17 +47,39 @@ describe("fillMissingDays", () => {
   });
 });
 
-describe("layoutAxisLabels keepAll", () => {
-  it("labels every day, moving colliding middle labels to a second row", () => {
-    const labels = Array.from({ length: 14 }, (_, i) => ({
-      primary: `${8 + i} Nov`,
-      secondary: "Mon",
-    }));
-    const xs = labels.map((_, i) => 50 + i * 60);
-    const normal = layoutAxisLabels(labels, xs);
-    const all = layoutAxisLabels(labels, xs, { keepAll: true });
-    expect(all).toHaveLength(14);
-    expect(all.map((item) => item.index)).toEqual(labels.map((_, i) => i));
-    expect(normal.length).toBeLessThanOrEqual(14);
+describe("layoutAxisLabels evenSteps", () => {
+  const labels = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ primary: `${1 + i} Nov`, secondary: "Mon" }));
+  const xsFor = (n: number, width: number) =>
+    Array.from({ length: n }, (_, i) => 50 + (i * (width - 80)) / Math.max(1, n - 1));
+  const noOverlap = (placed: ReturnType<typeof layoutAxisLabels>) =>
+    placed.every((item, i) => i === 0 || placed[i - 1]!.right + 4 <= item.left);
+
+  it("always keeps the first and last day and thins evenly with step 1, 2, 3, 5 or 7", () => {
+    for (const [n, width] of [
+      [7, 860],
+      [14, 860],
+      [30, 860],
+      [14, 270],
+      [30, 270],
+    ] as const) {
+      const placed = layoutAxisLabels(labels(n), xsFor(n, width), { evenSteps: true });
+      const idx = placed.map((item) => item.index);
+      expect(idx[0]).toBe(0);
+      expect(idx[idx.length - 1]).toBe(n - 1);
+      expect(noOverlap(placed)).toBe(true);
+      const middle = idx.slice(1, -1);
+      if (middle.length > 0) {
+        const step = middle[0]!;
+        expect([1, 2, 3, 5, 7]).toContain(step);
+        for (const [i, value] of middle.entries()) expect(value).toBe(step * (i + 1));
+      }
+    }
+  });
+
+  it("uses a bigger step on a narrow chart than on a wide one for 30 days", () => {
+    const wide = layoutAxisLabels(labels(30), xsFor(30, 860), { evenSteps: true });
+    const narrow = layoutAxisLabels(labels(30), xsFor(30, 270), { evenSteps: true });
+    expect(narrow.length).toBeLessThan(wide.length);
   });
 });

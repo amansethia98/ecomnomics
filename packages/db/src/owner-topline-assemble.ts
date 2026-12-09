@@ -403,10 +403,10 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
   const lagging = latestByApp.filter(
     (item) => item.latest < newest && item.latest >= addIsoDays(newest, -STALE_FEED_DAYS),
   );
-  // Only when the chosen range reaches a lagging app's latest daily-report day (its end has
-  // "figures after" missing). A past range like 8–21 Nov gets no lag note.
+  // Only when the chosen range runs past a lagging app's latest daily-report day, so a range
+  // ending on that day (Last 7 Days ending 1 Dec) or earlier (8–21 Nov) gets no lag note.
   const rangeEnd = addIsoDays(range.current.to, -1);
-  const laggingInRange = lagging.filter((item) => item.latest <= rangeEnd);
+  const laggingInRange = lagging.filter((item) => item.latest < rangeEnd);
   let lagNote: string | undefined;
   if (laggingInRange.length > 0 && newest) {
     const names = laggingInRange.map((item) => APP_NAME[item.app]).join(" and ");

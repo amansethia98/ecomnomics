@@ -63,7 +63,7 @@ export function OverviewChart({
   apps = ["zomato", "swiggy"],
   outlets = [],
   showLegendDay = false,
-  keepAllDayLabels = false,
+  evenDayLabels = false,
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -81,10 +81,10 @@ export function OverviewChart({
   /** Name the bucket the legend figures come from (the scrubbed one, else the newest). Off by default. */
   showLegendDay?: boolean;
   /**
-   * Daily grain: label every day (a middle label that would collide moves to a second row), and
-   * mark days with no stored data "no data" with the line broken there. Off by default.
+   * Daily grain: thin day labels evenly (first and last day, plus every 2nd, 3rd, 5th or 7th day),
+   * and mark days with no stored data "no data" with the line broken there. Off by default.
    */
-  keepAllDayLabels?: boolean;
+  evenDayLabels?: boolean;
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
@@ -160,7 +160,7 @@ export function OverviewChart({
 
   // The x axis follows the current period's buckets (Platform has no Total, but the same buckets).
   const series = total;
-  const keepAll = keepAllDayLabels && grain === "day";
+  const evenSteps = evenDayLabels && grain === "day";
   const width = narrow ? 330 : 910;
   const top = 14;
   const baseline = 216;
@@ -212,7 +212,7 @@ export function OverviewChart({
     const runs: (typeof pts)[] = [];
     let run: typeof pts = [];
     pts.forEach((item, index) => {
-      if (keepAll && buckets[index]?.missing) {
+      if (evenSteps && buckets[index]?.missing) {
         if (run.length > 0) runs.push(run);
         run = [];
         return;
@@ -352,7 +352,7 @@ export function OverviewChart({
 
   const axisLabels = series.map((item) =>
     grain === "day"
-      ? keepAll && item.missing
+      ? evenSteps && item.missing
         ? {
             primary: narrow
               ? item.label.slice(8).replace(/^0/, "")
@@ -368,9 +368,8 @@ export function OverviewChart({
           })
         : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
-  const placedLabels = layoutAxisLabels(axisLabels, xs, keepAll ? { keepAll: true } : {});
-  const secondRow = placedLabels.some((item) => item.row === 1);
-  const height = secondRow ? 290 : 262;
+  const placedLabels = layoutAxisLabels(axisLabels, xs, evenSteps ? { evenSteps: true } : {});
+  const height = 262;
   const legendSeries = perOutlet
     ? outletLines.map((line) => ({
         id: line.id,
@@ -546,7 +545,7 @@ export function OverviewChart({
             : null}
           {drawn.map((item) =>
             pointsFor(bucketsOf(item.id)).map((point, i) =>
-              keepAll && bucketsOf(item.id)[i]?.missing ? null : (
+              evenSteps && bucketsOf(item.id)[i]?.missing ? null : (
                 <circle
                   key={`${item.id}-dot-${i}`}
                   data-series={item.id}
@@ -577,18 +576,13 @@ export function OverviewChart({
             if (!item) return null;
             return (
               <g key={`${item.label}-${placed.x}-${placed.index}`}>
-                <text
-                  x={placed.x}
-                  y={placed.row === 1 ? 266 : 238}
-                  textAnchor={placed.anchor}
-                  className="ax"
-                >
+                <text x={placed.x} y={238} textAnchor={placed.anchor} className="ax">
                   {placed.label.primary}
                 </text>
                 {placed.label.secondary ? (
                   <text
                     x={placed.x}
-                    y={placed.row === 1 ? 280 : 252}
+                    y={252}
                     textAnchor={placed.anchor}
                     className={
                       item.part || placed.label.secondary.startsWith("part") ? "ax part" : "ax"

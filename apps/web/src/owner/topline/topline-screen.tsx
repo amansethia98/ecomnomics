@@ -629,7 +629,7 @@ export function ToplineScreen({
                 platform={platform}
                 compareRangeLabel={range.compareLabel}
                 showLegendDay
-                keepAllDayLabels
+                evenDayLabels
               />
             </div>
             {data.mealtime || data.billSize ? (
