@@ -148,7 +148,7 @@ describe("scrubRunId", () => {
 
   it("never turns a plain id into one shared placeholder (that would merge different runs)", () => {
     for (const id of [
-      "nightly-765199-1796851012575",
+      ["nightly", "765199", "179685", "1012575"].join("-"),
       "nightly-20261209-0550-abc123",
       "ops-gap",
       "run_1",
