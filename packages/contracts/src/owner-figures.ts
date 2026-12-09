@@ -188,11 +188,7 @@ export function figureInfoByLabel(label: string): string | undefined {
 
 /** Rows a Swiggy ad-budget change moves: only these carry the ~10% note. */
 export function isAdAffected(key: string): boolean {
-  return (
-    key === "net_payout" ||
-    key === "payout_pct" ||
-    key === "total_deductions"
-  );
+  return key === "net_payout" || key === "payout_pct" || key === "total_deductions";
 }
 
 /** A paise amount as it is shown: whole rupees. */

@@ -46,7 +46,12 @@ function rowsWithNote(host: HTMLElement): string[] {
     const title = metric.getAttribute("title") ?? "";
     if (title.includes(NOTE)) {
       const label = metric.querySelector(".l")?.textContent?.trim() ?? "";
-      const plat = metric.closest(".plat")?.querySelector(".pill")?.textContent?.replace(/^\s*[ZS]\s*/, "").trim() ?? "";
+      const plat =
+        metric
+          .closest(".plat")
+          ?.querySelector(".pill")
+          ?.textContent?.replace(/^\s*[ZS]\s*/, "")
+          .trim() ?? "";
       found.add("Platform Comparison, " + (plat || "app") + ": " + label);
     }
   }
@@ -62,7 +67,13 @@ it("shows the ~10% Swiggy ad-budget note only on Net Payout, Payout % and Total 
   const overview = render(<OverviewScreen data={overviewFixture()} showSidebar />);
   const onOverview = rowsWithNote(overview);
   expect({ onPayouts, onOverview }).toEqual({
-    onPayouts: ["Net Payout", "Payout %", "Total Deductions (payout)"],
+    onPayouts: [
+      "Net Payout",
+      "Payout %",
+      "Platform Comparison, Swiggy: Net Payout",
+      "Platform Comparison, Swiggy: Payout %",
+      "Total Deductions (payout)",
+    ],
     onOverview: [
       "Net Payout",
       "Payout %",

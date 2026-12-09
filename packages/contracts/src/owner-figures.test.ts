@@ -85,7 +85,15 @@ describe("owner figure labels", () => {
     for (const key of ["net_payout", "payout_pct", "total_deductions"]) {
       expect(isAdAffected(key), key).toBe(true);
     }
-    for (const key of ["ads", "ad_spend", "discounts", "platform_charges", "refunds", "order_value", "other"]) {
+    for (const key of [
+      "ads",
+      "ad_spend",
+      "discounts",
+      "platform_charges",
+      "refunds",
+      "order_value",
+      "other",
+    ]) {
       expect(isAdAffected(key), key).toBe(false);
     }
   });

@@ -223,6 +223,35 @@ test.describe("owner overview", () => {
     }
   });
 
+  test("Platform Comparison numbers line up across each row, whichever label wraps", async ({
+    page,
+  }) => {
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/owner-overview");
+      await expect(page.locator(".plat .mg").first()).toBeVisible();
+      const spreads = await page.evaluate(() => {
+        const out: number[] = [];
+        for (const grid of document.querySelectorAll(".plat .mg")) {
+          const rows = new Map<number, number[]>();
+          for (const cell of grid.children) {
+            const cellTop = Math.round(cell.getBoundingClientRect().top);
+            const n = cell.querySelector(":scope > .n");
+            if (!n) continue;
+            const list = rows.get(cellTop) ?? [];
+            list.push(n.getBoundingClientRect().top);
+            rows.set(cellTop, list);
+          }
+          for (const tops of rows.values()) out.push(Math.max(...tops) - Math.min(...tops));
+        }
+        return out;
+      });
+      expect(spreads.length, "rows measured at " + width).toBeGreaterThan(0);
+      for (const spread of spreads)
+        expect(spread, "number tops at " + width).toBeLessThanOrEqual(0.5);
+    }
+  });
+
   test("the Overview page root stays at full opacity", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-overview");

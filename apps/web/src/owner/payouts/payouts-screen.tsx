@@ -403,6 +403,7 @@ export function PayoutsScreen({
                             estimate={step.estimate}
                             emphasis={step.key === "net_payout"}
                             help={step.tooltip}
+                            adAffected={isAdAffected(step.key)}
                           />
                         ))}
                         {one.cards
@@ -415,6 +416,7 @@ export function PayoutsScreen({
                               unit="pct"
                               estimate={card.estimate}
                               help={card.tooltip}
+                              adAffected={isAdAffected(card.key)}
                             />
                           ))}
                       </div>
