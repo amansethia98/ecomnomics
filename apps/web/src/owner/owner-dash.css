@@ -1474,6 +1474,15 @@
 .owner-dash .est-line {
   color: #47605d;
   font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The narrow six-up cards: a touch smaller so "Estimated ≈ ₹12,34,567" still fits on one line. */
+.owner-dash .g6 .card .ch.est-line,
+.owner-dash .g5 .card .ch.est-line {
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
 }
 .owner-dash .mg .mg-est {
   font-size: 11px;
