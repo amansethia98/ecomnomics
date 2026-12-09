@@ -1453,6 +1453,12 @@
 .owner-dash .card .v.nyi {
   color: #47605d;
 }
+/* A fixed line box, so "Not in yet" and a rupee figure (which may come from a fallback font)
+   take the same height and the second line stays level across the row. */
+.owner-dash .card .v {
+  line-height: 1.25;
+  height: 1.25em;
+}
 .owner-dash .est-tag {
   display: inline-block;
   font-size: 10.5px;
