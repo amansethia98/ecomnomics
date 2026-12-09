@@ -26,8 +26,7 @@ const COMPARE_SPACE_OFF = `Last Period · ${COMPARE_SPACE}`;
 const PLATFORM_SPACE = "Swiggy only";
 /** The widest each of the first two chips gets, so a shorter text never pulls the next chip left. */
 const DAILY_SPACE = "Zomato 30 Mar · Swiggy 30 Mar";
-const PRESET_SPACE = "This month so far";
-const RANGE_SPACE = "· 30 Mar – 30 Sep 2026";
+const RANGE_SPACE = "This month so far · 30 Mar – 30 Sep 2026";
 
 /**
  * The chips under the page header, shared by Overview and Topline: daily reports per app, the
@@ -75,11 +74,8 @@ export function ChipsRow({
       </span>
       <span className="c" data-chip="range">
         <CalendarIcon />
-        <Sized space={PRESET_SPACE}>
-          <b>{presetLabel}</b>
-        </Sized>
         <Sized space={RANGE_SPACE}>
-          <span className="dates">· {rangeLabel}</span>
+          <b>{presetLabel}</b> <span className="dates">· {rangeLabel}</span>
         </Sized>
       </span>
       {chip(
