@@ -327,6 +327,15 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
     const appCycles = input.cycles.filter(
       (cycle) => cycle.platform === app && cycle.rows > 0 && selected.has(cycle.outletId),
     );
+    const appPairs = required.filter((span) => span.platform === app);
+    const appNewest = appPairs
+      .map((span) => maxIso([...(settled.get(pairKey(span.outletId, span.platform)) ?? [])]))
+      .filter((day): day is string => Boolean(day));
+    let appSettled =
+      appPairs.length > 0 && appNewest.length === appPairs.length
+        ? (minIso(appNewest) ?? null)
+        : null;
+    if (appSettled && appSettled > asOf) appSettled = asOf;
     const newest = [...appCycles].sort((a, b) => b.toInclusive.localeCompare(a.toInclusive))[0];
     return {
       platform: app,
@@ -339,6 +348,7 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
       minPaise: stats?.minPaise ?? null,
       latestDaily,
       latestSettled: newest ? { from: newest.from, toInclusive: newest.toInclusive } : null,
+      settledThrough: appSettled,
     };
   });
 

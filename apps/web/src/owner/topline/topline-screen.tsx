@@ -108,25 +108,30 @@ function cardValue(card: ToplineCard): string {
 type Cell = { kind: "card"; card: ToplineCard } | { kind: "note"; cards: ToplineCard[] };
 
 /**
- * One grid's cells: a hidden per-order card never leaves a hole. Each run of hidden cards inside
- * one visual row (4 columns, or 2 on a phone) becomes a single note spanning those slots.
+ * The two card rows. Hidden per-order cards never leave a hole and never repeat a note: the
+ * first hidden slot holds one note naming every hidden card, the other hidden cards are left
+ * out, and a row with nothing left to show is dropped.
  */
-export function toplineCells(cards: readonly ToplineCard[], columns: number): Cell[] {
-  const cells: Cell[] = [];
-  for (let start = 0; start < cards.length; start += columns) {
-    let run: ToplineCard[] = [];
-    for (const card of cards.slice(start, start + columns)) {
-      if (card.state === "hidden") {
-        run.push(card);
-        continue;
+export function toplineRows(cards: readonly ToplineCard[]): Cell[][] {
+  const hidden = cards.filter((card) => card.state === "hidden");
+  const rows = [
+    cards.filter((card) => TOPLINE_TOP_ROW.includes(card.key)),
+    cards.filter((card) => !TOPLINE_TOP_ROW.includes(card.key)),
+  ];
+  let noted = false;
+  return rows
+    .map((row) => {
+      const cells: Cell[] = [];
+      for (const card of row) {
+        if (card.state !== "hidden") cells.push({ kind: "card", card });
+        else if (!noted) {
+          noted = true;
+          cells.push({ kind: "note", cards: hidden });
+        }
       }
-      if (run.length > 0) cells.push({ kind: "note", cards: run });
-      run = [];
-      cells.push({ kind: "card", card });
-    }
-    if (run.length > 0) cells.push({ kind: "note", cards: run });
-  }
-  return cells;
+      return cells;
+    })
+    .filter((cells) => cells.length > 0);
 }
 
 export function ToplineScreen({
@@ -254,23 +259,21 @@ export function ToplineScreen({
     .replace(/^AOV/, "AOV ≈ estimate");
   const noEarlier = range.compareLabel === "No earlier data to compare";
   const outletCount = data.outlets.length;
-  const columns = narrow ? 2 : 4;
-  const topCards = data.cards.filter((card) => TOPLINE_TOP_ROW.includes(card.key));
-  const restCards = data.cards.filter((card) => !TOPLINE_TOP_ROW.includes(card.key));
-  const settledThrough = data.gate.settledThrough;
-
   const noteText = (cards: readonly ToplineCard[]) => {
     const names = cards.map((card) => NOTE_NAMES[card.key] ?? card.label);
-    const verb = names.length === 1 ? "shows" : "show";
-    const when = settledThrough
-      ? `Payout files are settled up to ${formatOwnerDateRange(settledThrough, settledThrough, "never")}.`
-      : "No payout files yet.";
-    return `${listWords(names)} ${verb} when payout files cover every day of this range. ${when}`;
+    return `${listWords(names)} ${names.length === 1 ? "shows" : "show"} once payout files cover this range.`;
   };
+  const filesLine = `Payout files cover: ${data.platforms
+    .map((block) =>
+      block.settledThrough
+        ? `${block.name} to ${formatOwnerDateRange(block.settledThrough, block.settledThrough, "never")}`
+        : `${block.name} not in yet`,
+    )
+    .join(" · ")}`;
 
-  const renderGrid = (cards: readonly ToplineCard[], testId: string) => (
-    <div className="grid g4 tl-grid" data-testid={testId}>
-      {toplineCells(cards, columns).map((cell) =>
+  const renderGrid = (cells: readonly Cell[], testId: string) => (
+    <div key={testId} className="grid g4 tl-grid" data-testid={testId}>
+      {cells.map((cell) =>
         cell.kind === "card" ? (
           <ToplineCardView
             key={cell.card.key}
@@ -292,7 +295,6 @@ export function ToplineScreen({
             key={cell.cards.map((card) => card.key).join(",")}
             className="card tl-note"
             data-note={cell.cards.map((card) => card.key).join(",")}
-            style={{ gridColumn: `span ${cell.cards.length}` }}
           >
             {/* Same parts as a card, invisible, so the note is exactly one card tall. */}
             <div className="tl-ghost" aria-hidden="true">
@@ -458,10 +460,8 @@ export function ToplineScreen({
               apps={data.platforms.map((block) => ({
                 name: block.name,
                 latestDaily: block.latestDaily,
-                latestPaidWeek: block.latestSettled,
               }))}
-              showPayoutWeek
-              notes={[data.lagNote, data.note]}
+              notes={data.platforms.length > 0 ? [filesLine, data.lagNote, data.note] : []}
             />
             {live.loading ? (
               <p className="sr-only" data-testid="topline-updating" aria-live="polite">
@@ -476,8 +476,9 @@ export function ToplineScreen({
                 </button>
               </p>
             ) : null}
-            {renderGrid(topCards, "topline-row-1")}
-            {renderGrid(restCards, "topline-row-2")}
+            {toplineRows(data.cards).map((cells, index) =>
+              renderGrid(cells, `topline-row-${index + 1}`),
+            )}
             {data.platforms.length > 0 ? (
               <div className="panel" data-testid="platform-split">
                 <div className="ph">
@@ -532,7 +533,7 @@ export function ToplineScreen({
                 <div>
                   <div className="pt">
                     Trends
-                    <InfoTooltip label="Trends weeks" className="i week-i">
+                    <InfoTooltip label="Trends weeks" className="i week-i tl-info">
                       {
                         "Daily follows the selected date range and can compare with the previous period. Weekly shows the last 8 weeks ending at this range, Monday to Sunday. Monthly shows the last 6 months ending at this range. Gross order value and AOV are estimates from the daily reports."
                       }
@@ -593,6 +594,7 @@ export function ToplineScreen({
                 compareOff={grainCompareOff}
                 platform={platform}
                 compareRangeLabel={range.compareLabel}
+                showLegendDay
               />
             </div>
             {data.mealtime || data.billSize ? (

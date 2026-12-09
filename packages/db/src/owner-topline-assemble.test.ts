@@ -158,6 +158,11 @@ describe("assembleTopline", () => {
       outletsWithoutPayout: [],
     });
     expect(data.platforms.map((block) => block.medianPaise)).toEqual([null, null]);
+    // Per-app cutoff for "Payout files cover": Zomato to Sun 1 Mar, Swiggy to Sat 28 Feb.
+    expect(data.platforms.map((block) => block.settledThrough)).toEqual([
+      "2026-03-01",
+      "2026-02-28",
+    ]);
     expect(data.platforms.map((block) => block.govPaise)).toEqual([7 * 2 * 1_100, 7 * 2 * 1_100]);
     expect(data.daily).toHaveLength(7);
     expect(data.daily[0]?.salesPaise).toBe(4 * 1_100);

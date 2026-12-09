@@ -26,6 +26,20 @@ export function legendValue(
   return null;
 }
 
+/** Which bucket `legendValue` reads: the scrubbed one, else the newest settled one with a value. */
+export function legendIndex(
+  values: ReadonlyArray<number | null>,
+  index: number | null,
+  settled?: (index: number) => boolean,
+): number | null {
+  if (index != null) return index;
+  for (let at = values.length - 1; at >= 0; at -= 1) {
+    if (values[at] != null && (settled?.(at) ?? true)) return at;
+  }
+  for (let at = values.length - 1; at >= 0; at -= 1) if (values[at] != null) return at;
+  return null;
+}
+
 /**
  * A key on a focused chart: the period it moves to, `null` to let go (Escape), or
  * `undefined` for a key the chart leaves alone.

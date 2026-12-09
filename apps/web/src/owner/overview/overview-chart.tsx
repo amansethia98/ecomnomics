@@ -1,6 +1,6 @@
 import { useId, useMemo, useState } from "react";
 import { fittedDomain, rupeeTick, zeroBasedNiceDomain } from "../blocks/axis";
-import { legendValue, scrubLabelAnchor } from "../blocks/scrub";
+import { legendIndex, legendValue, scrubLabelAnchor } from "../blocks/scrub";
 import { ScrubCrosshair, useChartScrub } from "../blocks/use-chart-scrub";
 import {
   alignedPoints,
@@ -62,6 +62,7 @@ export function OverviewChart({
   compareRangeLabel,
   apps = ["zomato", "swiggy"],
   outlets = [],
+  showLegendDay = false,
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -76,6 +77,8 @@ export function OverviewChart({
   apps?: readonly ("zomato" | "swiggy")[];
   /** The selected outlets. The Outlet tab draws one line each (top 5; Others is legend-only). */
   outlets?: readonly OverviewOutlet[];
+  /** Name the bucket the legend figures come from (the scrubbed one, else the newest). Off by default. */
+  showLegendDay?: boolean;
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
@@ -358,6 +361,19 @@ export function OverviewChart({
       {series.length > 0 ? (
         <fieldset className="leg" data-testid="chart-legend">
           <legend className="sr-only">Trends legend</legend>
+          {showLegendDay ? (
+            <p className="owner-scrub-day" data-testid="legend-day">
+              {(() => {
+                // titleAt can be a full label with a weekday ("1 Dec 2026 · Tue"); keep the date.
+                const at = legendIndex(
+                  bucketsOf(legendSeries[0]?.id ?? "total").map((item) => item.value),
+                  active,
+                  settled,
+                );
+                return at == null ? "" : titleAt(at).split(" · ")[0];
+              })()}
+            </p>
+          ) : null}
           {legendSeries.map((item) => {
             const value = (
               <span className="owner-scrub-value" data-testid="scrub-value">

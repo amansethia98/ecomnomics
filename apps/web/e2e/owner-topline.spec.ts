@@ -40,43 +40,64 @@ const PER_ORDER = ["max", "min", "median", "packaging", "packaging_pct"];
 
 test.describe("owner topline", () => {
   for (const width of [1280, 390]) {
-    test(`a note fills hidden per-order slots without moving anything at ${width}`, async ({
-      page,
-    }) => {
+    test(`one note in the first hidden slot, row 2 dropped, at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-      // Same range (Last 7 Days) and outlets; only the settled payout files differ.
       await page.goto("/owner-topline?outlets=3&settled=full");
       await expect(page.locator("[data-card=median]")).toHaveAttribute("data-state", "shown");
       const shown = await layout(page);
       expect(shown.notes).toHaveLength(0);
-      expect(shown.wide).toBe(false);
+      expect(shown.rows).toHaveLength(2);
 
       await page.goto("/owner-topline?outlets=3");
-      await expect(page.locator("[data-note]").first()).toBeVisible();
+      await expect(page.locator("[data-note]")).toHaveCount(1);
       const hidden = await layout(page);
       expect(hidden.wide).toBe(false);
+      await expect(page.getByTestId("topline-row-2")).toHaveCount(0);
+      expect(hidden.rows).toHaveLength(1);
       expect(Object.keys(hidden.cards).sort()).toEqual(["aov", "gov", "orders"]);
-      for (const [key, b] of Object.entries(hidden.cards)) expect(b).toEqual(shown.cards[key]);
-      // One note per run of hidden cards inside a visual row: 4 columns, or 2 on a phone.
-      expect(hidden.notes.map((note) => note.keys.join(","))).toEqual(
-        width === 390
-          ? ["max", "min,median", "packaging,packaging_pct"]
-          : ["max", "min,median,packaging,packaging_pct"],
+      const note = hidden.notes[0];
+      expect(note?.keys).toEqual(PER_ORDER);
+      await expect(page.locator("[data-note]")).toContainText(
+        "Max, Min, Median, Total Packaging and Packaging %",
       );
-      expect(hidden.notes.flatMap((note) => note.keys)).toEqual(PER_ORDER);
-      for (const note of hidden.notes) {
-        const first = shown.cards[note.keys[0] ?? ""] as Box;
-        const last = shown.cards[note.keys.at(-1) ?? ""] as Box;
-        close(note.box.x, first.x);
-        close(note.box.y, first.y);
-        close(note.box.h, first.h);
-        close(note.box.x + note.box.w, last.x + last.w);
-      }
-      expect(hidden.rows).toEqual(shown.rows);
-      expect(hidden.split).toEqual(shown.split);
-      expect(hidden.trends).toEqual(shown.trends);
+      await expect(page.locator("[data-note] .tl-note-link")).toHaveText("View settled period ›");
+      // Same size as a card slot in row 1 (the slot Max fills when shown).
+      const slot = shown.cards.max as Box;
+      close(note?.box.w ?? 0, slot.w);
+      close(note?.box.h ?? 0, slot.h);
+      close(note?.box.x ?? 0, slot.x);
+      close(note?.box.y ?? 0, slot.y);
+      // The note's text fits inside it.
+      const fits = await page
+        .locator("[data-note] .tl-note-body")
+        .evaluate((el) => el.scrollHeight <= el.clientHeight + 1);
+      expect(fits).toBe(true);
     });
   }
+
+  test("callout names payout file cutoffs and the legend names its day", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/owner-topline?outlets=3");
+    const callout = page.getByTestId("data-callout");
+    await expect(callout).toContainText("Payout files cover: Zomato to 29 Nov · Swiggy to 21 Nov");
+    await expect(callout).not.toContainText("latest paid week");
+    // Legend figures are one bucket's values: the newest day unless the chart is scrubbed.
+    await expect(page.getByTestId("legend-day")).toHaveText(/1 Dec/);
+    const seven = await page.getByTestId("scrub-value").first().textContent();
+    await page.getByTestId("filters-btn").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Last 30 days" }).click();
+    await expect(page.getByTestId("legend-day")).toHaveText(/1 Dec/);
+    expect(await page.getByTestId("scrub-value").first().textContent()).toBe(seven);
+    await page.getByTestId("chart-box").focus();
+    await page.keyboard.press("Home");
+    await expect(page.getByTestId("legend-day")).not.toHaveText(/1 Dec/);
+    await page.keyboard.press("End");
+    await expect(page.getByTestId("legend-day")).toHaveText(/1 Dec/);
+    await page.getByTestId("filters-btn").click();
+    await page.getByRole("dialog").getByRole("button", { name: "Zomato", exact: true }).click();
+    await expect(callout).toContainText("Payout files cover: Zomato to 29 Nov");
+    await expect(callout).not.toContainText("Swiggy to");
+  });
 
   test("View settled period, platform filter, packaging not in yet and compare off", async ({
     page,
@@ -85,11 +106,7 @@ test.describe("owner topline", () => {
     await page.goto("/owner-topline?outlets=3");
     await expect(page.locator("[data-card=gov] .t")).toContainText("Gross Order Value");
     await expect(page.locator("[data-card=gov] .tl-est")).toHaveText("≈ estimate");
-    await expect(page.locator("[data-note=max]")).toContainText("settled up to 21 Nov");
-    await page
-      .locator("[data-note=max]")
-      .getByRole("button", { name: "View settled period" })
-      .click();
+    await page.locator("[data-note]").getByRole("button", { name: "View settled period" }).click();
     await expect(page.locator(".chipsrow")).toContainText("15 – 21 Nov");
     await expect(page.locator("[data-note]")).toHaveCount(0);
     await expect(page.locator("[data-card=median]")).toHaveAttribute("data-state", "shown");
@@ -97,11 +114,10 @@ test.describe("owner topline", () => {
 
     await page.getByTestId("filters-btn").click();
     await page.getByRole("dialog").getByRole("button", { name: "Last 30 days" }).click();
-    await expect(page.locator("[data-note]")).toHaveCount(2);
+    await expect(page.locator("[data-note]")).toHaveCount(1);
     await page.getByTestId("filters-btn").click();
     await page.getByRole("dialog").getByRole("button", { name: "Zomato", exact: true }).click();
     await expect(page.getByTestId("bill-size")).toHaveCount(0);
-    await expect(page.locator("[data-note=max]")).toContainText("settled up to 29 Nov");
     await page.getByRole("dialog").getByRole("checkbox").uncheck();
     await page.keyboard.press("Escape");
     await expect(page.locator("[data-card=gov] .ch")).not.toContainText("vs prev");

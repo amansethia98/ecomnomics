@@ -149,6 +149,8 @@ export type ToplinePlatform = {
   latestDaily: string | null;
   /** The newest payout cycle that has rows, for the callout's payout line. */
   latestSettled: { from: string; toInclusive: string } | null;
+  /** Newest day every outlet of this app with payout files is settled through, capped at asOf. */
+  settledThrough: string | null;
 };
 
 export type ToplinePanel = { labels: string[]; counts: Array<number | null> };

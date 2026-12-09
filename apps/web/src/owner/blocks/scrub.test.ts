@@ -2,6 +2,7 @@
 // Chart scrubbing rules (round 7). Every number is made up.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  legendIndex,
   legendValue,
   scrubFeedback,
   scrubHaptic,
@@ -126,5 +127,15 @@ describe("scrub · label anchor", () => {
     expect(scrubLabelAnchor(80, 60, bounds)).toBe("start");
     expect(scrubLabelAnchor(886, 60, bounds)).toBe("end");
     expect(scrubLabelAnchor(450, 60, bounds)).toBe("middle");
+  });
+});
+
+describe("legendIndex", () => {
+  it("names the scrubbed bucket, else the newest settled one with a value", () => {
+    const values = [10, 20, null];
+    expect(legendIndex(values, 0)).toBe(0);
+    expect(legendIndex(values, null)).toBe(1);
+    expect(legendIndex([10, 20, 30], null, (at) => at < 2)).toBe(1);
+    expect(legendIndex([null, null], null)).toBeNull();
   });
 });
