@@ -726,6 +726,101 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
     expect(await still.json()).toMatchObject({ status: "succeeded", error: null });
   });
 
+  it("stores a fetch run with its steps, keeps the start, and hides it from another space", async () => {
+    const runId = `nightly-${suffix}`;
+    const base = {
+      schemaVersion: 1,
+      runId,
+      kind: "nightly",
+      manual: false,
+      machine: "server",
+      scheduledFor: "2026-12-09T00:20:00Z",
+      startedAt: "2026-12-09T00:20:01Z",
+    };
+    const started = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      ...base,
+      status: "running",
+    });
+    expect(started.status).toBe(200);
+    expect(await started.json()).toMatchObject({ runId, status: "running", steps: 0 });
+
+    const step = {
+      outletId: outletA,
+      platform: "zomato",
+      dataType: "payout",
+      periodStart: "2026-11-02",
+      periodEnd: "2026-11-08",
+      method: "fallback",
+      status: "ok",
+      seconds: 41.5,
+      attempts: 2,
+      error:
+        "The fast download was not used: Zomato took too long to make the file. Clicking got the file instead.",
+    };
+    const before = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      ...base,
+      endedAt: "2026-12-09T00:10:00Z",
+      status: "done",
+    });
+    expect(before.status).toBe(400);
+    const final = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      ...base,
+      endedAt: "2026-12-09T00:21:37Z",
+      status: "done",
+      steps: [step, { ...step, platform: "swiggy", method: "fast", error: null, outletId: null }],
+    });
+    expect(final.status).toBe(200);
+    expect(await final.json()).toMatchObject({ status: "done", steps: 2 });
+
+    const noSteps = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      ...base,
+      endedAt: "2026-12-09T00:21:37Z",
+      status: "done",
+    });
+    expect(await noSteps.json()).toMatchObject({ steps: 2 });
+
+    const stored = await runAsTenant({ spaceId: spaceA, userId: userA }, () =>
+      db.fetchRun.findFirst({
+        where: { runId },
+        include: { steps: { orderBy: { position: "asc" } } },
+      }),
+    );
+    expect(stored?.startedAt.toISOString()).toBe("2026-12-09T00:20:01.000Z");
+    expect(stored?.steps.map((row) => [row.platform, row.method, row.seconds])).toEqual([
+      ["zomato", "fallback", 41.5],
+      ["swiggy", "fast", 41.5],
+    ]);
+    expect(stored?.steps[0]?.periodStart?.toISOString().slice(0, 10)).toBe("2026-11-02");
+
+    const hidden = await runAsTenant(
+      { spaceId: `m0-b-${suffix}`, userId: `m0-user-b-${suffix}` },
+      () => db.fetchRun.count({ where: { runId } }),
+    );
+    expect(hidden).toBe(0);
+
+    const foreign = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      ...base,
+      runId: `${runId}-foreign`,
+      status: "done",
+      steps: [{ ...step, outletId: outletB }],
+    });
+    expect(foreign.status).toBe(422);
+    const wrongMethod = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      ...base,
+      runId: `${runId}-method`,
+      status: "done",
+      steps: [{ ...step, method: "teleport" }],
+    });
+    expect(wrongMethod.status).toBe(400);
+    const longError = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      ...base,
+      runId: `${runId}-long`,
+      status: "failed",
+      error: "x".repeat(301),
+    });
+    expect(longError.status).toBe(400);
+  });
+
   it("stores payout orders, rejects a wrong outlet, and keeps the last four of the UTR", async () => {
     const previousSalt = process.env.CUSTOMER_HASH_SALT;
     process.env.CUSTOMER_HASH_SALT = "fixture-salt";

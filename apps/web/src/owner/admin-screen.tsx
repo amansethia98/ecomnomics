@@ -11,6 +11,7 @@ import {
 import { Activity, IndianRupee, Link2, Mail, Moon, Shield, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AdminRunsSection } from "./admin-runs";
 import "./owner.css";
 
 const SECTIONS = [
@@ -57,7 +58,7 @@ export function AdminPanelScreen({
   const labels: Record<AdminSection, string> = {
     health: t`Platform health`,
     restaurants: t`Restaurants`,
-    runs: t`Nightly runs`,
+    runs: t`Runs`,
     connections: t`Logins & connections`,
     messages: t`Messages sent`,
     costs: t`Costs & usage`,
@@ -300,76 +301,7 @@ export function AdminPanelScreen({
             </table>
           </section>
         ) : null}
-        {section === "runs" ? (
-          <section className="mt-4">
-            <h2 className="text-heading1 font-semibold">
-              {panel.downloads && panel.downloads.total > 0
-                ? t`${panel.downloads.ok} of ${panel.downloads.total} downloads OK last night`
-                : t`${panel.runs.filter((run) => run.state === "done").length} of ${panel.runs.length} downloads OK last night`}
-            </h2>
-            {panel.freshness.length === 0 && panel.nights.length === 0 ? (
-              <p className="mt-3 text-body-sm text-muted-foreground">{t`No nights are stored.`}</p>
-            ) : (
-              <Bars
-                items={
-                  panel.freshness.length > 0
-                    ? panel.freshness.map((day) => ({
-                        key: day.day,
-                        value: day.downloads ?? 0,
-                        title: formatCivilDay(day.day),
-                      }))
-                    : panel.nights.map((night) => ({
-                        key: night.day,
-                        value: night.runs,
-                        title: formatCivilDay(night.day),
-                      }))
-                }
-              />
-            )}
-            {panel.night ? (
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <p className="owner-panel p-3">
-                  <span className="block text-label text-muted-foreground">{t`Started`}</span>
-                  {formatIstClock(new Date(panel.night.startedAt))}
-                </p>
-                <p className="owner-panel p-3">
-                  <span className="block text-label text-muted-foreground">{t`Ended`}</span>
-                  {panel.night.endedAt
-                    ? formatIstClock(new Date(panel.night.endedAt))
-                    : t`Still running`}
-                </p>
-              </div>
-            ) : null}
-            <table className="mt-4 block w-full min-w-0 text-body-sm md:table">
-              <thead>
-                <tr className="text-left text-label text-muted-foreground">
-                  <th className="py-2 font-medium">{t`Restaurant`}</th>
-                  <th className="py-2 font-medium">{t`Result`}</th>
-                  <th className="py-2 font-medium">{t`Tries`}</th>
-                  <th className="py-2 font-medium">{t`Rows`}</th>
-                  <th className="py-2 font-medium">{t`Time`}</th>
-                  <th className="py-2 font-medium">{t`AI cost`}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {panel.runs.map((run) => (
-                  <tr key={run.restaurant} className="border-t border-border">
-                    <td className="py-3">{run.restaurant}</td>
-                    <td className="py-3">
-                      <span className={statePill(run.state)}>{stateLabel[run.state]}</span>
-                    </td>
-                    <td className="py-3">{run.tries ?? "—"}</td>
-                    <td className="py-3">{run.rows ?? "—"}</td>
-                    <td className="py-3">{run.minutes == null ? "—" : t`${run.minutes} min`}</td>
-                    <td className="py-3">
-                      {run.costPaise == null ? "—" : formatRupees(run.costPaise)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        ) : null}
+        {section === "runs" ? <AdminRunsSection runs={panel.fetchRuns ?? []} /> : null}
         {section === "connections" ? (
           <section className="mt-4 flex flex-col gap-4">
             <p className="text-body-sm text-muted-foreground">
@@ -472,12 +404,6 @@ export function AdminPanelScreen({
       </main>
     </div>
   );
-}
-
-function statePill(state: AdminPanel["runs"][number]["state"]): string {
-  if (state === "done") return "owner-pill owner-pill-good";
-  if (state === "failed") return "owner-pill owner-pill-act";
-  return "owner-pill owner-pill-watch";
 }
 
 function Bars({ items }: { items: Array<{ key: string; value: number; title: string }> }) {

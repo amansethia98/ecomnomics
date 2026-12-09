@@ -426,6 +426,13 @@ Sending the status the action already has is a retry and does not ask for approv
 
 An action cannot skip from `proposed` to `executing` or `executed`.
 
+## Fetch runs
+
+`POST /agent/v1/fetch-runs` records one run of the nightly fetch job for the admin Runs page. Post it when the run starts (no steps) and again when it ends (every step). `runId` is the fetch job's id for the run and is unique inside the restaurant. A repeat post with the same `runId` updates the run and, when it carries steps, replaces all of its steps; a post with no steps keeps the stored ones. The first `startedAt` is kept. Times are UTC ISO strings; the admin screen shows IST.
+
+Each step is one outlet, platform and data type: `method` is `fast` (direct download), `click`, `fallback` (fast first, then click) or `none`; `status` is `ok`, `skipped`, `not_in_yet`, `blocked` or `failed`. `error` is plain words, at most 300 characters. Never send a raw log line, a login or a file.
+
+
 ## Runs
 
 `POST /agent/v1/runs` records one job. Post it when the job starts and again when it finishes. `runId` is your id for that job and is unique inside the restaurant. A second post with the same `runId` updates the row. The first `startedAt` is kept. A field you leave out stays as it was. Send `null` to clear an optional field, except `startedAt`, which cannot be cleared. Do not reuse a `runId` for a different job.

@@ -170,6 +170,105 @@
           "lag_banner"
         ]
       },
+      "FetchRun": {
+        "type": "object",
+        "required": ["schemaVersion", "runId", "kind", "startedAt", "status"],
+        "additionalProperties": false,
+        "properties": {
+          "schemaVersion": {
+            "type": "integer",
+            "enum": [1]
+          },
+          "runId": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "manual": {
+            "type": "boolean"
+          },
+          "machine": {
+            "type": "string",
+            "nullable": true
+          },
+          "scheduledFor": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": ["running", "done", "failed", "dry_run"]
+          },
+          "error": {
+            "type": "string",
+            "maxLength": 300,
+            "nullable": true
+          },
+          "steps": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "required": ["platform", "dataType", "method", "status"],
+              "additionalProperties": false,
+              "properties": {
+                "outletId": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "platform": {
+                  "type": "string"
+                },
+                "dataType": {
+                  "type": "string"
+                },
+                "periodStart": {
+                  "type": "string",
+                  "format": "date",
+                  "nullable": true
+                },
+                "periodEnd": {
+                  "type": "string",
+                  "format": "date",
+                  "nullable": true
+                },
+                "method": {
+                  "type": "string",
+                  "enum": ["fast", "fallback", "click", "none"]
+                },
+                "status": {
+                  "type": "string",
+                  "enum": ["ok", "skipped", "not_in_yet", "blocked", "failed"]
+                },
+                "seconds": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "attempts": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "error": {
+                  "type": "string",
+                  "maxLength": 300,
+                  "nullable": true
+                }
+              }
+            }
+          }
+        }
+      },
       "JobRun": {
         "type": "object",
         "required": ["runId", "skill", "status"],
@@ -360,6 +459,57 @@
         "responses": {
           "200": {
             "description": "Updated action"
+          }
+        }
+      }
+    },
+    "/agent/v1/fetch-runs": {
+      "post": {
+        "operationId": "upsertFetchRun",
+        "description": "Records one fetch-job run and its steps for the admin Runs page. A repeat post with the same runId updates the run; steps, when sent, replace the stored steps.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FetchRun"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stored run with its step count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "fetchRunId": {
+                      "type": "string"
+                    },
+                    "runId": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "endedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "steps": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

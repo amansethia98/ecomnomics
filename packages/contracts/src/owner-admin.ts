@@ -20,6 +20,68 @@ export interface AdminRun {
   costPaise: number | null;
 }
 
+/** One step of a fetch run as the Runs page shows it. */
+export interface AdminFetchStep {
+  outletName: string | null;
+  platform: string;
+  dataType: string;
+  periodStart: string | null;
+  periodEnd: string | null;
+  /** fast = direct download, click = clicked through the site, fallback = fast first, then click, none = nothing downloaded. */
+  method: string;
+  status: string;
+  seconds: number | null;
+  attempts: number;
+  error: string | null;
+}
+
+/** One fetch-job run, as the fetch job posted it. Times are UTC ISO strings; the screen shows IST. */
+export interface AdminFetchRun {
+  restaurant: string;
+  runId: string;
+  kind: string;
+  manual: boolean;
+  machine: string | null;
+  scheduledFor: string | null;
+  startedAt: string;
+  endedAt: string | null;
+  status: string;
+  error: string | null;
+  steps: readonly AdminFetchStep[];
+}
+
+export interface AdminFetchRunSummary {
+  /** Whole seconds from start to end. Null while the run has no end. */
+  durationSeconds: number | null;
+  ok: number;
+  total: number;
+  fast: number;
+  click: number;
+  fallback: number;
+  /** Steps that did not end ok or skipped. */
+  problems: number;
+}
+
+export function summarizeFetchRun(
+  run: Pick<AdminFetchRun, "startedAt" | "endedAt" | "steps">,
+): AdminFetchRunSummary {
+  const start = Date.parse(run.startedAt);
+  const end = run.endedAt ? Date.parse(run.endedAt) : Number.NaN;
+  const count = (method: string) => run.steps.filter((step) => step.method === method).length;
+  return {
+    durationSeconds:
+      Number.isFinite(start) && Number.isFinite(end)
+        ? Math.max(0, Math.round((end - start) / 1000))
+        : null,
+    ok: run.steps.filter((step) => step.status === "ok").length,
+    total: run.steps.length,
+    fast: count("fast"),
+    click: count("click"),
+    fallback: count("fallback"),
+    problems: run.steps.filter((step) => step.status !== "ok" && step.status !== "skipped").length,
+  };
+}
+
 export interface AdminRestaurantInput {
   restaurantId: string;
   name: string;
@@ -137,6 +199,8 @@ export interface AdminPanel {
   nights: Array<{ day: string; runs: number; costPaise: number }>;
   /** Days that have a stored cost. Empty when no run recorded one. */
   dailyCosts: Array<{ day: string; costPaise: number }>;
+  /** Fetch-job runs newest first, all restaurants, at most 30. Feeds the Runs page. */
+  fetchRuns?: AdminFetchRun[];
 }
 
 export function ownerViewFromRestaurant(row: {
@@ -176,24 +240,32 @@ export function panelFromAdminRows(
       swiggy: { rid: string } | null;
     }>;
     jobRuns: ReadonlyArray<AdminRun>;
+    fetchRuns?: ReadonlyArray<Omit<AdminFetchRun, "restaurant">>;
     fetches?: ReadonlyArray<AdminFetch>;
     reports?: ReadonlyArray<{ kind: string | null; on: string; createdAt?: string | null }>;
     quality?: readonly string[];
   }>,
   openFindings: number,
 ): AdminPanel {
-  return composeAdminPanel({
-    openFindings,
-    quality: rows.flatMap((row) => row.quality ?? []),
-    restaurants: rows.map((row) => ({
-      restaurantId: row.restaurantId,
-      fetches: row.fetches,
-      reports: row.reports,
-      name: row.name,
-      outlets: ownerViewFromRestaurant(row).outlets,
-      runs: row.jobRuns,
-    })),
-  });
+  const fetchRuns = rows
+    .flatMap((row) => (row.fetchRuns ?? []).map((run) => ({ ...run, restaurant: row.name })))
+    .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
+    .slice(0, 30);
+  return {
+    ...composeAdminPanel({
+      openFindings,
+      quality: rows.flatMap((row) => row.quality ?? []),
+      restaurants: rows.map((row) => ({
+        restaurantId: row.restaurantId,
+        fetches: row.fetches,
+        reports: row.reports,
+        name: row.name,
+        outlets: ownerViewFromRestaurant(row).outlets,
+        runs: row.jobRuns,
+      })),
+    }),
+    fetchRuns,
+  };
 }
 
 export function composeAdminPanel(input: {

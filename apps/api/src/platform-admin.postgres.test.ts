@@ -100,6 +100,36 @@ describePostgres("platform admin is a separate role (PostgreSQL)", () => {
           error: `otp waiting ${suffix}`,
         },
       });
+      await owner.prisma.fetchRun.create({
+        data: {
+          restaurantId,
+          spaceId,
+          runId: `fetch-${suffix}`,
+          kind: "nightly",
+          machine: "server",
+          startedAt: new Date("2026-12-09T00:20:01.000Z"),
+          endedAt: new Date("2026-12-09T00:21:37.000Z"),
+          status: "done",
+          steps: {
+            create: [
+              {
+                restaurantId,
+                spaceId,
+                position: 0,
+                platform: "zomato",
+                dataType: "payout",
+                periodStart: new Date("2026-11-02T00:00:00.000Z"),
+                periodEnd: new Date("2026-11-08T00:00:00.000Z"),
+                method: "fallback",
+                status: "ok",
+                seconds: 41.5,
+                attempts: 2,
+                error: "Zomato took too long to make the file.",
+              },
+            ],
+          },
+        },
+      });
     });
   });
 
@@ -157,6 +187,22 @@ describePostgres("platform admin is a separate role (PostgreSQL)", () => {
     expect(text).toContain("83.5");
     expect(text).not.toContain(tokenHash);
     expect(text).not.toContain(`otp waiting ${suffix}`);
+    expect(body.restaurant.fetchRuns[0]).toMatchObject({
+      runId: `fetch-${suffix}`,
+      status: "done",
+      steps: [
+        {
+          platform: "zomato",
+          dataType: "payout",
+          method: "fallback",
+          seconds: 41.5,
+          attempts: 2,
+          periodStart: "2026-11-02",
+          periodEnd: "2026-11-08",
+          error: "Zomato took too long to make the file.",
+        },
+      ],
+    });
     expect(text).not.toContain("tokenHash");
     const after = await runAsPlatformAdmin("count", () => admin.prisma.adminAuditLog.count());
     expect(after).toBe(before + 1);

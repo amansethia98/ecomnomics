@@ -568,6 +568,58 @@ export const CreateJobRunSchema = z
   });
 export type CreateJobRunInput = z.infer<typeof CreateJobRunSchema>;
 
+export const FETCH_RUN_STATUSES = ["running", "done", "failed", "dry_run"] as const;
+export const FETCH_STEP_METHODS = ["fast", "fallback", "click", "none"] as const;
+export const FETCH_STEP_STATUSES = ["ok", "skipped", "not_in_yet", "blocked", "failed"] as const;
+export type FetchRunStatus = (typeof FETCH_RUN_STATUSES)[number];
+export type FetchStepMethod = (typeof FETCH_STEP_METHODS)[number];
+export type FetchStepStatus = (typeof FETCH_STEP_STATUSES)[number];
+
+const civilDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Use YYYY-MM-DD" });
+
+/** One outlet x platform x data type of a fetch run. "error" is plain words, at most 300 characters. */
+export const FetchRunStepSchema = z
+  .object({
+    outletId: z.string().trim().min(1).max(200).nullable().optional(),
+    platform: z.string().trim().min(1).max(40),
+    dataType: z.string().trim().min(1).max(60),
+    periodStart: civilDay.nullable().optional(),
+    periodEnd: civilDay.nullable().optional(),
+    method: z.enum(FETCH_STEP_METHODS),
+    status: z.enum(FETCH_STEP_STATUSES),
+    seconds: z.number().nonnegative().max(86_400).nullable().optional(),
+    attempts: z.number().int().min(1).max(1_000).default(1),
+    error: z.string().max(300).nullable().optional(),
+  })
+  .strict();
+
+/** POST /agent/v1/fetch-runs: one record per fetch-job run. Post at the start (no steps) and again at the end (all steps). */
+export const FetchRunRequestSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    runId: z.string().trim().min(1).max(200),
+    kind: z.string().trim().min(1).max(40),
+    manual: z.boolean().default(false),
+    machine: z.string().trim().min(1).max(40).nullable().optional(),
+    scheduledFor: IsoTime.nullable().optional(),
+    startedAt: IsoTime,
+    endedAt: IsoTime.nullable().optional(),
+    status: z.enum(FETCH_RUN_STATUSES),
+    error: z.string().max(300).nullable().optional(),
+    steps: z.array(FetchRunStepSchema).max(500).default([]),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (value.endedAt && Date.parse(value.endedAt) < Date.parse(value.startedAt)) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["endedAt"],
+        message: "endedAt must be at or after startedAt",
+      });
+    }
+  });
+export type FetchRunRequest = z.infer<typeof FetchRunRequestSchema>;
+
 export function actionTransition(from: ActionStatus, to: ActionStatus): "ok" | "same" | "illegal" {
   if (from === to) return "same";
   return ACTION_TRANSITIONS[from].includes(to) ? "ok" : "illegal";

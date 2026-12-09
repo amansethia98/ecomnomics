@@ -134,6 +134,7 @@ describePostgres("restaurant staff role and cross-tenant isolation (PostgreSQL)"
             reports: [],
             quality: [],
             jobRuns: [],
+            fetchRuns: [],
           },
         ];
       },

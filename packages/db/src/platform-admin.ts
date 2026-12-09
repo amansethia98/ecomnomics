@@ -59,6 +59,29 @@ export interface PlatformAdminRestaurant {
     fxRate: number | null;
     model: string | null;
   }>;
+  fetchRuns: Array<{
+    runId: string;
+    kind: string;
+    manual: boolean;
+    machine: string | null;
+    scheduledFor: string | null;
+    startedAt: string;
+    endedAt: string | null;
+    status: string;
+    error: string | null;
+    steps: Array<{
+      outletName: string | null;
+      platform: string;
+      dataType: string;
+      periodStart: string | null;
+      periodEnd: string | null;
+      method: string;
+      status: string;
+      seconds: number | null;
+      attempts: number;
+      error: string | null;
+    }>;
+  }>;
 }
 
 function asNumber(value: { toString(): string } | null | undefined): number | null {
@@ -90,6 +113,30 @@ type JobRow = {
   model: string | null;
 };
 
+type FetchRunRow = {
+  runId: string;
+  kind: string;
+  manual: boolean;
+  machine: string | null;
+  scheduledFor: Date | null;
+  startedAt: Date;
+  endedAt: Date | null;
+  status: string;
+  error: string | null;
+  steps: Array<{
+    outletId: string | null;
+    platform: string;
+    dataType: string;
+    periodStart: Date | null;
+    periodEnd: Date | null;
+    method: string;
+    status: string;
+    seconds: number | null;
+    attempts: number;
+    error: string | null;
+  }>;
+};
+
 function present(row: {
   id: string;
   spaceId: string;
@@ -97,6 +144,7 @@ function present(row: {
   timezone: string;
   outlets: OutletRow[];
   jobRuns: JobRow[];
+  fetchRuns: FetchRunRow[];
   fetches: Array<{
     createdAt: Date;
     platform: string;
@@ -155,6 +203,31 @@ function present(row: {
       fxRate: asNumber(job.fxRate),
       model: job.model,
     })),
+    fetchRuns: row.fetchRuns.map((run) => ({
+      runId: run.runId,
+      kind: run.kind,
+      manual: run.manual,
+      machine: run.machine,
+      scheduledFor: run.scheduledFor?.toISOString() ?? null,
+      startedAt: run.startedAt.toISOString(),
+      endedAt: run.endedAt?.toISOString() ?? null,
+      status: run.status,
+      error: run.error,
+      steps: run.steps.map((step) => ({
+        outletName: step.outletId
+          ? (row.outlets.find((outlet) => outlet.id === step.outletId)?.name ?? null)
+          : null,
+        platform: step.platform,
+        dataType: step.dataType,
+        periodStart: step.periodStart ? indiaCivilDate(step.periodStart) : null,
+        periodEnd: step.periodEnd ? indiaCivilDate(step.periodEnd) : null,
+        method: step.method,
+        status: step.status,
+        seconds: step.seconds,
+        attempts: step.attempts,
+        error: step.error,
+      })),
+    })),
   };
 }
 
@@ -209,6 +282,36 @@ const restaurantSelect = {
       costUsdMicros: true,
       fxRate: true,
       model: true,
+    },
+  },
+  fetchRuns: {
+    orderBy: { startedAt: "desc" as const },
+    take: 14,
+    select: {
+      runId: true,
+      kind: true,
+      manual: true,
+      machine: true,
+      scheduledFor: true,
+      startedAt: true,
+      endedAt: true,
+      status: true,
+      error: true,
+      steps: {
+        orderBy: { position: "asc" as const },
+        select: {
+          outletId: true,
+          platform: true,
+          dataType: true,
+          periodStart: true,
+          periodEnd: true,
+          method: true,
+          status: true,
+          seconds: true,
+          attempts: true,
+          error: true,
+        },
+      },
     },
   },
 };

@@ -131,13 +131,81 @@ it("keeps each admin section on its own view and filters the restaurant table", 
   expect(host.textContent).toContain("Zomato connected");
   expect(host.textContent).toContain("Swiggy not connected");
   expect(host.textContent).not.toMatch(/\btoken\b|\bsecret\b/i);
-  const runs = [...host.querySelectorAll("button")].find(
-    (item) => item.textContent === "Nightly runs",
-  );
+  const runs = [...host.querySelectorAll("button")].find((item) => item.textContent === "Runs");
   act(() => {
     runs?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  expect(host.querySelector(".owner-pill-good")?.textContent).toBe("Done");
+  expect(host.querySelector('[data-testid="admin-runs"]')?.textContent).toContain(
+    "No runs are recorded yet.",
+  );
+});
+
+it("shows each fetch run with its start, end, how each step downloaded, seconds and result", () => {
+  const host = render(
+    <AdminPanelScreen
+      panel={{
+        ...panel,
+        fetchRuns: [
+          {
+            restaurant: "Sample",
+            runId: "nightly-1",
+            kind: "nightly",
+            manual: false,
+            machine: "server",
+            scheduledFor: "2026-12-09T00:20:00Z",
+            startedAt: "2026-12-09T00:20:01Z",
+            endedAt: "2026-12-09T00:21:37Z",
+            status: "done",
+            error: null,
+            steps: [
+              {
+                outletName: "HSR",
+                platform: "zomato",
+                dataType: "payout",
+                periodStart: "2026-11-02",
+                periodEnd: "2026-11-08",
+                method: "fallback",
+                status: "ok",
+                seconds: 41.4,
+                attempts: 2,
+                error: "The fast download was not used: Zomato took too long to make the file.",
+              },
+              {
+                outletName: "HSR",
+                platform: "swiggy",
+                dataType: "daily",
+                periodStart: "2026-12-08",
+                periodEnd: "2026-12-08",
+                method: "none",
+                status: "not_in_yet",
+                seconds: null,
+                attempts: 1,
+                error: "Not out on the platform yet.",
+              },
+            ],
+          },
+        ],
+      }}
+      onView={vi.fn()}
+    />,
+  );
+  const runs = [...host.querySelectorAll("button")].find((item) => item.textContent === "Runs");
+  act(() => {
+    runs?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+  const run = host.querySelector('[data-testid="admin-run"]');
+  expect(run?.textContent).toContain("Wed 9 Dec · 05:50");
+  expect(run?.textContent).toContain("ended 05:51");
+  expect(run?.textContent).toContain("(1m 36s)");
+  expect(run?.textContent).toContain("1 of 2 OK");
+  const steps = [...host.querySelectorAll('[data-testid="admin-run-step"]')];
+  expect(steps).toHaveLength(2);
+  expect(steps[0]?.textContent).toContain("Fast, then clicked");
+  expect(steps[0]?.textContent).toContain("41 s · 2 tries");
+  expect(steps[0]?.textContent).toContain("Zomato took too long");
+  expect(steps[1]?.textContent).toContain("No download");
+  expect(steps[1]?.textContent).toContain("Not out yet");
+  expect(host.textContent).not.toContain("Nightly runs");
 });
 
 it("names the missing day on both apps and draws one cost bar per day", () => {
