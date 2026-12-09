@@ -200,7 +200,8 @@ test.describe("owner overview", () => {
       const dialog = page.getByRole("dialog", { name: "Filters" });
       // A preset closes the dialog; the other choices leave it open.
       const openFilters = async () => {
-        if (!(await dialog.isVisible())) await page.getByRole("button", { name: "Filters" }).click();
+        if (!(await dialog.isVisible()))
+          await page.getByRole("button", { name: "Filters" }).click();
         await expect(dialog).toBeVisible();
       };
       await openFilters();
