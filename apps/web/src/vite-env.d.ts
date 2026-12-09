@@ -4,6 +4,8 @@ interface ImportMetaEnv {
   readonly VITE_DEFAULT_UI_LOCALE?: string;
   /** Build id (`YYYYMMDDHHMMSS`) of a production build; empty on the dev server. */
   readonly RAKAZO_BUILD?: string;
+  /** Dev only: the dev Topline page reads this restaurant from a local snapshot preview API. */
+  readonly VITE_OWNER_PREVIEW_RESTAURANT?: string;
 }
 
 interface ImportMeta {

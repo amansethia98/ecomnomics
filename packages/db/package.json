@@ -8,6 +8,11 @@
       "types": "./src/index.ts",
       "development": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./topline-assemble": {
+      "types": "./src/owner-topline-assemble.ts",
+      "development": "./src/owner-topline-assemble.ts",
+      "default": "./src/owner-topline-assemble.ts"
     }
   },
   "scripts": {

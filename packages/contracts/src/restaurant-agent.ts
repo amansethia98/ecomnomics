@@ -189,6 +189,7 @@ export {
   ownerCompareRange,
   saneOfferOrders,
 } from "./owner-shown-metrics.js";
+export * from "./owner-topline.js";
 export {
   NO_CUSTOMER_HASH,
   NO_SETTLED_AMOUNT,

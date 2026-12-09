@@ -13,6 +13,8 @@ import { overviewFixture } from "./overview/overview-fixture";
 import { LiveOverview } from "./overview/overview-live";
 import { OverviewChrome, OverviewScreen } from "./overview/overview-screen";
 import type { ProfileDraft } from "./settings";
+import { LiveTopline } from "./topline/topline-live";
+import { ToplineFixtureScreen } from "./topline/topline-screen";
 import "./owner-dash.css";
 import { SettingsProfile } from "./settings";
 
@@ -123,6 +125,7 @@ export function OwnerPage() {
   const sidebarLinks = {
     Briefing: `${base}/home${keep}`,
     Overview: `${base}/overview${keep}`,
+    Topline: `${base}/topline${keep}`,
     Settings: `${base}/settings${keep}`,
   };
   const view = effectiveView(parseOwnerView(params, today), profile);
@@ -176,7 +179,7 @@ export function OwnerPage() {
       onView={setView}
       readOnly={readOnly}
       confirmLeave={confirmLeave}
-      bare={screen === "overview"}
+      bare={screen === "overview" || screen === "topline"}
     >
       {screen === "settings" ? (
         readOnly ? (
@@ -207,6 +210,27 @@ export function OwnerPage() {
             ) : (
               <OverviewChrome links={sidebarLinks}>
                 <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
+              </OverviewChrome>
+            )
+          }
+        />
+      ) : screen === "topline" && restaurantId ? (
+        <LiveTopline
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          fallback={
+            import.meta.env.DEV ? (
+              <ToplineFixtureScreen
+                sidebarLinks={sidebarLinks}
+                fixture={{
+                  outlets: profile.outlets.length || 1,
+                  platforms: linkedPlatforms(profile),
+                }}
+              />
+            ) : (
+              <OverviewChrome links={sidebarLinks} current="Topline">
+                <p className="p-8 text-body">{t`Topline figures will appear here once this restaurant's daily reports are connected.`}</p>
               </OverviewChrome>
             )
           }
