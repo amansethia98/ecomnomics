@@ -168,7 +168,6 @@ export {
   ownerMetricsErrorMessage,
 } from "./owner-metrics.js";
 export * from "./owner-overview.js";
-export * from "./owner-topline.js";
 export type {
   ComparisonRangeInput,
   ComparisonRangeResult,
@@ -190,6 +189,7 @@ export {
   ownerCompareRange,
   saneOfferOrders,
 } from "./owner-shown-metrics.js";
+export * from "./owner-topline.js";
 export {
   NO_CUSTOMER_HASH,
   NO_SETTLED_AMOUNT,
