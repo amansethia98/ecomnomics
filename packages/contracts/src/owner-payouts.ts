@@ -6,6 +6,8 @@
  * Money is whole paise; dates are IST civil days (YYYY-MM-DD).
  */
 import * as z from "zod";
+import type { OwnerFigureKey } from "./owner-figures.js";
+import { figureInfo, figureLabel } from "./owner-figures.js";
 import { OverviewDataSchema } from "./owner-overview.js";
 import type {
   PayoutCardEstimate,
@@ -78,34 +80,43 @@ export const PAYOUTS_STEP_KEYS = [
 ] as const;
 export type PayoutsStepKey = (typeof PAYOUTS_STEP_KEYS)[number];
 
+const PAYOUTS_FIGURE = {
+  order_value: "order_value",
+  total_deductions: "total_deductions",
+  net_payout: "net_payout",
+  payout_pct: "payout_pct",
+  discounts: "discounts_payout",
+  platform_charges: "platform_charges",
+  ads: "ads_payout",
+  refunds: "refunds",
+  other: "other",
+} as const satisfies Record<PayoutsCardKey | PayoutsStepKey, OwnerFigureKey>;
+
+/** The (i) text of every Payouts figure: the shared figure text, so it matches every other page. */
 export const PAYOUTS_HELP = {
-  order_value:
-    "What your orders were worth in the apps' payout files: delivered and cancelled orders, before discounts and the apps' charges. It comes from the payout file, so it can differ from Sales on Overview, which comes from the daily reports.",
-  total_deductions:
-    "Everything between Order Value and Net Payout: discounts, platform charges, ads and refunds, less what the apps still paid for cancelled orders.",
-  net_payout:
-    "What the apps pay you for orders in these dates, after discounts, their charges and ads. Not profit.",
-  payout_pct: "Net Payout as a share of Order Value. Not profit.",
-  discounts: "Discounts you funded, from the payout files.",
-  platform_charges: "Commission, fees, tax on fees, TDS and TCS taken by the apps.",
-  ads: "The apps' ad charge, from the payout files. A payout week's ad charge is spread evenly over its days.",
-  refunds: "Money taken back for complaints.",
-  other:
-    "Cancelled-order payout and other small items: whatever balances the list, so it adds up to Net Payout exactly.",
+  order_value: figureInfo(PAYOUTS_FIGURE.order_value),
+  total_deductions: figureInfo(PAYOUTS_FIGURE.total_deductions),
+  net_payout: figureInfo(PAYOUTS_FIGURE.net_payout),
+  payout_pct: figureInfo(PAYOUTS_FIGURE.payout_pct),
+  discounts: figureInfo(PAYOUTS_FIGURE.discounts),
+  platform_charges: figureInfo(PAYOUTS_FIGURE.platform_charges),
+  ads: figureInfo(PAYOUTS_FIGURE.ads),
+  refunds: figureInfo(PAYOUTS_FIGURE.refunds),
+  other: figureInfo(PAYOUTS_FIGURE.other),
   carryover:
-    "Part of a bank payment that belongs to another payout week's days. It is not part of Net Payout above.",
+    "A bank payment can take more or less ad charge than the ad invoices say for its days. The difference is shown here for information: it is not part of the figures above.",
 } as const;
 
 export const PAYOUTS_LABELS: Record<PayoutsCardKey | PayoutsStepKey, string> = {
-  order_value: "Order Value",
-  total_deductions: "Total Deductions",
-  net_payout: "Net Payout",
-  payout_pct: "Payout %",
-  discounts: "Discounts",
-  platform_charges: "Platform Charges",
-  ads: "Ads",
-  refunds: "Complaint refunds",
-  other: "Cancelled payout & other",
+  order_value: figureLabel(PAYOUTS_FIGURE.order_value),
+  total_deductions: figureLabel(PAYOUTS_FIGURE.total_deductions),
+  net_payout: figureLabel(PAYOUTS_FIGURE.net_payout),
+  payout_pct: figureLabel(PAYOUTS_FIGURE.payout_pct),
+  discounts: figureLabel(PAYOUTS_FIGURE.discounts),
+  platform_charges: figureLabel(PAYOUTS_FIGURE.platform_charges),
+  ads: figureLabel(PAYOUTS_FIGURE.ads),
+  refunds: figureLabel(PAYOUTS_FIGURE.refunds),
+  other: figureLabel(PAYOUTS_FIGURE.other),
 };
 
 export type PayoutsCard = {
@@ -132,8 +143,8 @@ export type PayoutsStep = {
 export type PayoutsView = {
   cards: PayoutsCard[];
   steps: PayoutsStep[];
-  /** Σ of cross-cycle payment gaps of ₹5 or more on the shown settled cycles, or null when none. */
-  carryoverPaise: number | null;
+  /** Cross-cycle payment gaps of ₹5 or more on the shown settled cycles (empty when none). */
+  carryovers: ReadonlyArray<{ app: PayoutEstimateApp; from: string; to: string; paise: number }>;
 };
 
 type Blocks = ReadonlyArray<{
@@ -172,7 +183,7 @@ function derived(
  * follows Net Payout and Cancelled payout. Total Deductions follows Net Payout.
  */
 export function payoutsView(blocks: Blocks): PayoutsView {
-  const card = (metric: PayoutCardMetric) => payoutCard(metric, blocks);
+  const card = (metric: PayoutCardMetric) => payoutCard(metric, blocks, { shown: true });
   const ov = card("order_value");
   const net = card("net_payout");
   const pct = card("payout_pct");
@@ -213,7 +224,6 @@ export function payoutsView(blocks: Blocks): PayoutsView {
     otherOf("estimated"),
     union(net.estimate.failing, cancelled.estimate.failing),
   );
-  const carry = (net.estimate.carryovers ?? []).reduce((sum, item) => sum + item.paise, 0);
   const cards: PayoutsCard[] = [
     { key: "order_value", unit: "paise", ...ov },
     {
@@ -254,7 +264,7 @@ export function payoutsView(blocks: Blocks): PayoutsView {
       step("other", 1, otherValue, other),
       step("net_payout", 0, net.value, net.estimate),
     ],
-    carryoverPaise: (net.estimate.carryovers ?? []).length > 0 ? carry : null,
+    carryovers: net.estimate.carryovers ?? [],
   };
 }
 

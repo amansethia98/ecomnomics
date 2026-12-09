@@ -83,7 +83,12 @@ it("shows the four cards, plain Order Value, and Not in yet where Swiggy fails t
   const labels = [...host.querySelectorAll("[data-testid=payouts-cards] .card .t")].map(
     (item) => item.textContent,
   );
-  expect(labels).toEqual(["Order Value", "Total Deductions", "Net Payout", "Payout %"]);
+  expect(labels).toEqual([
+    "Order Value (payout)",
+    "Total Deductions (payout)",
+    "Net Payout",
+    "Payout %",
+  ]);
   // Both apps pass Order Value: a figure with the tag.
   expect(text(host, "[data-card=order_value] .ch")).toBe("≈ Estimated");
   // Swiggy fails Net Payout, so Net Payout and Total Deductions follow it.
@@ -91,7 +96,7 @@ it("shows the four cards, plain Order Value, and Not in yet where Swiggy fails t
     expect(text(host, "[data-card=" + key + "] .v")).toBe("Not in yet");
     expect(text(host, "[data-card=" + key + "] .ch")).toMatch(/^Estimated ≈ /);
   }
-  const tip = openTip(host, "Order Value");
+  const tip = openTip(host, "Order Value (payout)");
   expect(tip).toContain("payout file");
   expect(tip).toContain("Last actual payout: Zomato 29 Nov · Swiggy 21 Nov");
   expect(tip).toMatch(
@@ -101,7 +106,7 @@ it("shows the four cards, plain Order Value, and Not in yet where Swiggy fails t
 
 it("lists Order Value to Net Payout: passing steps with the tag, failing steps Not in yet with ≈", () => {
   const host = render(<PayoutsScreen data={payoutsFixture()} showSidebar />);
-  expect(text(host, "[data-step=order_value] .v")).toMatch(/^₹/);
+  expect(text(host, "[data-step=order_value] .v")).toMatch(/^\+₹/);
   expect(text(host, "[data-step=order_value] .po-est")).toBe("≈ Estimated");
   expect(text(host, "[data-step=platform_charges] .v")).toMatch(/^−₹/);
   for (const key of ["discounts", "ads", "refunds", "net_payout"]) {
@@ -137,4 +142,54 @@ it("shows bank payments with the worked-out label, and a plain line when none la
 it("is exact with no tag when every shown day is settled", () => {
   const host = render(<PayoutsScreen data={payoutsFixture({ settled: true })} showSidebar />);
   expect(host.querySelectorAll("[data-estimate=tag], [data-estimate=line]")).toHaveLength(0);
+});
+
+it("shows a sign on every list row, so the list visibly adds up to the total", () => {
+  const host = render(<PayoutsScreen data={payoutsFixture()} showSidebar />);
+  pickPlatform(host, "Zomato");
+  const signs = (key: string) => text(host, "[data-step=" + key + "] .v").charAt(0);
+  expect(signs("order_value")).toBe("+");
+  for (const key of ["discounts", "platform_charges", "ads", "refunds"]) {
+    expect(signs(key), key).toBe("−");
+  }
+  expect(signs("other")).toMatch(/[+−]/);
+  expect(text(host, "[data-step=net_payout] .v")).toMatch(/^₹/);
+  // A failing step keeps the sign on its "≈" figure.
+  act(() => root?.unmount());
+  root = null;
+  const both = render(<PayoutsScreen data={payoutsFixture()} showSidebar />);
+  expect(text(both, "[data-step=discounts] .po-est")).toMatch(/^≈ −₹/);
+  expect(text(both, "[data-step=other] .po-est")).toMatch(/^≈ [+−]₹/);
+});
+
+it("says what the cross-cycle gap is, below the sum and outside the total", () => {
+  const host = render(<PayoutsScreen data={payoutsFixture()} showSidebar />);
+  pickPlatform(host, "Zomato");
+  const carry = host.querySelector("[data-step=carryover]");
+  expect(carry?.textContent).toContain(
+    "Zomato took ₹10,356 less ad charge in its 23 – 29 Nov payout",
+  );
+  expect(carry?.classList.contains("po-step")).toBe(false);
+  expect(carry?.querySelector(".v")).toBeNull();
+  const list = host.querySelector("[data-testid=payouts-steps] .po-steps");
+  const rows = [...(list?.children ?? [])].map((item) => item.getAttribute("data-step"));
+  expect(rows.at(-1)).toBe("carryover");
+  expect(rows.at(-2)).toBe("net_payout");
+});
+
+it("names the source in every label and (i), the same as Overview", () => {
+  const host = render(<PayoutsScreen data={payoutsFixture()} showSidebar />);
+  const labels = [...host.querySelectorAll("[data-testid=payouts-steps] .po-step .l")].map((item) =>
+    item.firstChild?.textContent?.trim(),
+  );
+  expect(labels).toEqual([
+    "Order Value (payout)",
+    "Discounts (payout)",
+    "Platform Charges (payout)",
+    "Ads Charged (payout)",
+    "Complaint Refunds (payout)",
+    "Cancelled Payout & Other",
+    "Net Payout",
+  ]);
+  expect(openTip(host, "Discounts (payout)")).toContain("Discounts (daily report)");
 });

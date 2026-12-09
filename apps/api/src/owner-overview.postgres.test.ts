@@ -525,7 +525,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
       data.platforms.find((block) => block.platform === app)?.adsPaise ?? 0;
     expect(adsOf("zomato")).toBe(now.zomatoAds);
     expect(cardOf(data, "ad_spend")).toMatchObject({
-      label: "Ad Spend (Both Apps)",
+      label: "Ad Spend (daily report + payout)",
       value: now.zomatoAds + adsOf("swiggy"),
     });
     // The missing day and its pair are left out of both sides, and the note says so.
@@ -591,8 +591,8 @@ describePostgres("live Overview (PostgreSQL)", () => {
         cardOf(both, key).previous ?? 0,
       );
     }
-    expect(cardOf(data, "ad_spend").label).toBe("Ad Spend (Zomato)");
-    expect(cardOf(swiggy, "ad_spend").label).toBe("Ad Spend (Swiggy)");
+    expect(cardOf(data, "ad_spend").label).toBe("Zomato Ad Spend (daily report)");
+    expect(cardOf(swiggy, "ad_spend").label).toBe("Ads Charged (payout)");
 
     // Both is unchanged.
     const bothAgain = await overview();
@@ -917,7 +917,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
   it("names the Ad Spend card for Swiggy and uses Swiggy's weekly ad charge, on the shared days", async () => {
     const data = await overview("platform=swiggy");
     expect(data.platforms.map((block) => block.platform)).toEqual(["swiggy"]);
-    expect(cardOf(data, "ad_spend").label).toBe("Ad Spend (Swiggy)");
+    expect(cardOf(data, "ad_spend").label).toBe("Ads Charged (payout)");
     expect(cardOf(data, "ad_spend").value).toBe(data.platforms[0]?.adsPaise);
     expect(cardOf(data, "ad_spend").value).toBeGreaterThan(0);
     // Beta's missing Zomato day drops 3 Mar here too: every filter shows the same days.

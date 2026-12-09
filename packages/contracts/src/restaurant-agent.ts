@@ -135,6 +135,7 @@ export { comparePlatformValue, rollupMetrics } from "./metric-rollup.js";
 export type { ReplacePlan, StoredWindowRow, WindowWrite } from "./metric-window.js";
 export { planReplaceWindow } from "./metric-window.js";
 export * from "./offer-campaigns.js";
+export * from "./owner-figures.js";
 export type { OwnerInputKey, OwnerInputRow, OwnerInputUnit } from "./owner-inputs.js";
 export {
   OWNER_INPUT_KEYS,

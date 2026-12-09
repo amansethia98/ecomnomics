@@ -62,7 +62,19 @@ export function payoutsFixture(options?: PayoutsFixtureOptions): PayoutsData {
         ...row,
         outletName: names[index % Math.max(1, names.length)] ?? row.outletName,
       }));
-  return { ...overview, bank: { ...FIXTURE_BANK, rows } };
+  // Made-up: Zomato's 23 – 29 Nov payment took ₹10,355.50 less ad charge than the invoices say.
+  const platforms = overview.platforms.map((block) =>
+    block.platform === "zomato" && block.payoutEstimate && !options?.settled
+      ? {
+          ...block,
+          payoutEstimate: {
+            ...block.payoutEstimate,
+            carryovers: [{ from: "2026-11-23", to: "2026-11-29", paise: 1_035_550 }],
+          },
+        }
+      : block,
+  );
+  return { ...overview, platforms, bank: { ...FIXTURE_BANK, rows } };
 }
 
 export function payoutsFixtureOptionsFromSearch(search: string): PayoutsFixtureOptions {

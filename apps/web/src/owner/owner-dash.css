@@ -248,6 +248,14 @@
   line-clamp: 2;
   overflow-wrap: anywhere;
 }
+/* Six across, the longer names that say their source take up to three lines, the same in every card of the row. */
+@media (min-width: 701px) {
+  .owner-dash .g6 .card .t {
+    height: 4.05em;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}
 .owner-dash .card .i {
   position: absolute;
   top: 13px;
@@ -1770,14 +1778,21 @@
   background: rgb(10 122 114 / 0.06);
   border-radius: 8px;
 }
-.owner-dash .po-step.po-carry {
-  grid-template-columns: 1fr auto;
-  height: 34px;
-  border-top: 1px dashed rgb(11 27 26 / 0.12);
+/* Below the sum, muted: a note about the bank payments, never part of the total. */
+.owner-dash .po-carry {
+  min-height: 48px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(11 27 26 / 0.12);
   font-size: 12px;
+  line-height: 1.4;
+  color: #6b817e;
 }
-.owner-dash .po-step.po-carry[data-empty] {
+.owner-dash .po-carry[data-empty] {
   border-top-color: transparent;
+}
+.owner-dash .po-carry-line + .po-carry-line {
+  margin-top: 2px;
 }
 .owner-dash .po-empty {
   margin-top: 18px;
@@ -1818,6 +1833,10 @@
 }
 .owner-dash [data-testid="payouts-by-platform"] .mg {
   grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* Three lines for a name that says its source, whichever way it wraps, so one app and two apps are the same height. */
+.owner-dash [data-testid="payouts-by-platform"] .mg .l {
+  min-height: 4.05em;
 }
 /* Two fixed lines, so "Estimated ≈ ₹X" wraps inside its column instead of spilling out, at the same height for every state. */
 .owner-dash [data-testid="payouts-by-platform"] .mg .mg-est {

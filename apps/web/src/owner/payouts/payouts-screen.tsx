@@ -12,6 +12,7 @@ import {
   bankRowsFor,
   comparisonRange,
   formatOwnerDateRange,
+  isAdAffected,
   PAYOUTS_HELP,
   payoutsView,
 } from "@rakazo/contracts";
@@ -24,6 +25,7 @@ import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
 import type { PayoutFace } from "../blocks/payout-estimate";
 import {
+  carryoverSentence,
   PayoutMetric,
   PayoutSecondLine,
   payoutFace,
@@ -77,11 +79,18 @@ function day(iso: string): string {
  */
 function stepFace(step: PayoutsStep): PayoutFace {
   const face = payoutFace(step.estimate, step.value, "paise");
-  const signed = (text: string) => (step.sign === -1 && text !== "—" ? "−" + text : text);
+  // Every row shows its effect on the total: + adds, − takes away. The total itself has no sign.
+  const signed = (): string => {
+    if (step.value == null) return "—";
+    if (step.sign === 0) return payoutRupees(step.value);
+    const effect = step.value * step.sign;
+    const rupees = payoutRupees(Math.abs(effect));
+    return effect < 0 || (effect === 0 && step.sign === -1) ? "−" + rupees : "+" + rupees;
+  };
   if (face.second?.kind === "estimate") {
-    return { ...face, second: { kind: "estimate", text: "≈ " + signed(payoutRupees(step.value)) } };
+    return { ...face, second: { kind: "estimate", text: "≈ " + signed() } };
   }
-  return { ...face, main: face.main === "Not in yet" ? face.main : signed(face.main) };
+  return { ...face, main: face.main === "Not in yet" ? face.main : signed() };
 }
 
 export function PayoutsScreen({
@@ -288,26 +297,20 @@ export function PayoutsScreen({
                     />
                   ))}
                   <div
-                    className="po-step po-carry"
+                    className="po-carry"
                     data-step="carryover"
-                    data-empty={view.carryoverPaise == null ? "" : undefined}
+                    data-empty={view.carryovers.length === 0 ? "" : undefined}
                   >
-                    {view.carryoverPaise == null ? (
-                      <span className="l">&nbsp;</span>
-                    ) : (
-                      <>
-                        <span className="l">
-                          Carried over from another cycle
-                          <InfoTooltip label="Carried over from another cycle" className="i week-i">
+                    {view.carryovers.slice(0, 3).map((item, index) => (
+                      <div key={item.app + item.from} className="po-carry-line">
+                        {carryoverSentence(item)}
+                        {index === 0 ? (
+                          <InfoTooltip label="Ad charge difference" className="i week-i">
                             {PAYOUTS_HELP.carryover}
                           </InfoTooltip>
-                        </span>
-                        <span className="v">
-                          {view.carryoverPaise > 0 ? "+" : "−"}
-                          {payoutRupees(Math.abs(view.carryoverPaise))}
-                        </span>
-                      </>
-                    )}
+                        ) : null}
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
@@ -458,6 +461,7 @@ function PayoutsCardView({
     estimate: card.estimate,
     unit: card.unit,
     change: estimated ? fullChange : null,
+    adAffected: isAdAffected(card.key),
   });
   const changeLine =
     estimated || !face.showsChange ? null : !compareOff && !noEarlier && text ? (
@@ -522,6 +526,7 @@ function StepRow({
             base: step.tooltip,
             estimate: step.estimate as PayoutCardEstimate,
             unit: "paise",
+            adAffected: isAdAffected(step.key),
           })}
         </InfoTooltip>
       </span>

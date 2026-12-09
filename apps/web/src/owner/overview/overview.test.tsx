@@ -517,3 +517,26 @@ it("draws the Trends (i) with the shared ring class on every page", () => {
   expect(info).not.toBeNull();
   expect(info?.className).not.toContain("tl-info");
 });
+
+it("labels every Overview figure with its source, in the cards and in the platform panel", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} showSidebar />);
+  const cardLabels = [...host.querySelectorAll("[data-card] .t")].map((item) => item.textContent);
+  expect(cardLabels).toEqual([
+    "Sales (daily report)",
+    "Total Orders (daily report)",
+    "Avg Sale per Order (daily report)",
+    "Net Payout",
+    "Zomato Ad Spend (daily report)",
+    "Platform Charges (payout)",
+    "Discounts (daily report)",
+    "Complaint Refunds (payout)",
+    "Cancelled Order Payout",
+    "Payout %",
+  ]);
+  const panel = [...host.querySelectorAll(".plat .mg .l")].map((item) => item.textContent);
+  expect(panel).toContain("Discounts (daily report)");
+  expect(panel).toContain("Zomato Ad Spend (daily report)");
+  expect(panel).toContain("Ads Charged (payout)");
+  expect(panel).not.toContain("Discounts");
+  expect(panel).not.toContain("Ads");
+});

@@ -84,6 +84,66 @@ describe("payoutsView", () => {
     }
   });
 
+  it("adds the shown (whole-rupee) figures, so Both ties to Zomato + Swiggy as read and the list adds up", () => {
+    const z = block(
+      "zomato",
+      2,
+      parts({
+        order_value: [9_000_049, 3_500_049],
+        discounts: [1_700_049, 690_049],
+        platform_charges: [2_100_049, 800_049],
+        ads: [1_250_049, 500_049],
+        refunds: [6_049, 249],
+        cancelled_payout: [3_049, 1_049],
+        net_payout: [3_960_049, 1_620_049],
+      }),
+    );
+    const s = block(
+      "swiggy",
+      7,
+      parts({
+        order_value: [0, 10_090_349],
+        discounts: [0, 2_866_049],
+        platform_charges: [0, 2_423_849],
+        ads: [0, 1_650_649],
+        refunds: [0, 30_549],
+        cancelled_payout: [0, 11_549],
+        net_payout: [0, 3_498_449],
+      }),
+    );
+    const both = payoutsView([
+      { platform: "zomato", payoutEstimate: z },
+      { platform: "swiggy", payoutEstimate: s },
+    ]);
+    const zv = payoutsView([{ platform: "zomato", payoutEstimate: z }]);
+    const sv = payoutsView([{ platform: "swiggy", payoutEstimate: s }]);
+    for (const view of [both, zv, sv]) {
+      for (const step of view.steps) expect((step.value ?? 0) % 100, step.key).toBe(0);
+      const v = (key: string) => view.steps.find((step) => step.key === key)?.value ?? 0;
+      expect(
+        v("order_value") -
+          v("discounts") -
+          v("platform_charges") -
+          v("ads") -
+          v("refunds") +
+          v("other"),
+      ).toBe(v("net_payout"));
+    }
+    both.steps.forEach((step, index) => {
+      expect(step.value, step.key).toBe(
+        (zv.steps[index]?.value ?? 0) + (sv.steps[index]?.value ?? 0),
+      );
+      const e = step.estimate;
+      expect(e.confirmed + e.estimated, step.key).toBe(step.value);
+    });
+    both.cards
+      .filter((card) => card.unit === "paise")
+      .forEach((card, index) => {
+        const of = (view: typeof both) => view.cards[both.cards.indexOf(card)]?.value ?? 0;
+        expect(card.value, card.key + index).toBe(of(zv) + of(sv));
+      });
+  });
+
   it("sums the list to Net Payout exactly, with other balancing it", () => {
     for (const view of [payoutsView(BOTH), payoutsView([BOTH[0]!]), payoutsView([BOTH[1]!])]) {
       const v = (key: string) => view.steps.find((step) => step.key === key)?.value ?? 0;
@@ -126,13 +186,13 @@ describe("payoutsView", () => {
       "estimated",
       "estimated",
     ]);
-    expect(zomato.carryoverPaise).toBe(1_000_000);
-    expect(payoutsView([BOTH[1]!]).carryoverPaise).toBeNull();
+    expect(zomato.carryovers.map((item) => item.paise)).toEqual([1_000_000]);
+    expect(payoutsView([BOTH[1]!]).carryovers).toEqual([]);
   });
 
   it("labels the card plain Order Value and says it comes from the payout file", () => {
     const card = payoutsView(BOTH).cards[0];
-    expect(card?.label).toBe("Order Value");
+    expect(card?.label).toBe("Order Value (payout)");
     expect(card?.tooltip).toContain("payout file");
   });
 

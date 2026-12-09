@@ -1,5 +1,14 @@
 import type { OwnerDatePreset, PayoutCardMetric } from "@rakazo/contracts";
-import { addIsoDays, comparisonRange, formatOwnerDateRange, payoutCard } from "@rakazo/contracts";
+import {
+  addIsoDays,
+  comparisonRange,
+  figureInfo,
+  figureInfoByLabel,
+  figureLabel,
+  formatOwnerDateRange,
+  isAdAffected,
+  payoutCard,
+} from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -292,7 +301,7 @@ export function OverviewScreen({
   const payoutRow = (block: PlatformBlock, metric: PayoutCardMetric) => {
     // No outlet picked: a dash, like every other figure.
     if (block.payoutEstimate === null) return { value: null, estimate: undefined };
-    const result = payoutCard(metric, [block]);
+    const result = payoutCard(metric, [block], { shown: true });
     return { value: result.value, estimate: result.estimate };
   };
 
@@ -517,19 +526,23 @@ export function OverviewScreen({
                       </div>
                       <div className="mg">
                         <Metric
-                          label="Sales"
+                          label={figureLabel("sales")}
                           value={formatRupeeCard(dayValOf(block, block.salesPaise))}
                         />
-                        <Metric label="Orders" value={formatCount(dayValOf(block, block.orders))} />
+                        <Metric
+                          label={figureLabel("orders")}
+                          value={formatCount(dayValOf(block, block.orders))}
+                        />
                         {block.adsWeekly && block.payoutEstimate !== undefined ? (
                           <PayoutMetric
-                            label="Ads (weekly)"
+                            label={figureLabel("ads_payout")}
                             {...payoutRow(block, "ads")}
-                            help="Swiggy's ad charge from its payout file."
+                            help={figureInfo("ads_payout")}
+                            adAffected
                           />
                         ) : (
                           <Metric
-                            label={block.adsWeekly ? "Ads (weekly)" : "Ads"}
+                            label={figureLabel(block.adsWeekly ? "ads_payout" : "ad_spend_daily")}
                             value={formatRupeeCard(
                               block.adsWeekly
                                 ? weekVal(block, block.adsPaise)
@@ -539,53 +552,55 @@ export function OverviewScreen({
                         )}
                         {block.payoutEstimate !== undefined ? (
                           <PayoutMetric
-                            label="Platform charges"
+                            label={figureLabel("platform_charges")}
                             {...payoutRow(block, "platform_charges")}
-                            help="Commission, fees, tax on fees, TDS and TCS."
+                            help={figureInfo("platform_charges")}
                           />
                         ) : (
                           <Metric
-                            label="Platform charges"
+                            label={figureLabel("platform_charges")}
                             value={formatRupeeCard(weekVal(block, block.chargesPaise))}
                           />
                         )}
                         <Metric
-                          label="Discounts"
+                          label={figureLabel("discounts_daily")}
                           value={formatRupeeCard(dayValOf(block, block.discountsPaise))}
                         />
                         {block.payoutEstimate !== undefined ? (
                           <>
                             <PayoutMetric
-                              label="Refunds"
+                              label={figureLabel("refunds")}
                               {...payoutRow(block, "refunds")}
-                              help="Money taken back for complaints."
+                              help={figureInfo("refunds")}
                             />
                             <PayoutMetric
-                              label="Net payout"
+                              label={figureLabel("net_payout")}
                               {...payoutRow(block, "net_payout")}
                               emphasis
-                              help="What the app pays you after its charges and ads."
+                              adAffected
+                              help={figureInfo("net_payout")}
                             />
                             <PayoutMetric
-                              label="Payout %"
+                              label={figureLabel("payout_pct")}
                               {...payoutRow(block, "payout_pct")}
                               unit="pct"
-                              help="Net payout as a share of order value."
+                              adAffected
+                              help={figureInfo("payout_pct")}
                             />
                           </>
                         ) : (
                           <>
                             <Metric
-                              label="Refunds"
+                              label={figureLabel("refunds")}
                               value={formatRupeeCard(weekVal(block, block.refundsPaise))}
                             />
                             <Metric
-                              label="Net payout"
+                              label={figureLabel("net_payout")}
                               value={formatRupeeCard(weekVal(block, block.netPayoutPaise))}
                               emphasis
                             />
                             <Metric
-                              label="Payout %"
+                              label={figureLabel("payout_pct")}
                               value={formatPctCard(weekVal(block, block.payoutPct))}
                             />
                           </>
@@ -699,6 +714,7 @@ function OverviewCardView({
     estimate: card.estimate,
     unit: card.unit,
     change: estimated ? fullChange : null,
+    adAffected: isAdAffected(card.key),
   });
   const toneClass = tone === "bad" ? "dn" : tone === "good" ? "up" : "flat";
   // Estimated cards keep the change in the (i): the reserved line carries the tag instead.
@@ -754,7 +770,7 @@ function OverviewCardView({
 
 function Metric({ label, value, emphasis }: { label: string; value: string; emphasis?: boolean }) {
   return (
-    <div>
+    <div title={figureInfoByLabel(label)}>
       <div className="l">{label}</div>
       <div className={emphasis ? "n g" : "n"}>{value}</div>
     </div>

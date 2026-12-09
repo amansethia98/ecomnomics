@@ -12,6 +12,7 @@ function estimate(overrides: Partial<PayoutCardEstimate> = {}): PayoutCardEstima
     estimatedFrom: "2026-11-22",
     estimatedTo: "2026-12-01",
     confirmedFrom: "2026-11-25",
+    confirmedSpans: [{ app: "zomato", from: "2026-11-25", to: "2026-11-29" }],
     lastActual: [
       { app: "zomato", date: "2026-11-29" },
       { app: "swiggy", date: "2026-11-21" },
@@ -66,23 +67,36 @@ describe("payout face", () => {
 });
 
 describe("payout tooltip", () => {
-  it("splits confirmed and estimated, names the last actual payouts, and adds the Swiggy note", () => {
+  it("splits confirmed and estimated, names the last actual payouts, and adds the Swiggy note on ad-affected rows", () => {
     const text = payoutTooltip({
       base: "What the apps pay you.",
       estimate: estimate({ state: "not-in-yet", failing: ["swiggy"] }),
       unit: "paise",
       change: "+2.2% vs last period",
+      adAffected: true,
     });
     const lines = text.split("\n");
     expect(lines[0]).toBe("What the apps pay you.");
     expect(lines[1]).toMatch(
-      /^₹60,000 confirmed \(.+\) \+ ₹46,372 estimated \(.+\), worked out from the last 4 settled payout weeks\.$/,
+      /^₹60,000 confirmed \(Zomato to 29 Nov\) \+ ₹46,372 estimated \(.+\), worked out from the last 4 settled payout weeks\.$/,
     );
-    expect(lines[2]).toBe("Last actual payout: Zomato 29 Nov · Swiggy 21 Nov");
-    expect(lines[3]).toBe(
+    expect(lines[2]).toBe("Swiggy: none confirmed in this range (last payout 21 Nov)");
+    expect(lines[3]).toBe("Last actual payout: Zomato 29 Nov · Swiggy 21 Nov");
+    expect(lines[4]).toBe(
       "Swiggy part can be off by up to ~10% if your Swiggy ad budget changed recently.",
     );
-    expect(lines[4]).toContain("Change: +2.2% vs last period.");
+    expect(lines[5]).toContain("Change: +2.2% vs last period.");
+  });
+
+  it("keeps the ~10% Swiggy ad-budget note off rows an ad change does not move", () => {
+    const text = payoutTooltip({
+      base: "Discounts.",
+      estimate: estimate({ state: "not-in-yet", failing: ["swiggy"] }),
+      unit: "paise",
+    });
+    expect(text).not.toContain("~10%");
+    expect(text).not.toContain("ad budget");
+    expect(text).toContain("Swiggy part can be off by more than our usual accuracy");
   });
 
   it("leaves out the accuracy note on a passing estimate and names outlets left out", () => {
@@ -102,8 +116,8 @@ describe("payout tooltip", () => {
   });
 
   it("names Zomato when Zomato is the app that fails", () => {
-    expect(accuracyNote(["zomato"])).toBe(
-      "Zomato part can be off by more than our usual accuracy.",
+    expect(accuracyNote(["zomato"], true)).toBe(
+      "Zomato part can be off by more than our usual accuracy, so it isn't shown as a number yet.",
     );
   });
 });
@@ -146,8 +160,7 @@ describe("payout tooltip spans and cross-cycle lines", () => {
         carryovers: [{ app: "zomato", from: "2026-11-23", to: "2026-11-29", paise: 1_035_538 }],
       }),
     });
-    expect(more).toContain("Zomato paid ₹10,355 more than shown for 23 – 29 Nov");
-    expect(more).toContain("isn't deducted in any payout we have yet");
+    expect(more).toContain("Zomato took ₹10,355 less ad charge in its 23 – 29 Nov payout");
     const less = payoutTooltip({
       base: "Help.",
       unit: "paise",
@@ -157,7 +170,7 @@ describe("payout tooltip spans and cross-cycle lines", () => {
         carryovers: [{ app: "swiggy", from: "2026-11-16", to: "2026-11-22", paise: -40_000 }],
       }),
     });
-    expect(less).toContain("Swiggy paid ₹400 less than shown for 16 – 22 Nov");
+    expect(less).toContain("Swiggy took ₹400 more ad charge in its 16 – 22 Nov payout");
   });
 
   it("says 'no payout files' rather than 'yet' when there is nothing to work from", () => {

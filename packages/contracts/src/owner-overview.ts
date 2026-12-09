@@ -4,6 +4,7 @@
  * IST civil days (YYYY-MM-DD). Rates are rebuilt from summed parts, never averaged.
  */
 import * as z from "zod";
+import { OWNER_FIGURES } from "./owner-figures.js";
 import { OWNER_DATE_PRESETS } from "./owner-shown-metrics.js";
 import { PayoutCardEstimateSchema, PayoutEstimateBlockSchema } from "./payout-estimate.js";
 
@@ -35,83 +36,80 @@ export const OVERVIEW_CARD_DEFS: ReadonlyArray<{
 }> = [
   {
     key: "sales",
-    label: "Sales",
-    tooltip:
-      "Sales on delivered orders in this period, Zomato and Swiggy added together. Before the apps' charges.",
+    label: OWNER_FIGURES.sales.label,
+    tooltip: OWNER_FIGURES.sales.info,
     basis: "daily",
     metricKey: "ops_sales_paise",
     unit: "paise",
   },
   {
     key: "orders",
-    label: "Total Orders",
-    tooltip: "Delivered orders only.",
+    label: OWNER_FIGURES.orders.label,
+    tooltip: OWNER_FIGURES.orders.info,
     basis: "daily",
     metricKey: "delivered_orders",
     unit: "count",
   },
   {
     key: "aov",
-    label: "Average Order Value",
-    tooltip: "Sales divided by orders in this period.",
+    label: OWNER_FIGURES.avg_sale.label,
+    tooltip: OWNER_FIGURES.avg_sale.info,
     basis: "daily",
     metricKey: "aov_paise",
     unit: "paise",
   },
   {
     key: "net_payout",
-    label: "Net Payout",
-    tooltip:
-      "What the apps pay you for orders in this period, after their charges and ads. Not profit.",
+    label: OWNER_FIGURES.net_payout.label,
+    tooltip: OWNER_FIGURES.net_payout.info,
     basis: "daily",
     metricKey: "net_payout_paise",
     unit: "paise",
   },
   {
     key: "ad_spend",
-    label: "Ad Spend (Zomato)",
-    tooltip:
-      "Zomato ad spend. Swiggy doesn't report daily ad spend; its weekly ad charge is in the platform cards.",
+    label: OWNER_FIGURES.ad_spend_daily.label,
+    tooltip: OWNER_FIGURES.ad_spend_daily.info,
     basis: "daily",
     metricKey: "ad_spend_paise",
     unit: "paise",
   },
   {
     key: "platform_charges",
-    label: "Platform Charges",
-    tooltip: "Commission, fees, tax on fees, TDS and TCS taken by the apps.",
+    label: OWNER_FIGURES.platform_charges.label,
+    tooltip: OWNER_FIGURES.platform_charges.info,
     basis: "daily",
     metricKey: "platform_charges_paise",
     unit: "paise",
   },
   {
     key: "discounts",
-    label: "Discounts",
-    tooltip: "Discounts you funded in this period.",
+    label: OWNER_FIGURES.discounts_daily.label,
+    tooltip: OWNER_FIGURES.discounts_daily.info,
     basis: "daily",
     metricKey: "discount_paise",
     unit: "paise",
   },
   {
     key: "refunds",
-    label: "Refund for Complaint",
-    tooltip: "Money taken back for complaints on delivered orders.",
+    label: OWNER_FIGURES.refunds.label,
+    tooltip: OWNER_FIGURES.refunds.info,
     basis: "daily",
     metricKey: "complaints_cancellation_charges_paise",
     unit: "paise",
   },
   {
     key: "cancelled_payout",
-    label: "Cancelled Order Payout",
-    tooltip: "What the apps still paid you for orders that were cancelled.",
+    label: OWNER_FIGURES.cancelled_payout.label,
+    tooltip: OWNER_FIGURES.cancelled_payout.info,
     basis: "daily",
     metricKey: "cancelled_payout_paise",
     unit: "paise",
   },
   {
     key: "payout_pct",
-    label: "Payout %",
-    tooltip: "Net Payout as a share of order value. Not profit.",
+    label: OWNER_FIGURES.payout_pct.label,
+    tooltip: OWNER_FIGURES.payout_pct.info,
     basis: "daily",
     metricKey: "payout_pct",
     unit: "pct",

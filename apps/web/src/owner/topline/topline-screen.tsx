@@ -10,6 +10,7 @@ import {
   addIsoDays,
   comparisonRange,
   formatOwnerDateRange,
+  sumShown,
   TOPLINE_CARD_DEFS,
   TOPLINE_TOP_ROW,
 } from "@rakazo/contracts";
@@ -114,6 +115,15 @@ function cardValue(card: ToplineCard): string {
 }
 
 type Cell = { kind: "card"; card: ToplineCard } | { kind: "note"; cards: ToplineCard[] };
+
+/** Gross Order Value for Both is the sum of each app's shown figure, so it ties to the Platform Split. */
+function shownCards(data: ToplineData): ToplineCard[] {
+  const parts = data.platforms.map((block) => block.govPaise);
+  if (parts.length === 0 || parts.some((part) => part == null)) return data.cards;
+  return data.cards.map((card) =>
+    card.key === "gov" && card.value != null ? { ...card, value: sumShown(parts) } : card,
+  );
+}
 
 /**
  * The two card rows. Hidden per-order cards never leave a hole and never repeat a note: the
@@ -498,7 +508,7 @@ export function ToplineScreen({
                 </button>
               </p>
             ) : null}
-            {toplineRows(data.cards).map((cells, index) =>
+            {toplineRows(shownCards(data)).map((cells, index) =>
               renderGrid(cells, `topline-row-${index + 1}`),
             )}
             {data.platforms.length > 0 ? (

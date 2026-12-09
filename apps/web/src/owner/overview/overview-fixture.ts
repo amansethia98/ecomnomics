@@ -1,5 +1,5 @@
 import type { PayoutCardMetric, PayoutEstimateBlock, PayoutParts } from "@rakazo/contracts";
-import { payoutCard, STARTING_PASS_TABLE, zeroParts } from "@rakazo/contracts";
+import { OWNER_FIGURES, payoutCard, STARTING_PASS_TABLE, zeroParts } from "@rakazo/contracts";
 import type {
   OutletSeries,
   OverviewCard,
@@ -12,19 +12,16 @@ import type {
 import { aovPaise } from "./overview-model";
 
 const TOOLTIPS: Record<string, string> = {
-  sales:
-    "Sales on delivered orders in this period, Zomato and Swiggy added together. Before the apps' charges.",
-  orders: "Delivered orders only.",
-  aov: "Sales divided by orders in this period.",
-  net_payout:
-    "What the apps pay you for orders in this period, after their charges and ads. Not profit.",
-  ad_spend:
-    "Zomato ad spend. Swiggy doesn't report daily ad spend; its weekly ad charge is in the platform cards.",
-  platform_charges: "Commission, fees, tax on fees, TDS and TCS taken by the apps.",
-  discounts: "Discounts you funded in this period.",
-  refunds: "Money taken back for complaints on delivered orders.",
-  cancelled_payout: "What the apps still paid you for orders that were cancelled.",
-  payout_pct: "Net Payout as a share of order value. Not profit.",
+  sales: OWNER_FIGURES.sales.info,
+  orders: OWNER_FIGURES.orders.info,
+  aov: OWNER_FIGURES.avg_sale.info,
+  net_payout: OWNER_FIGURES.net_payout.info,
+  ad_spend: OWNER_FIGURES.ad_spend_daily.info,
+  platform_charges: OWNER_FIGURES.platform_charges.info,
+  discounts: OWNER_FIGURES.discounts_daily.info,
+  refunds: OWNER_FIGURES.refunds.info,
+  cancelled_payout: OWNER_FIGURES.cancelled_payout.info,
+  payout_pct: OWNER_FIGURES.payout_pct.info,
 };
 
 const SALES = 17_771_300;
@@ -40,7 +37,7 @@ function cards(
   const base: OverviewCard[] = [
     {
       key: "sales",
-      label: "Sales",
+      label: OWNER_FIGURES.sales.label,
       tooltip: TOOLTIPS.sales ?? "",
       basis: "daily",
       metricKey: "ops_sales_paise",
@@ -50,7 +47,7 @@ function cards(
     },
     {
       key: "orders",
-      label: "Total Orders",
+      label: OWNER_FIGURES.orders.label,
       tooltip: TOOLTIPS.orders ?? "",
       basis: "daily",
       metricKey: "delivered_orders",
@@ -60,7 +57,7 @@ function cards(
     },
     {
       key: "aov",
-      label: "Average Order Value",
+      label: OWNER_FIGURES.avg_sale.label,
       tooltip: TOOLTIPS.aov ?? "",
       basis: "daily",
       metricKey: "aov_paise",
@@ -70,7 +67,7 @@ function cards(
     },
     {
       key: "net_payout",
-      label: "Net Payout",
+      label: OWNER_FIGURES.net_payout.label,
       tooltip: TOOLTIPS.net_payout ?? "",
       basis: "daily",
       metricKey: "net_payout_paise",
@@ -81,7 +78,7 @@ function cards(
     },
     {
       key: "ad_spend",
-      label: "Ad Spend (Zomato)",
+      label: OWNER_FIGURES.ad_spend_daily.label,
       tooltip: TOOLTIPS.ad_spend ?? "",
       basis: "daily",
       metricKey: "ad_spend_paise",
@@ -91,7 +88,7 @@ function cards(
     },
     {
       key: "platform_charges",
-      label: "Platform Charges",
+      label: OWNER_FIGURES.platform_charges.label,
       tooltip: TOOLTIPS.platform_charges ?? "",
       basis: "daily",
       metricKey: "platform_charges_paise",
@@ -101,7 +98,7 @@ function cards(
     },
     {
       key: "discounts",
-      label: "Discounts",
+      label: OWNER_FIGURES.discounts_daily.label,
       tooltip: TOOLTIPS.discounts ?? "",
       basis: "daily",
       metricKey: "discount_paise",
@@ -111,7 +108,7 @@ function cards(
     },
     {
       key: "refunds",
-      label: "Refund for Complaint",
+      label: OWNER_FIGURES.refunds.label,
       tooltip: TOOLTIPS.refunds ?? "",
       basis: "daily",
       metricKey: "complaints_cancellation_charges_paise",
@@ -121,7 +118,7 @@ function cards(
     },
     {
       key: "cancelled_payout",
-      label: "Cancelled Order Payout",
+      label: OWNER_FIGURES.cancelled_payout.label,
       tooltip: TOOLTIPS.cancelled_payout ?? "",
       basis: "daily",
       metricKey: "cancelled_payout_paise",
@@ -131,7 +128,7 @@ function cards(
     },
     {
       key: "payout_pct",
-      label: "Payout %",
+      label: OWNER_FIGURES.payout_pct.label,
       tooltip: TOOLTIPS.payout_pct ?? "",
       basis: "daily",
       metricKey: "payout_pct",

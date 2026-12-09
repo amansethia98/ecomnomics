@@ -8,6 +8,7 @@
  * card shows. Money is whole paise; dates are IST civil days (YYYY-MM-DD).
  */
 import * as z from "zod";
+import { OWNER_FIGURES, shownPaise } from "./owner-figures.js";
 
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Use a date as YYYY-MM-DD." });
 
@@ -181,6 +182,8 @@ export const PayoutCardEstimateSchema = z.object({
     .array(PayoutCarryoverSchema.extend({ app: z.enum(["zomato", "swiggy"]) }))
     .optional(),
   confirmedFrom: IsoDate.nullable(),
+  /** The confirmed days of each app that has any in the range (an app with none is left out). */
+  confirmedSpans: z.array(SpanSchema.extend({ app: z.enum(["zomato", "swiggy"]) })).optional(),
   lastActual: z.array(z.object({ app: z.enum(["zomato", "swiggy"]), date: IsoDate.nullable() })),
   /** Apps whose part fails the backtest (named in the tooltip). */
   failing: z.array(z.enum(["zomato", "swiggy"])),
@@ -229,6 +232,7 @@ export function payoutCard(
     platform: PayoutEstimateApp;
     payoutEstimate?: PayoutEstimateBlock | null;
   }>,
+  options?: { shown?: boolean },
 ): { value: number | null; previous: number | null; estimate: PayoutCardEstimate } {
   const withParts = blocks.filter(
     (block): block is { platform: PayoutEstimateApp; payoutEstimate: PayoutEstimateBlock } =>
@@ -236,11 +240,24 @@ export function payoutCard(
   );
   const shown = withParts.filter((block) => block.payoutEstimate.days > 0);
   const part: PayoutEstimatePart = metric === "payout_pct" ? "net_payout" : PART_OF[metric];
-  const confirmed = shown.reduce((sum, b) => sum + b.payoutEstimate.current[part].confirmed, 0);
-  const estimated = shown.reduce((sum, b) => sum + b.payoutEstimate.current[part].estimated, 0);
+  // Shown figures (pages): each app's figure is rounded to the rupee first, then added, so Both is
+  // exactly the sum of the Zomato and Swiggy figures as read. The confirmed part takes the rounding,
+  // the estimate the rest. Server answers keep the exact paise.
+  const round = options?.shown ? shownPaise : (paise: number) => paise;
+  const shownSplit = shown.map((b) => {
+    const split = b.payoutEstimate.current[part];
+    const whole = round(total(split));
+    const confirmedShown = round(split.confirmed);
+    return { whole, confirmed: confirmedShown, estimated: whole - confirmedShown };
+  });
+  const confirmed = shownSplit.reduce((sum, item) => sum + item.confirmed, 0);
+  const estimated = shownSplit.reduce((sum, item) => sum + item.estimated, 0);
   const prevBlocks = shown.filter((block) => block.payoutEstimate.previous);
   const prevTotal = (key: PayoutEstimatePart) =>
-    prevBlocks.reduce((sum, b) => sum + total(b.payoutEstimate.previous?.[key] ?? zeroSplit()), 0);
+    prevBlocks.reduce(
+      (sum, b) => sum + round(total(b.payoutEstimate.previous?.[key] ?? zeroSplit())),
+      0,
+    );
   const failing = shown
     .filter((b) => b.payoutEstimate.estimatedDays > 0 && !b.payoutEstimate.passes[metric])
     .map((b) => b.platform);
@@ -258,14 +275,14 @@ export function payoutCard(
   if (shown.length > 0) {
     if (metric === "payout_pct") {
       const orderValue = shown.reduce(
-        (sum, b) => sum + total(b.payoutEstimate.current.order_value),
+        (sum, b) => sum + round(total(b.payoutEstimate.current.order_value)),
         0,
       );
       value = pct(confirmed + estimated, orderValue);
       previous =
         prevBlocks.length > 0 ? pct(prevTotal("net_payout"), prevTotal("order_value")) : null;
     } else {
-      value = confirmed + estimated;
+      value = shownSplit.reduce((sum, item) => sum + item.whole, 0);
       previous = prevBlocks.length > 0 ? prevTotal(part) : null;
     }
   }
@@ -297,6 +314,17 @@ export function payoutCard(
             )
           : [],
       confirmedFrom: minIso(shown.map((b) => b.payoutEstimate.confirmedFrom)),
+      confirmedSpans: shown.flatMap((b) =>
+        b.payoutEstimate.confirmedFrom && b.payoutEstimate.confirmedTo
+          ? [
+              {
+                app: b.platform,
+                from: b.payoutEstimate.confirmedFrom,
+                to: b.payoutEstimate.confirmedTo,
+              },
+            ]
+          : [],
+      ),
       lastActual: withParts.map((b) => ({ app: b.platform, date: b.payoutEstimate.lastActual })),
       failing,
       previousEstimated: prevBlocks.some((b) => b.payoutEstimate.previousEstimatedDays > 0),
@@ -305,21 +333,19 @@ export function payoutCard(
   };
 }
 
-/** What the Ad Spend card is called for the apps it covers. */
+/** What the Ad Spend card is called for the apps it covers: Zomato's is a daily report, Swiggy's a payout file. */
 export function adSpendLabel(apps: readonly PayoutEstimateApp[]): string {
   const zomato = apps.includes("zomato");
   const swiggy = apps.includes("swiggy");
-  if (zomato && swiggy) return "Ad Spend (Both Apps)";
-  if (swiggy) return "Ad Spend (Swiggy)";
-  return "Ad Spend (Zomato)";
+  if (zomato && swiggy) return OWNER_FIGURES.ad_spend_mixed.label;
+  if (swiggy) return OWNER_FIGURES.ads_payout.label;
+  return OWNER_FIGURES.ad_spend_daily.label;
 }
 
 const AD_SPEND_HELP = {
-  zomato:
-    "Zomato ad spend. Swiggy doesn't report daily ad spend; its weekly ad charge is in the platform cards.",
-  swiggy:
-    "Swiggy's ad charge from its weekly payout files, spread over the days shown. Swiggy doesn't report daily ad spend.",
-  both: "Zomato's daily ad spend plus Swiggy's weekly ad charge (from its payout files, spread over the days shown).",
+  zomato: OWNER_FIGURES.ad_spend_daily.info,
+  swiggy: OWNER_FIGURES.ads_payout.info,
+  both: OWNER_FIGURES.ad_spend_mixed.info,
 };
 
 /**
@@ -334,6 +360,7 @@ export function adSpendCard(
     previous: { adsPaise: number };
     payoutEstimate?: PayoutEstimateBlock | null;
   }>,
+  options?: { shown?: boolean },
 ): {
   label: string;
   tooltip: string;
@@ -351,12 +378,13 @@ export function adSpendCard(
   if (blocks.length === 0) {
     return { label, tooltip, value: null, previous: null, estimate: undefined };
   }
-  const value = blocks.reduce((sum, block) => sum + block.adsPaise, 0);
-  const previous = blocks.reduce((sum, block) => sum + block.previous.adsPaise, 0);
+  const round = options?.shown ? shownPaise : (paise: number) => paise;
+  const value = blocks.reduce((sum, block) => sum + round(block.adsPaise), 0);
+  const previous = blocks.reduce((sum, block) => sum + round(block.previous.adsPaise), 0);
   const swiggy = blocks.find((block) => block.platform === "swiggy" && block.payoutEstimate);
   let estimate: PayoutCardEstimate | undefined;
   if (swiggy) {
-    const part = payoutCard("ads", [swiggy]).estimate;
+    const part = payoutCard("ads", [swiggy], options).estimate;
     if (part.state !== "none") {
       estimate = { ...part, confirmed: value - part.estimated };
     }
