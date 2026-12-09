@@ -1447,3 +1447,99 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* Topline: values keep one height, so "Not in yet" and a hidden-card note never change a row. */
+.owner-dash .tl-grid .card .v {
+  height: 33px;
+}
+.owner-dash .tl-grid .card .v.tl-na {
+  font-size: 15px;
+  font-weight: 600;
+  color: #47605d;
+}
+.owner-dash .card .tl-est {
+  display: inline-block;
+  margin-left: 7px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: rgb(234 122 12 / 0.12);
+  color: #8a4b06;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+/* Stands in for hidden per-order cards: one card tall (an invisible copy of a card sets it). */
+.owner-dash .card.tl-note {
+  background: rgb(255 255 255 / 0.3);
+  border: 1px dashed rgb(11 27 26 / 0.2);
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.owner-dash .tl-ghost {
+  visibility: hidden;
+}
+.owner-dash .tl-note-body {
+  position: absolute;
+  inset: 0;
+  padding: 14px 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 8px;
+}
+.owner-dash .tl-note-body p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #47605d;
+}
+.owner-dash .tl-note-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0a7a72;
+  cursor: pointer;
+}
+.owner-dash .tl-note-link:hover {
+  text-decoration: underline;
+}
+.owner-dash .tl-note-link:focus-visible {
+  outline: 2px solid #0a7a72;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* Mealtime and Bill Size side by side; stacked on a phone. */
+.owner-dash .tl-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.owner-dash .tl-pair > .panel {
+  margin-top: 0;
+}
+.owner-dash .tl-pair:has(> .panel:only-child) {
+  grid-template-columns: 1fr;
+}
+@media (max-width: 700px) {
+  .owner-dash .tl-grid .card .v {
+    height: 27px;
+  }
+  .owner-dash .tl-pair {
+    grid-template-columns: 1fr;
+  }
+  .owner-dash .tl-note-body {
+    padding: 10px 13px;
+    gap: 6px;
+  }
+  .owner-dash .tl-note-body p,
+  .owner-dash .tl-note-link {
+    font-size: 11.5px;
+  }
+}

@@ -68,6 +68,10 @@ const OwnerOverviewPage = import.meta.env.DEV
   ? lazyComponent(() => import("./owner/overview/overview-page").then((module) => module.default))
   : null;
 const OWNER_OVERVIEW_PATH = "/owner-overview";
+const OwnerToplinePage = import.meta.env.DEV
+  ? lazyComponent(() => import("./owner/topline/topline-page").then((module) => module.default))
+  : null;
+const OWNER_TOPLINE_PATH = "/owner-topline";
 
 const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
@@ -126,6 +130,10 @@ export function App() {
           ) : OwnerOverviewPage && window.location.pathname === OWNER_OVERVIEW_PATH ? (
             <Suspense fallback={<PageLoading />}>
               <OwnerOverviewPage />
+            </Suspense>
+          ) : OwnerToplinePage && window.location.pathname === OWNER_TOPLINE_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerToplinePage />
             </Suspense>
           ) : (
             <SessionApp />
