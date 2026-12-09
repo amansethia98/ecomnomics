@@ -161,6 +161,60 @@ test.describe("owner overview", () => {
     await expect(page.locator("[data-outlet-row]")).toHaveCount(1);
   });
 
+  test("the chips, callout, cards and Trends legend stay put when the range, app or compare change", async ({
+    page,
+  }) => {
+    const sample = () =>
+      page.evaluate(() => {
+        const rect = (selector: string) => {
+          const r = document.querySelector(selector)?.getBoundingClientRect();
+          return r ? { y: r.y + window.scrollY, h: r.height } : null;
+        };
+        const panel = document.querySelector("[data-testid=chart-legend]")?.closest(".panel");
+        const legend = document
+          .querySelector("[data-testid=chart-legend]")
+          ?.getBoundingClientRect();
+        return {
+          chips: rect(".chipsrow"),
+          callout: rect("[data-testid=data-callout]"),
+          card: rect("[data-card=sales]"),
+          legendH: legend?.height ?? null,
+          legendY: legend && panel ? legend.y - panel.getBoundingClientRect().y : null,
+        };
+      });
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto("/owner-overview");
+      await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+      await expect(page.locator("[data-chip=daily]")).toContainText("Daily reports till");
+      const before = await sample();
+      expect(before.callout).not.toBeNull();
+      const same = async (label: string) => {
+        const now = await sample();
+        expect(now.chips, label).toEqual(before.chips);
+        expect(now.callout, label).toEqual(before.callout);
+        expect(now.card, label).toEqual(before.card);
+        expect(now.legendH, label).toBe(before.legendH);
+        expect(now.legendY, label).toBe(before.legendY);
+      };
+      await page.getByRole("button", { name: "Filters" }).click();
+      const dialog = page.getByRole("dialog", { name: "Filters" });
+      await dialog.getByLabel("Compare with last period").uncheck();
+      await expect(page.locator("[data-compare-chip]")).toHaveCount(0);
+      await same("compare off");
+      await dialog.getByLabel("Compare with last period").check();
+      await same("compare on");
+      await dialog.getByRole("button", { name: /Last 30 days/i }).click();
+      await same("last 30 days");
+      await dialog.getByRole("button", { name: "Swiggy", exact: true }).click();
+      await expect(page.locator("[data-platform-chip]")).toHaveText("Swiggy only");
+      await same("Swiggy only");
+      await dialog.getByRole("button", { name: /^All/ }).first().click();
+      await expect(page.locator("[data-platform-chip]")).toHaveCount(0);
+      await same("both apps");
+    }
+  });
+
   test("the Overview page root stays at full opacity", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-overview");

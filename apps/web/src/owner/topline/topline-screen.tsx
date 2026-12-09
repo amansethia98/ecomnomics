@@ -16,6 +16,7 @@ import {
 import { assembleTopline } from "@rakazo/db/topline-assemble";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ChipsRow } from "../blocks/chips-row";
 import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
@@ -67,6 +68,12 @@ const PRESETS: OwnerDatePreset[] = [
 const NARROW_PX = 700;
 
 const TREND_CARDS = ["gov", "orders", "aov"] as const;
+/**
+ * Callout lines kept free under the chips: the data line, the payout-files line and room for the
+ * lag, missing-days and payout notes, so none of them pushes the cards down. A phone wraps them.
+ */
+const TOPLINE_CALLOUT_LINES = 5;
+const TOPLINE_CALLOUT_LINES_NARROW = 10;
 type TrendCard = (typeof TREND_CARDS)[number];
 const METRIC_OF: Record<TrendCard, TrendMetric> = { gov: "sales", orders: "orders", aov: "aov" };
 
@@ -284,6 +291,10 @@ export function ToplineScreen({
     const names = cards.map((card) => NOTE_NAMES[card.key] ?? card.label);
     return `${listWords(names)} ${names.length === 1 ? "shows" : "show"} once payout files cover this range.`;
   };
+  const dataApps = data.platforms.map((block) => ({
+    name: block.name,
+    latestDaily: block.latestDaily,
+  }));
   const filesLine = `Payout files cover: ${data.platforms
     .map((block) =>
       block.settledThrough
@@ -454,45 +465,22 @@ export function ToplineScreen({
                 ) : null}
               </div>
             </OwnerPageHeader>
-            <div className="chipsrow">
-              <span className="c">
-                <i className="live" />
-                Daily reports till{" "}
-                <b>
-                  {data.platforms.length > 0
-                    ? data.platforms
-                        .map((block) =>
-                          block.latestDaily
-                            ? `${block.name} ${formatOwnerDateRange(block.latestDaily, block.latestDaily, "never")}`
-                            : `${block.name} not in yet`,
-                        )
-                        .join(" · ")
-                    : data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}
-                </b>
-              </span>
-              <span className="c">
-                <CalendarIcon />
-                <b>{OVERVIEW_PRESET_LABELS[preset]}</b>
-                <span className="dates">· {range.currentLabel}</span>
-              </span>
-              {!range.compareOff && range.compareLabel ? (
-                <span className="c" data-compare-chip>
-                  <CompareIcon />
-                  Last Period ·{" "}
-                  <span className="dates">{range.compareLabel.replace(/^vs\s/, "")}</span>
-                </span>
-              ) : null}
-              {platformOnlyLabel(platform) ? (
-                <span className="c" data-platform-chip>
-                  {platformOnlyLabel(platform)}
-                </span>
-              ) : null}
-            </div>
+            <ChipsRow
+              apps={dataApps}
+              fallbackDaily={data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}
+              presetLabel={OVERVIEW_PRESET_LABELS[preset]}
+              rangeLabel={range.currentLabel}
+              compareLabel={
+                !range.compareOff && range.compareLabel
+                  ? range.compareLabel.replace(/^vs\s/, "")
+                  : null
+              }
+              platformLabel={platformOnlyLabel(platform)}
+            />
             <DataCallout
-              apps={data.platforms.map((block) => ({
-                name: block.name,
-                latestDaily: block.latestDaily,
-              }))}
+              apps={dataApps}
+              reserveLines={TOPLINE_CALLOUT_LINES}
+              reserveLinesNarrow={TOPLINE_CALLOUT_LINES_NARROW}
               notes={
                 data.platforms.length > 0 ? [filesLine, data.lagNote, missingNote, data.note] : []
               }
@@ -563,11 +551,11 @@ export function ToplineScreen({
               </div>
             ) : null}
             <div className="panel" data-testid="trends">
-              <div className="ph">
+              <div className="ph ph-trends">
                 <div>
                   <div className="pt">
                     Trends
-                    <InfoTooltip label="Trends weeks" className="i week-i tl-info">
+                    <InfoTooltip label="Trends weeks" className="i week-i">
                       {
                         "Daily follows the selected date range and can compare with the previous period. Weekly shows the last 8 weeks ending at this range, Monday to Sunday. Monthly shows the last 6 months ending at this range. Gross order value and AOV are estimates from the daily reports."
                       }
@@ -779,23 +767,6 @@ function Metric({ label, value, emphasis }: { label: string; value: string; emph
       <div className="l">{label}</div>
       <div className={emphasis ? "n g" : "n"}>{value}</div>
     </div>
-  );
-}
-
-function CalendarIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="2" y="3" width="12" height="11" rx="2" />
-      <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
-    </svg>
-  );
-}
-
-function CompareIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.6h2.6M8 5v3.2l2 1.3" />
-    </svg>
   );
 }
 

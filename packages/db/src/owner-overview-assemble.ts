@@ -154,6 +154,37 @@ export function liveFeeds(spans: readonly OverviewFeedSpan[]): OverviewFeedSpan[
 }
 
 /**
+ * The one "haven't come in yet" line for Overview and Topline. It names a lagging app only when
+ * the chosen range runs PAST that app's latest daily-report day, so a range ending on that day
+ * (Last 7 Days ending 1 Dec) or earlier (8–21 Nov) gets no line. An app so far behind that
+ * `liveFeeds` dropped it is not named here; `staleFeedNote` covers it.
+ */
+export function appLagNote(input: {
+  /** Each app's latest daily-report day (live feeds only). */
+  latestByApp: readonly { app: OverviewApp; latest: string }[];
+  /** The range's last shown day, inclusive. */
+  rangeEnd: string;
+  asOf: string;
+  /** Set only when compare is on: "so changes compare <current> with <previous>". */
+  compare?: { currentLabel: string; compareLabel: string };
+}): string | undefined {
+  const newest = maxIso(input.latestByApp.map((item) => item.latest)) ?? "";
+  if (!newest) return undefined;
+  const lagging = input.latestByApp.filter(
+    (item) =>
+      item.latest < newest &&
+      item.latest >= addIsoDays(newest, -STALE_FEED_DAYS) &&
+      item.latest < input.rangeEnd,
+  );
+  if (lagging.length === 0) return undefined;
+  const names = lagging.map((item) => APP_NAME[item.app]).join(" and ");
+  const compareText = input.compare
+    ? `, so changes compare ${input.compare.currentLabel} with ${input.compare.compareLabel}`
+    : "";
+  return `${names} figures after ${shortDay(input.asOf)} haven't come in yet${compareText}.`;
+}
+
+/**
  * Plain-words line for every outlet-app feed that `liveFeeds` leaves out, so a stale feed never
  * drops silently. One line per app: a whole app that has gone quiet reads like the lag line;
  * a few outlets are named with their last day; many outlets are counted.
@@ -843,17 +874,23 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
       latest: minIso(live.filter((span) => span.platform === app).map((span) => span.latest)),
     }))
     .filter((item): item is { app: OverviewApp; latest: string } => Boolean(item.latest));
-  const newest = maxIso(latestByApp.map((item) => item.latest)) ?? "";
-  const lagging = latestByApp.filter((item) => item.latest < newest);
-  let lagNote: string | undefined;
-  if (lagging.length > 0 && newest) {
-    const names = lagging.map((item) => APP_NAME[item.app]).join(" and ");
-    const compareText =
-      compareOn && range.compare
-        ? `, so changes compare ${range.currentLabel} with ${formatOwnerDateRange(range.compare.from, addIsoDays(range.compare.to, -1), "never")}`
-        : "";
-    lagNote = `${names} figures after ${shortDay(asOf)} haven't come in yet${compareText}.`;
-  }
+  let lagNote = appLagNote({
+    latestByApp,
+    rangeEnd: addIsoDays(range.current.to, -1),
+    asOf,
+    ...(compareOn && range.compare
+      ? {
+          compare: {
+            currentLabel: range.currentLabel,
+            compareLabel: formatOwnerDateRange(
+              range.compare.from,
+              addIsoDays(range.compare.to, -1),
+              "never",
+            ),
+          },
+        }
+      : {}),
+  });
   const staleNote = staleFeedNote(spans, input.outlets, allApps);
   if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
 

@@ -1,6 +1,7 @@
 import { useId, useMemo, useState } from "react";
 import { fittedDomain, rupeeTick, zeroBasedNiceDomain } from "../blocks/axis";
 import { legendIndex, legendValue, scrubLabelAnchor } from "../blocks/scrub";
+import { Sized } from "../blocks/sized";
 import { ScrubCrosshair, useChartScrub } from "../blocks/use-chart-scrub";
 import {
   alignedPoints,
@@ -442,7 +443,7 @@ export function OverviewChart({
             >
               <span className="owner-scrub-name">
                 <i className="dash" style={{ borderColor: "var(--owner-accent)" }} />
-                {compareName}
+                <Sized space={compareLegend}>{compareName}</Sized>
               </span>
               <span className="owner-scrub-value" data-testid="scrub-value">
                 {formatChartValue(figureFor("compare"), metric)}

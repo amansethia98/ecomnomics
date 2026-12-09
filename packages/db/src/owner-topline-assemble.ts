@@ -36,6 +36,7 @@ import type {
   OverviewRequest,
 } from "./owner-overview-assemble.js";
 import {
+  appLagNote,
   likeForLikeDays,
   liveFeeds,
   OVERVIEW_APPS,
@@ -44,7 +45,6 @@ import {
   OVERVIEW_SALES_KEY,
   overviewPoints,
   overviewScopedWindow,
-  STALE_FEED_DAYS,
   staleFeedNote,
   sumDaily,
 } from "./owner-overview-assemble.js";
@@ -399,23 +399,23 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
   const latestByApp = platforms
     .map((block) => ({ app: block.platform, latest: block.latestDaily }))
     .filter((item): item is { app: ToplineApp; latest: string } => Boolean(item.latest));
-  const newest = maxIso(latestByApp.map((item) => item.latest)) ?? "";
-  const lagging = latestByApp.filter(
-    (item) => item.latest < newest && item.latest >= addIsoDays(newest, -STALE_FEED_DAYS),
-  );
-  // Only when the chosen range runs past a lagging app's latest daily-report day, so a range
-  // ending on that day (Last 7 Days ending 1 Dec) or earlier (8–21 Nov) gets no lag note.
-  const rangeEnd = addIsoDays(range.current.to, -1);
-  const laggingInRange = lagging.filter((item) => item.latest < rangeEnd);
-  let lagNote: string | undefined;
-  if (laggingInRange.length > 0 && newest) {
-    const names = laggingInRange.map((item) => APP_NAME[item.app]).join(" and ");
-    const compareText =
-      compareOn && range.compare
-        ? `, so changes compare ${range.currentLabel} with ${formatOwnerDateRange(range.compare.from, addIsoDays(range.compare.to, -1), "never")}`
-        : "";
-    lagNote = `${names} figures after ${shortDay(asOf)} haven't come in yet${compareText}.`;
-  }
+  let lagNote = appLagNote({
+    latestByApp,
+    rangeEnd: addIsoDays(range.current.to, -1),
+    asOf,
+    ...(compareOn && range.compare
+      ? {
+          compare: {
+            currentLabel: range.currentLabel,
+            compareLabel: formatOwnerDateRange(
+              range.compare.from,
+              addIsoDays(range.compare.to, -1),
+              "never",
+            ),
+          },
+        }
+      : {}),
+  });
   const staleNote = staleFeedNote(spans, input.outlets, apps);
   if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
 

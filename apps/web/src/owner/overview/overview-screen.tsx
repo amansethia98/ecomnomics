@@ -3,6 +3,8 @@ import { addIsoDays, comparisonRange, formatOwnerDateRange, payoutCard } from "@
 import type { ReactNode } from "react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ChipsRow } from "../blocks/chips-row";
+import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
@@ -42,6 +44,13 @@ import {
 } from "./overview-model";
 import type { OverviewPlatformFilter } from "./overview-scope";
 import { scopeOverview } from "./overview-scope";
+
+/**
+ * Callout lines kept free under the chips: the two data lines plus room for the payout-days note and
+ * the lag note, so they never push the cards down. On a phone the same lines wrap, so more are kept.
+ */
+const OVERVIEW_CALLOUT_LINES = 3;
+const OVERVIEW_CALLOUT_LINES_NARROW = 8;
 
 const PRESETS: OwnerDatePreset[] = [
   "latest_day",
@@ -158,10 +167,34 @@ export function OverviewScreen({
   );
 
   const isLive = Boolean(live);
-  const scoped = useMemo(
+  const scopedNow = useMemo(
     () => scopeOverview(data, { platform, outletIds }, { live: isLive }),
     [data, platform, outletIds, isLive],
   );
+  // Switching the app filter shows the old answer cut to an app it has no block for, until the new
+  // answer lands. Keep the app blocks and callout apps that were on screen so the page holds its
+  // shape (the cards still show a dash, never another app's figures under this app's name).
+  const heldApps = useRef<{
+    data: OverviewData;
+    platforms: PlatformBlock[];
+    apps: AppDataSpan[];
+  } | null>(null);
+  // Still the same answer that had app blocks, now cut to an app it has none for: the new answer
+  // has not landed yet. Once any other answer arrives, even an empty one, show it as it is.
+  const waitingForApp =
+    isLive &&
+    scopedNow.platforms.length === 0 &&
+    heldApps.current !== null &&
+    heldApps.current.data === data;
+  useEffect(() => {
+    if (scopedNow.platforms.length > 0) {
+      heldApps.current = { data, platforms: scopedNow.platforms, apps: scopedNow.apps };
+    }
+  }, [data, scopedNow]);
+  const scoped =
+    waitingForApp && heldApps.current
+      ? { ...scopedNow, platforms: heldApps.current.platforms, apps: heldApps.current.apps }
+      : scopedNow;
 
   const onQuery = live?.onQuery;
   useEffect(() => {
@@ -388,33 +421,24 @@ export function OverviewScreen({
                 ) : null}
               </div>
             </OwnerPageHeader>
-            <div className="chipsrow">
-              <span className="c">
-                <i className="live" />
-                Last updated <b>{data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}</b>
-              </span>
-              <span className="c">
-                <CalendarIcon />
-                <b>{OVERVIEW_PRESET_LABELS[preset]}</b>
-                <span className="dates">· {range.currentLabel}</span>
-              </span>
-              {!range.compareOff && range.compareLabel ? (
-                <span className="c" data-compare-chip>
-                  <CompareIcon />
-                  Last Period ·{" "}
-                  <span className="dates">{range.compareLabel.replace(/^vs\s/, "")}</span>
-                </span>
-              ) : null}
-              {scoped.platformLabel ? (
-                <span className="c" data-platform-chip>
-                  {scoped.platformLabel}
-                </span>
-              ) : null}
-            </div>
+            <ChipsRow
+              apps={scoped.apps}
+              fallbackDaily={data.lastUpdatedLabel || lastUpdatedLabel(data.asOf)}
+              presetLabel={OVERVIEW_PRESET_LABELS[preset]}
+              rangeLabel={range.currentLabel}
+              compareLabel={
+                !range.compareOff && range.compareLabel
+                  ? range.compareLabel.replace(/^vs\s/, "")
+                  : null
+              }
+              platformLabel={scoped.platformLabel}
+            />
             <DataCallout
               apps={scoped.apps}
               showPayoutWeek
               notes={live ? [data.lagNote, data.note] : []}
+              reserveLines={OVERVIEW_CALLOUT_LINES}
+              reserveLinesNarrow={OVERVIEW_CALLOUT_LINES_NARROW}
             />
             {live?.loading ? (
               // Screen readers hear it; the page keeps its layout and old figures meanwhile.
@@ -573,7 +597,7 @@ export function OverviewScreen({
               </div>
             ) : null}
             <div className="panel">
-              <div className="ph">
+              <div className="ph ph-trends">
                 <div>
                   <div className="pt">
                     Trends
@@ -799,23 +823,6 @@ export function OverviewChrome({
         </main>
       </div>
     </div>
-  );
-}
-
-function CalendarIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <rect x="2" y="3" width="12" height="11" rx="2" />
-      <path d="M2 6.5h12M5.5 1.5v3M10.5 1.5v3" />
-    </svg>
-  );
-}
-
-function CompareIcon() {
-  return (
-    <svg viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9M2.5 2.5v2.6h2.6M8 5v3.2l2 1.3" />
-    </svg>
   );
 }
 

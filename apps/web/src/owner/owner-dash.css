@@ -125,12 +125,41 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding-right: 14px;
-  margin-right: 14px;
-  border-right: 1px solid rgb(11 27 26 / 0.1);
+  /* A chip that is off (no text) is as tall as one with text. */
+  min-height: 19px;
 }
-.owner-dash .chipsrow .c:last-child {
-  border-right: 0;
+/* A divider before every chip but the first. The compare and app chips always hold their place:
+   when off they are invisible but still sized, so the row never changes height. */
+.owner-dash .chipsrow .c + .c {
+  padding-left: 14px;
+  margin-left: 14px;
+  border-left: 1px solid rgb(11 27 26 / 0.1);
+}
+.owner-dash .chipsrow .c.c-off {
+  visibility: hidden;
+}
+/* The text and an invisible copy of the widest text share one cell, so it is never narrower than
+   that. The copy is CSS content: never read out, selected or found by a text search. */
+.owner-dash .sized {
+  display: inline-grid;
+}
+.owner-dash .sized > * {
+  grid-area: 1 / 1;
+}
+.owner-dash .sized::after {
+  content: attr(data-space);
+  grid-area: 1 / 1;
+  visibility: hidden;
+  height: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+}
+@media (max-width: 700px) {
+  /* One chip per line on a phone: the width reserve only adds blank space there. */
+  .owner-dash .chipsrow .sized::after {
+    display: none;
+  }
 }
 .owner-dash .chipsrow b {
   color: #0b1b1a;
@@ -459,7 +488,8 @@
   font-weight: 600;
   text-transform: uppercase;
   line-height: 1.35;
-  min-height: 28px;
+  /* Two lines whichever way the label wraps, so one app and two apps are the same height. */
+  min-height: 2.7em;
 }
 .owner-dash .mg .n {
   font-size: 15px;
@@ -1079,10 +1109,14 @@
     align-items: flex-start;
   }
   .owner-dash .chipsrow .c {
-    border-right: 0;
-    padding-right: 0;
-    margin-right: 0;
     padding-bottom: 8px;
+    /* The same 19px line as on a wide screen, plus that padding, for a chip that is off. */
+    min-height: 27px;
+  }
+  .owner-dash .chipsrow .c + .c {
+    border-left: 0;
+    padding-left: 0;
+    margin-left: 0;
   }
   .owner-dash .panel {
     padding: 20px 14px 16px;
@@ -1234,6 +1268,13 @@
 
 .owner-dash .owner-data-callout {
   margin-top: 10px;
+  /* Reserved lines (set by the page): one line is 12px x 1.45, plus 2px between lines. */
+  min-height: calc(var(--callout-lines, 0) * 19.4px - 2px);
+}
+@media (max-width: 700px) {
+  .owner-dash .owner-data-callout {
+    min-height: calc(var(--callout-lines-narrow, 0) * 19.4px - 2px);
+  }
 }
 /* Live refetch: dim the figures only if the answer takes a moment; no layout change. */
 .owner-dash .grid,
@@ -1259,17 +1300,23 @@
 .owner-dash .filter-panel fieldset {
   margin-bottom: 12px;
 }
+/* The Trends (i) on every page: the same ring as a card's (i), so it never reads as a stray dot. */
 .owner-dash .pt .week-i {
   position: static;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  box-sizing: border-box;
+  width: 17px;
+  height: 17px;
   margin-left: 8px;
   vertical-align: 2px;
+  border-radius: 50%;
+  border: 1.3px solid rgb(11 27 26 / 0.28);
+  color: #47605d;
+  background: none;
   font:
-    700 9px / 16px Figtree,
+    700 9px / 14px Figtree,
     system-ui,
     sans-serif;
 }
@@ -1593,23 +1640,48 @@
     font-size: 11.5px;
   }
 }
-/* Topline: the Trends (i) gets the same ring as a card's (i), so it does not read as a stray dot. */
-.owner-dash .pt .week-i.tl-info {
-  width: 17px;
-  height: 17px;
-  border-radius: 50%;
-  border: 1.3px solid rgb(11 27 26 / 0.28);
-  color: #47605d;
-  background: none;
-  font:
-    700 9px / 14px Figtree,
-    system-ui,
-    sans-serif;
-}
 .owner-dash .owner-scrub-day {
   margin: 0 auto 0 0;
   align-self: center;
   font-size: 11.5px;
   font-weight: 600;
   color: #47605d;
+}
+
+/* Trends legend: a fixed height and fixed item widths, so values, the day label and the metric
+   never move the chart under it. One row is a 16px name, 2px gap and a 24px value. */
+.owner-dash fieldset.leg {
+  align-items: flex-start;
+  /* One row of items (42px), a 16px gap and the 22px hint; two rows of items on a phone. */
+  min-height: 80px;
+}
+@media (max-width: 700px) {
+  .owner-dash fieldset.leg {
+    min-height: 138px;
+  }
+}
+.owner-dash .leg button,
+.owner-dash .leg .owner-scrub-more {
+  min-width: 6.75rem;
+}
+.owner-dash .owner-scrub-day {
+  min-width: 6.5em;
+  min-height: 16px;
+}
+
+/* Trends header: the title block takes what the tools leave and always keeps two lines for the
+   subtitle (three on a phone), so a longer or shorter subtitle (compare on or off, one app only)
+   never changes the header's height. */
+.owner-dash .ph-trends > div:first-child {
+  flex: 1 1 22rem;
+  min-width: 0;
+}
+.owner-dash .ph-trends .ps {
+  line-height: 1.4;
+  min-height: 2.8em;
+}
+@media (max-width: 700px) {
+  .owner-dash .ph-trends .ps {
+    min-height: 4.2em;
+  }
 }
