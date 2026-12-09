@@ -140,19 +140,24 @@ export function ToplineScreen({
   sidebarLinks,
   compareDefault = "on",
   live,
+  initial,
 }: {
   data: ToplineData;
   showSidebar?: boolean;
   sidebarLinks?: OverviewSidebarLinks;
   compareDefault?: "on" | "off";
   live: ToplineLiveState;
+  /** Filters to open on (the dev page's URL); later changes are the screen's own. */
+  initial?: Partial<ToplineLiveQuery>;
 }) {
-  const [preset, setPreset] = useState<OwnerDatePreset>("last_7");
-  const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>();
+  const [preset, setPreset] = useState<OwnerDatePreset>(initial?.preset ?? "last_7");
+  const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>(
+    initial?.custom,
+  );
   const [customDraft, setCustomDraft] = useState({ from: "", toInclusive: "" });
   const [pickingCustom, setPickingCustom] = useState(false);
-  const [compare, setCompare] = useState<"on" | "off">(compareDefault);
-  const [platform, setPlatform] = useState<OverviewPlatformFilter>("all");
+  const [compare, setCompare] = useState<"on" | "off">(initial?.compare ?? compareDefault);
+  const [platform, setPlatform] = useState<OverviewPlatformFilter>(initial?.platform ?? "all");
   const [outletIds, setOutletIds] = useState<string[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersBtnRef = useRef<HTMLButtonElement>(null);

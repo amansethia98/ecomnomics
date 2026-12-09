@@ -33,8 +33,14 @@ export function LiveTopline({
   readOnly = false,
   fallback,
   sidebarLinks,
+  showSidebar = Boolean(sidebarLinks),
+  initial,
 }: {
   restaurantId: string;
+  /** Show the sidebar even without links (the dev page). */
+  showSidebar?: boolean;
+  /** Filters to open on; the screen owns them after that. */
+  initial?: Partial<ToplineLiveQuery>;
   readOnly?: boolean;
   fallback: ReactNode;
   sidebarLinks?: OverviewSidebarLinks;
@@ -43,7 +49,7 @@ export function LiveTopline({
   const [state, setState] = useState<LoadState>({ kind: "loading" });
   const [updating, setUpdating] = useState(false);
   const [updateFailed, setUpdateFailed] = useState(false);
-  const [query, setQuery] = useState<ToplineLiveQuery>(DEFAULT_QUERY);
+  const [query, setQuery] = useState<ToplineLiveQuery>(() => ({ ...DEFAULT_QUERY, ...initial }));
   const [attempt, setAttempt] = useState(0);
   const lastKey = useRef("");
   const key = overviewQueryString(query);
@@ -120,8 +126,9 @@ export function LiveTopline({
   return (
     <ToplineScreen
       data={state.data}
-      showSidebar={Boolean(sidebarLinks)}
+      showSidebar={showSidebar}
       sidebarLinks={sidebarLinks}
+      initial={initial}
       live={{ onQuery, loading: updating, error: updateFailed, onRetry }}
     />
   );
