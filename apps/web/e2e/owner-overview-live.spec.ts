@@ -28,7 +28,8 @@ function seed(email: string, outlets: string) {
 
 function rupees(paise: number | null): string {
   if (paise == null) return "—";
-  return `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+  const rounded = Math.round(paise / 100);
+  return `${rounded < 0 ? "−" : ""}₹${Math.abs(rounded).toLocaleString("en-IN")}`;
 }
 
 test.describe("live owner overview", () => {
@@ -50,9 +51,15 @@ test.describe("live owner overview", () => {
     await expect(page.locator("[data-card=sales] .v")).toHaveText(rupees(sales?.value ?? null));
     const net = data.cards.find((card) => card.key === "net_payout");
     expect(net?.empty).toBeUndefined();
-    await expect(page.locator("[data-card=net_payout] .v")).toHaveText(rupees(net?.value ?? null));
-    // Swiggy is behind, the newest payout week is not paid yet, and no demo figure appears.
-    await expect(page.getByTestId("data-callout")).toContainText("not paid yet");
+    // The newest payout weeks have no payout file yet, so those days are estimated. Swiggy's net
+    // payout does not pass the backtest, so the card reads "Not in yet" with the estimate under it.
+    expect(net?.estimate?.state).toBe("not-in-yet");
+    await expect(page.locator("[data-card=net_payout] .v")).toHaveText("Not in yet");
+    await expect(page.locator("[data-card=net_payout] .ch")).toHaveText(
+      `Estimated ≈ ${rupees(net?.value ?? null)}`,
+    );
+    // Swiggy is behind, and no demo figure appears.
+    await expect(page.getByTestId("data-callout")).toContainText("later days are estimated");
     await expect(page.getByTestId("data-callout")).toContainText("haven't come in yet");
     await expect(page.locator("body")).not.toContainText("₹1,77,713");
 
