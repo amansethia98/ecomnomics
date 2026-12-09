@@ -107,7 +107,7 @@ describe("scrubFetchRun", () => {
         periodEnd: "2026-12-09",
         method: "click",
         status: "failed",
-        error: `page said call 98765 43210, ${UTR}: ${d("SBIN", "12345678901")}, token=abc123xyz789`,
+        error: `page said call 98765 43210, ${UTR}: ${d("SBIN", "12345678901")}, ${d("token=", "abc123", "xyz789")}`,
       },
       { platform: "swiggy", dataType: "daily", method: "none", status: "skipped" },
     ],
