@@ -1,5 +1,11 @@
-import type { OverviewData } from "@rakazo/contracts";
-import { addIsoDays, formatOwnerDateRange, OverviewDataSchema } from "@rakazo/contracts";
+import type { OverviewData, PayoutsData } from "@rakazo/contracts";
+import {
+  addIsoDays,
+  formatOwnerDateRange,
+  OverviewDataSchema,
+  PayoutsDataSchema,
+  payoutsView,
+} from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
   createDb,
@@ -955,6 +961,92 @@ describePostgres("live Overview (PostgreSQL)", () => {
     });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "overview_live_off" });
+  });
+
+  it("Payouts reads Overview's timeline, adds Zomato and Swiggy, and lists bank payments in the range", async () => {
+    const payouts = async (query = "") => {
+      const response = await routes.request(
+        "/api/v1/restaurants/" + restaurant.a + "/payouts" + (query ? "?" + query : ""),
+        { headers: { authorization: "Bearer " + ids.a.user } },
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as PayoutsData;
+      expect(PayoutsDataSchema.parse(body)).toEqual(body);
+      return body;
+    };
+    // Zomato's 23 Feb week landed on 4 Mar (inside Last 7 Days, 1–7 Mar) at both outlets.
+    await runAsSystem("payouts paid day", () =>
+      ownerDb.payoutCycle.updateMany({
+        where: {
+          restaurantId: restaurant.a,
+          platform: "zomato",
+          cycleStart: new Date("2026-02-23T00:00:00.000Z"),
+        },
+        data: { settlementDate: new Date("2026-03-04T00:00:00.000Z"), utrLast4: "4321" },
+      }),
+    );
+    try {
+      const data = await payouts();
+      // Same answer as Overview for the same query: one date picker, one shared timeline.
+      const { bank, ...rest } = data;
+      expect(rest).toEqual(await overview());
+      expect(bank.from).toBe("2026-03-01");
+      expect(bank.toInclusive).toBe(SWIGGY_LAST);
+      expect(
+        bank.rows
+          .map((row) => [row.date, row.app, row.cycleFrom, row.cycleTo, row.paise])
+          .sort((a, b) => Number(a[4]) - Number(b[4])),
+      ).toEqual([
+        ["2026-03-04", "zomato", "2026-02-23", "2026-03-01", 52_000],
+        ["2026-03-04", "zomato", "2026-02-23", "2026-03-01", 104_000],
+      ]);
+      expect(bank.rows.every((row) => row.refLast4 === "4321" && !row.workedOut)).toBe(true);
+      // Settled cycles without a pay date are never "due".
+      expect(bank.due).toEqual([]);
+      // Both = Zomato + Swiggy on every money figure, and the list sums to Net Payout exactly.
+      const both = payoutsView(data.platforms);
+      const each = data.platforms.map((block) => payoutsView([block]));
+      expect(each).toHaveLength(2);
+      for (const [index, item] of both.steps.entries()) {
+        const sum = each.reduce((total, view) => total + (view.steps[index]?.value ?? 0), 0);
+        expect(item.value, item.key).toBe(sum);
+      }
+      const cardValue = (view: ReturnType<typeof payoutsView>, key: string) =>
+        view.cards.find((card) => card.key === key)?.value ?? 0;
+      for (const key of ["order_value", "total_deductions", "net_payout"]) {
+        const sum = each.reduce((total, view) => total + cardValue(view, key), 0);
+        expect(cardValue(both, key), key).toBe(sum);
+      }
+      const step = (key: string) => both.steps.find((item) => item.key === key)?.value ?? 0;
+      expect(
+        step("order_value") -
+          step("discounts") -
+          step("platform_charges") -
+          step("ads") -
+          step("refunds") +
+          step("other"),
+      ).toBe(step("net_payout"));
+      // An app filter keeps the same dates; the bank rows are sliced on the page.
+      const zomato = await payouts("platform=zomato");
+      expect(zomato.bank.rows).toHaveLength(2);
+      expect(zomato.bank.from).toBe(bank.from);
+    } finally {
+      await runAsSystem("payouts paid day undo", () =>
+        ownerDb.payoutCycle.updateMany({
+          where: { restaurantId: restaurant.a, platform: "zomato" },
+          data: { settlementDate: null, utrLast4: null },
+        }),
+      );
+    }
+    const off = restaurantOwnerRoutes({ ...options, overviewLiveRestaurants: undefined });
+    const response = await off.request("/api/v1/restaurants/" + restaurant.a + "/payouts", {
+      headers: { authorization: "Bearer " + ids.a.user },
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "payouts_live_off" });
+    expect((await routes.request("/api/v1/restaurants/" + restaurant.a + "/payouts")).status).toBe(
+      401,
+    );
   });
 
   it("loads weekly and monthly history from daily points", async () => {

@@ -59,6 +59,7 @@ export * from "./owner-desk.js";
 export * from "./owner-metrics.js";
 export * from "./owner-overview.js";
 export * from "./owner-overview-assemble.js";
+export * from "./owner-payouts.js";
 export * from "./owner-topline.js";
 export * from "./owner-topline-assemble.js";
 export * from "./page-shares.js";
