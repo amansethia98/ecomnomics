@@ -228,9 +228,12 @@ export function estimateAxisLabelWidth(label: AxisLabel): number {
 const EVEN_STEPS = [1, 2, 3, 5, 7] as const;
 
 /**
- * Thins x-axis labels evenly: always the first and last day, plus every k-th day in between,
- * where k is the smallest of 1, 2, 3, 5, 7 whose labels do not overlap. A stepped label that
- * would crowd the last label is dropped. If no step fits, only the first and last are shown.
+ * Thins x-axis labels evenly: always the first and last day, with the labels between them spread
+ * at equal intervals, so every gap is the same number of days or differs by one. The step is the
+ * smallest of 1, 2, 3, 5, 7 that is the smallest gap of such a spread and whose labels do not
+ * overlap, counting the last-day label. No single label is dropped from a spread: if one would
+ * collide, the next step is tried. At equal steps, a spread with all gaps equal wins. If no step
+ * fits, only the first and last are shown.
  */
 function layoutEvenAxisLabels(
   labels: readonly AxisLabel[],
@@ -248,20 +251,32 @@ function layoutEvenAxisLabels(
   if (count === 1) return [place(0, "middle")];
   const first = place(0, "start");
   const last = place(count - 1, "end");
-  for (const step of EVEN_STEPS) {
-    const middle: PlacedAxisLabel[] = [];
-    let ok = true;
-    for (let index = step; index < count - 1; index += step) {
+  const span = count - 1;
+  const fits = (middle: number[]): boolean => {
+    let prev = first;
+    for (const index of middle) {
       const item = place(index, "middle");
-      const prev = middle[middle.length - 1] ?? first;
-      if (boxesOverlap(prev, item, gap)) {
-        ok = false;
-        break;
-      }
-      if (boxesOverlap(item, last, gap)) continue;
-      middle.push(item);
+      if (boxesOverlap(prev, item, gap)) return false;
+      prev = item;
     }
-    if (ok) return [first, ...middle, last];
+    return !boxesOverlap(prev, last, gap);
+  };
+  for (const step of EVEN_STEPS) {
+    // Prefer an all-equal spread over one whose gaps differ by a day, at the same step.
+    for (const spread of step === 1 ? [0] : [0, 1]) {
+      for (let intervals = span; intervals >= 1; intervals--) {
+        const all = Array.from({ length: intervals + 1 }, (_, j) =>
+          Math.round((j * span) / intervals),
+        );
+        if (new Set(all).size !== all.length) continue;
+        const gaps = all.slice(1).map((index, j) => index - (all[j] ?? 0));
+        const smallest = Math.min(...gaps);
+        const largest = Math.max(...gaps);
+        if (smallest !== step || largest - smallest > spread) continue;
+        const middle = all.slice(1, -1);
+        if (fits(middle)) return [first, ...middle.map((index) => place(index, "middle")), last];
+      }
+    }
   }
   return boxesOverlap(first, last, gap) ? [last] : [first, last];
 }

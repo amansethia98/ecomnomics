@@ -55,7 +55,9 @@ describe("layoutAxisLabels evenSteps", () => {
   const noOverlap = (placed: ReturnType<typeof layoutAxisLabels>) =>
     placed.every((item, i) => i === 0 || placed[i - 1]!.right + 4 <= item.left);
 
-  it("always keeps the first and last day and thins evenly with step 1, 2, 3, 5 or 7", () => {
+  const gapsOf = (idx: number[]) => idx.slice(1).map((value, i) => value - (idx[i] ?? 0));
+
+  it("always keeps the first and last day, spreads the rest evenly, and never overlaps", () => {
     for (const [n, width] of [
       [7, 860],
       [14, 860],
@@ -68,13 +70,20 @@ describe("layoutAxisLabels evenSteps", () => {
       expect(idx[0]).toBe(0);
       expect(idx[idx.length - 1]).toBe(n - 1);
       expect(noOverlap(placed)).toBe(true);
-      const middle = idx.slice(1, -1);
-      if (middle.length > 0) {
-        const step = middle[0]!;
-        expect([1, 2, 3, 5, 7]).toContain(step);
-        for (const [i, value] of middle.entries()) expect(value).toBe(step * (i + 1));
-      }
+      const gaps = gapsOf(idx);
+      const smallest = Math.min(...gaps);
+      // Every gap is the step or one day more; step 1 means every day.
+      expect(Math.max(...gaps) - smallest).toBeLessThanOrEqual(smallest === 1 ? 0 : 1);
     }
+  });
+
+  it("14 days on a wide (1280) chart: every 2nd day, one 3-day gap in the middle, no dropped label at the end", () => {
+    // Real chart geometry at 1280: dots from x 58 to x 886.
+    const xs = Array.from({ length: 14 }, (_, i) => 58 + (i * (886 - 58)) / 13);
+    const placed = layoutAxisLabels(labels(14), xs, { evenSteps: true });
+    expect(placed.map((item) => item.index)).toEqual([0, 2, 4, 7, 9, 11, 13]);
+    expect(gapsOf(placed.map((item) => item.index))).toEqual([2, 2, 3, 2, 2, 2]);
+    expect(noOverlap(placed)).toBe(true);
   });
 
   it("uses a bigger step on a narrow chart than on a wide one for 30 days", () => {
