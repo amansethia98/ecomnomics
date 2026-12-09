@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PayoutEstimateBlock } from "./payout-estimate.js";
 import {
+  adSpendCard,
   PAYOUT_PASS_METRICS,
   payoutCard,
   STARTING_PASS_TABLE,
@@ -125,5 +126,76 @@ describe("staticPassList", () => {
     expect(list("o2", "swiggy", "net_payout")).toBe(true);
     expect(list("o1", "swiggy", "net_payout")).toBe(false);
     expect(list("o2", "zomato", "net_payout")).toBe(true);
+  });
+});
+
+describe("payoutCard spans and carryovers", () => {
+  it("keeps each app's estimated days apart and carries cross-cycle lines on Net Payout only", () => {
+    const zomato = block({
+      carryovers: [{ from: "2026-11-23", to: "2026-11-29", paise: 10_000 }],
+    });
+    const swiggy = block({ estimatedFrom: "2026-11-22", estimatedTo: "2026-12-01" });
+    const blocks = [
+      { platform: "zomato" as const, payoutEstimate: zomato },
+      { platform: "swiggy" as const, payoutEstimate: swiggy },
+    ];
+    const net = payoutCard("net_payout", blocks).estimate;
+    expect(net.estimatedSpans).toEqual([
+      { app: "zomato", from: "2026-11-30", to: "2026-12-01" },
+      { app: "swiggy", from: "2026-11-22", to: "2026-12-01" },
+    ]);
+    expect(net.estimatedFrom).toBe("2026-11-22");
+    expect(net.carryovers).toEqual([
+      { app: "zomato", from: "2026-11-23", to: "2026-11-29", paise: 10_000 },
+    ]);
+    expect(payoutCard("payout_pct", blocks).estimate.carryovers).toHaveLength(1);
+    expect(payoutCard("platform_charges", blocks).estimate.carryovers).toEqual([]);
+  });
+});
+
+describe("adSpendCard", () => {
+  const adBlock = (platform: "zomato" | "swiggy", ads: number, payout?: PayoutEstimateBlock) => ({
+    platform,
+    adsPaise: ads,
+    previous: { adsPaise: ads / 2 },
+    payoutEstimate: payout ?? null,
+  });
+
+  it("names the apps it covers and adds exactly those apps' ads", () => {
+    const z = adBlock("zomato", 1_000);
+    const sw = adBlock("swiggy", 400);
+    expect(adSpendCard([z])).toMatchObject({
+      label: "Ad Spend (Zomato)",
+      value: 1_000,
+      previous: 500,
+    });
+    expect(adSpendCard([sw])).toMatchObject({
+      label: "Ad Spend (Swiggy)",
+      value: 400,
+      previous: 200,
+    });
+    expect(adSpendCard([z, sw])).toMatchObject({
+      label: "Ad Spend (Both Apps)",
+      value: 1_400,
+      previous: 700,
+    });
+    expect(adSpendCard([z]).tooltip).not.toContain("Swiggy's weekly ad charge (from");
+    expect(adSpendCard([sw]).tooltip).toContain("Swiggy");
+    expect(adSpendCard([]).value).toBeNull();
+  });
+
+  it("follows the payout estimate rule for Swiggy's part, and leaves Zomato-only plain", () => {
+    const parts = zeroParts();
+    parts.ads = { confirmed: 100, estimated: 300 };
+    const swiggy = adBlock(
+      "swiggy",
+      400,
+      block({ current: parts, passes: { ...block().passes, ads: false } }),
+    );
+    const both = adSpendCard([adBlock("zomato", 1_000), swiggy]);
+    expect(both.estimate?.state).toBe("not-in-yet");
+    expect(both.estimate?.estimated).toBe(300);
+    expect((both.estimate?.confirmed ?? 0) + (both.estimate?.estimated ?? 0)).toBe(both.value);
+    expect(adSpendCard([adBlock("zomato", 1_000)]).estimate).toBeUndefined();
   });
 });

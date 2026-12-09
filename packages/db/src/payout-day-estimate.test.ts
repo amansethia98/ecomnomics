@@ -171,4 +171,109 @@ describe("estimatePayouts (kind H)", () => {
     expect(block.passes.net_payout).toBe(false);
     expect(block.passes.platform_charges).toBe(true);
   });
+
+  describe("cross-cycle deductions", () => {
+    // A settled week's bank payment should equal its order net less its ad invoices.
+    const withPaid = (paidFor: (from: string, expected: number) => number | null) => {
+      const { cycles } = scenario();
+      return cycles.map((cycle) => ({
+        ...cycle,
+        orderNetPaise: cycle.hasOrders ? 7 * 6_000 : 0,
+        paidPaise: cycle.hasOrders ? paidFor(cycle.from, 7 * 6_000 - cycle.adsPaise) : null,
+      }));
+    };
+
+    it("shows a payment above orders-less-ads as its own line, and leaves the day figures alone", () => {
+      const cycles = withPaid((from, expected) =>
+        from === "2026-11-02" ? expected + 10_000 : expected,
+      );
+      const { block } = run({}, days("2026-11-02", 7), null, { cycles });
+      expect(block.carryovers).toEqual([{ from: "2026-11-02", to: "2026-11-08", paise: 10_000 }]);
+      expect(block.current.net_payout.confirmed).toBe(7 * (6_000 - 1_180));
+    });
+
+    it("shows a payment below it as a negative line, only for cycles inside the shown days", () => {
+      const cycles = withPaid((from, expected) =>
+        from === "2026-10-26" ? expected - 4_000 : expected,
+      );
+      expect(run({}, days("2026-11-02", 7), null, { cycles }).block.carryovers).toEqual([]);
+      expect(run({}, days("2026-10-28", 3), null, { cycles }).block.carryovers).toEqual([
+        { from: "2026-10-26", to: "2026-11-01", paise: -4_000 },
+      ]);
+    });
+
+    it("ignores rounding gaps and cycles whose payment is not in the file", () => {
+      const cycles = withPaid((from, expected) => (from === "2026-11-02" ? expected + 40 : null));
+      expect(run({}, days("2026-11-02", 7), null, { cycles }).block.carryovers).toEqual([]);
+    });
+
+    it("adds up outlets' payments for the same weeks", () => {
+      const first = withPaid((_from, expected) => expected + 1_000);
+      const second = first.map((cycle) => ({
+        ...cycle,
+        outletId: "o2",
+        cycleId: `${cycle.cycleId}-2`,
+      }));
+      const { orders, base } = scenario();
+      const result = estimatePayouts({
+        apps: ["zomato"],
+        outlets: [
+          { id: "o1", name: "Alpha Road" },
+          { id: "o2", name: "Beta Road" },
+        ],
+        spans: ["o1", "o2"].map((outletId) => ({
+          outletId,
+          platform: "zomato" as const,
+          first: WEEKS[0] ?? "",
+          latest: "2026-12-31",
+        })),
+        base: [...base, ...base.map((fact) => ({ ...fact, outletId: "o2" }))],
+        cycles: [...first, ...second],
+        orders: [
+          ...orders,
+          ...orders.map((row) => ({ ...row, outletId: "o2", cycleId: `${row.cycleId}-2` })),
+        ],
+        current: days("2026-11-02", 7),
+        compare: null,
+        passList: staticPassList(new Map(), STARTING_PASS_TABLE),
+      });
+      expect(result.blocks.get("zomato")?.carryovers).toEqual([
+        { from: "2026-11-02", to: "2026-11-08", paise: 2_000 },
+      ]);
+    });
+  });
+
+  it("tells days before the first payout file apart from days still pending", () => {
+    const current = [...days("2026-10-01", 2), ...days("2026-12-05", 2)];
+    const result = (() => {
+      const { app, cycles, orders, base } = scenario();
+      return estimatePayouts({
+        apps: [app],
+        outlets: [{ id: "o1", name: "Alpha Road" }],
+        spans: [{ outletId: "o1", platform: app, first: "2026-10-01", latest: "2026-12-31" }],
+        base: [
+          ...base,
+          ...days("2026-10-01", 4).map((date) => ({
+            outletId: "o1",
+            platform: app,
+            date,
+            salesPaise: 10_000,
+            adSpendPaise: 1_000,
+          })),
+        ],
+        cycles,
+        orders,
+        current,
+        compare: null,
+        passList: staticPassList(new Map(), STARTING_PASS_TABLE),
+      });
+    })();
+    expect(result.droppedDays.sort()).toEqual([
+      "2026-10-01",
+      "2026-10-02",
+      "2026-12-05",
+      "2026-12-06",
+    ]);
+    expect(result.droppedBeforeFirstFile.sort()).toEqual(["2026-10-01", "2026-10-02"]);
+  });
 });

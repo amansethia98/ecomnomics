@@ -164,6 +164,7 @@ export async function readOverview(
     }));
   const {
     apps,
+    allApps,
     asOf,
     from: loadFrom,
   } = overviewScopedWindow(request, today, outlets, selectedOutletIds, spans);
@@ -197,7 +198,7 @@ export async function readOverview(
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
         AND "outletId" IN (${Prisma.join(selectedOutletIds)})
-        AND platform IN (${Prisma.join(apps)})
+        AND platform IN (${Prisma.join(allApps)})
         AND key IN (${Prisma.join([...OVERVIEW_DAILY_KEYS])})
         AND granularity = 'day'
         AND "rowRole" = 'fact'
@@ -211,7 +212,7 @@ export async function readOverview(
         restaurantId: scope.restaurantId,
         spaceId: scope.spaceId,
         outletId: { in: selectedOutletIds },
-        platform: { in: [...apps] },
+        platform: { in: [...allApps] },
         supersededAt: null,
         cycleStart: { gte: cycleFrom },
       },
@@ -238,7 +239,7 @@ export async function readOverview(
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
         AND "outletId" IN (${Prisma.join(selectedOutletIds)})
-        AND platform IN (${Prisma.join(apps)})
+        AND platform IN (${Prisma.join(allApps)})
         AND "supersededAt" IS NULL
         AND upper("orderStatus") <> 'DELIVERED'
         AND "net_payout_paise" IS NOT NULL
@@ -260,7 +261,7 @@ export async function readOverview(
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
         AND "outletId" IN (${Prisma.join(selectedOutletIds)})
-        AND platform IN (${Prisma.join(apps)})
+        AND platform IN (${Prisma.join(allApps)})
         AND "supersededAt" IS NULL
         AND "cycleStart" >= ${cycleFrom}
       GROUP BY "outletId", platform, "orderDate", "cycleId"
@@ -270,7 +271,7 @@ export async function readOverview(
         restaurantId: scope.restaurantId,
         spaceId: scope.spaceId,
         outletId: { in: selectedOutletIds },
-        platform: { in: [...apps] },
+        platform: { in: [...allApps] },
         supersededAt: null,
         periodFrom: { gte: cycleFrom },
       },
@@ -332,6 +333,10 @@ export async function readOverview(
   const cycleKey = (row: { outletId: string; platform: string; cycleId: string }) =>
     `${row.outletId}|${row.platform}|${row.cycleId}`;
   const withOrders = new Set(payoutOrders.map(cycleKey));
+  const orderNetBy = new Map<string, number>();
+  for (const row of payoutOrders) {
+    orderNetBy.set(cycleKey(row), (orderNetBy.get(cycleKey(row)) ?? 0) + row.netPayoutPaise);
+  }
   const adjustmentsBy = new Map<string, { label: string; amountPaise: number }[]>();
   for (const row of adjustmentRows) {
     const list = adjustmentsBy.get(cycleKey(row)) ?? [];
@@ -346,6 +351,8 @@ export async function readOverview(
     toInclusive: cycle.toInclusive,
     adsPaise: adsPaiseFrom(cycle.adSpendPaise, adjustmentsBy.get(cycleKey(cycle)) ?? []) ?? 0,
     hasOrders: withOrders.has(cycleKey(cycle)),
+    paidPaise: cycle.paidAmountPaise,
+    orderNetPaise: orderNetBy.get(cycleKey(cycle)) ?? 0,
   }));
 
   return assembleOverview({

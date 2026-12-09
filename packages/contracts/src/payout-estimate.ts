@@ -96,6 +96,23 @@ const PartsSchema = z.object({
 });
 export type PayoutParts = z.infer<typeof PartsSchema>;
 
+/**
+ * A settled payout cycle whose bank payment differs from its order rows minus its ad invoices.
+ * Positive: the app paid more (it took less ad charge than billed for these days, so the rest is
+ * still to come off a later payout). Negative: it also took ad charge billed for other days.
+ */
+export const PayoutCarryoverSchema = z.object({
+  from: IsoDate,
+  to: IsoDate,
+  paise: z.number(),
+});
+export type PayoutCarryover = z.infer<typeof PayoutCarryoverSchema>;
+
+/** A gap smaller than this (₹5) is rounding, not a cross-cycle deduction. */
+export const PAYOUT_CARRYOVER_MIN_PAISE = 500;
+
+const SpanSchema = z.object({ from: IsoDate, to: IsoDate });
+
 /** One app's payout figures for the shown range (and the like-for-like comparison days). */
 export const PayoutEstimateBlockSchema = z.object({
   /** Newest day settled for every included outlet. Null when no payout file is in. */
@@ -109,6 +126,8 @@ export const PayoutEstimateBlockSchema = z.object({
   confirmedTo: IsoDate.nullable(),
   estimatedFrom: IsoDate.nullable(),
   estimatedTo: IsoDate.nullable(),
+  /** Settled cycles in the range whose payment does not match orders minus ad invoices. */
+  carryovers: z.array(PayoutCarryoverSchema).optional(),
   /** Verdict per metric: false when an included outlet with estimated days fails it. */
   passes: z.object({
     net_payout: z.boolean(),
@@ -146,6 +165,12 @@ export const PayoutCardEstimateSchema = z.object({
   weeks: z.number(),
   estimatedFrom: IsoDate.nullable(),
   estimatedTo: IsoDate.nullable(),
+  /** The estimated days of each app on its own (apps estimate from different dates). */
+  estimatedSpans: z.array(SpanSchema.extend({ app: z.enum(["zomato", "swiggy"]) })).optional(),
+  /** Cross-cycle payment differences (Net Payout and Payout % only). */
+  carryovers: z
+    .array(PayoutCarryoverSchema.extend({ app: z.enum(["zomato", "swiggy"]) }))
+    .optional(),
   confirmedFrom: IsoDate.nullable(),
   lastActual: z.array(z.object({ app: z.enum(["zomato", "swiggy"]), date: IsoDate.nullable() })),
   /** Apps whose part fails the backtest (named in the tooltip). */
@@ -243,6 +268,23 @@ export function payoutCard(
       weeks: fewestWeeks(shown),
       estimatedFrom: minIso(shown.map((b) => b.payoutEstimate.estimatedFrom)),
       estimatedTo: maxIso(shown.map((b) => b.payoutEstimate.estimatedTo)),
+      estimatedSpans: shown.flatMap((b) =>
+        b.payoutEstimate.estimatedFrom && b.payoutEstimate.estimatedTo
+          ? [
+              {
+                app: b.platform,
+                from: b.payoutEstimate.estimatedFrom,
+                to: b.payoutEstimate.estimatedTo,
+              },
+            ]
+          : [],
+      ),
+      carryovers:
+        metric === "net_payout" || metric === "payout_pct"
+          ? shown.flatMap((b) =>
+              (b.payoutEstimate.carryovers ?? []).map((item) => ({ app: b.platform, ...item })),
+            )
+          : [],
       confirmedFrom: minIso(shown.map((b) => b.payoutEstimate.confirmedFrom)),
       lastActual: withParts.map((b) => ({ app: b.platform, date: b.payoutEstimate.lastActual })),
       failing,
@@ -250,6 +292,65 @@ export function payoutCard(
       leftOutOutlets: [...new Set(withParts.flatMap((b) => b.payoutEstimate.leftOutOutlets))],
     },
   };
+}
+
+/** What the Ad Spend card is called for the apps it covers. */
+export function adSpendLabel(apps: readonly PayoutEstimateApp[]): string {
+  const zomato = apps.includes("zomato");
+  const swiggy = apps.includes("swiggy");
+  if (zomato && swiggy) return "Ad Spend (Both Apps)";
+  if (swiggy) return "Ad Spend (Swiggy)";
+  return "Ad Spend (Zomato)";
+}
+
+const AD_SPEND_HELP = {
+  zomato:
+    "Zomato ad spend. Swiggy doesn't report daily ad spend; its weekly ad charge is in the platform cards.",
+  swiggy:
+    "Swiggy's ad charge from its weekly payout files, spread over the days shown. Swiggy doesn't report daily ad spend.",
+  both: "Zomato's daily ad spend plus Swiggy's weekly ad charge (from its payout files, spread over the days shown).",
+};
+
+/**
+ * The Ad Spend card for the apps shown: its label, help line and value always cover the same
+ * apps. Zomato counts its daily ad spend, Swiggy its weekly ad charge, so Both is their sum.
+ * Swiggy's part can be estimated, so Swiggy and Both follow the payout estimate rule.
+ */
+export function adSpendCard(
+  blocks: ReadonlyArray<{
+    platform: PayoutEstimateApp;
+    adsPaise: number;
+    previous: { adsPaise: number };
+    payoutEstimate?: PayoutEstimateBlock | null;
+  }>,
+): {
+  label: string;
+  tooltip: string;
+  value: number | null;
+  previous: number | null;
+  estimate: PayoutCardEstimate | undefined;
+} {
+  const apps = blocks.map((block) => block.platform);
+  const label = adSpendLabel(apps);
+  const tooltip = apps.includes("zomato")
+    ? apps.includes("swiggy")
+      ? AD_SPEND_HELP.both
+      : AD_SPEND_HELP.zomato
+    : AD_SPEND_HELP.swiggy;
+  if (blocks.length === 0) {
+    return { label, tooltip, value: null, previous: null, estimate: undefined };
+  }
+  const value = blocks.reduce((sum, block) => sum + block.adsPaise, 0);
+  const previous = blocks.reduce((sum, block) => sum + block.previous.adsPaise, 0);
+  const swiggy = blocks.find((block) => block.platform === "swiggy" && block.payoutEstimate);
+  let estimate: PayoutCardEstimate | undefined;
+  if (swiggy) {
+    const part = payoutCard("ads", [swiggy]).estimate;
+    if (part.state !== "none") {
+      estimate = { ...part, confirmed: value - part.estimated };
+    }
+  }
+  return { label, tooltip, value, previous, estimate };
 }
 
 function fewestWeeks(blocks: ReadonlyArray<{ payoutEstimate: PayoutEstimateBlock }>): number {

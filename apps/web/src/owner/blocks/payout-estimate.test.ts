@@ -108,6 +108,65 @@ describe("payout tooltip", () => {
   });
 });
 
+describe("payout tooltip spans and cross-cycle lines", () => {
+  it("splits the estimated days per app when the apps estimate different days", () => {
+    const text = payoutTooltip({
+      base: "Help.",
+      unit: "paise",
+      estimate: estimate({
+        estimatedFrom: "2026-11-22",
+        estimatedTo: "2026-12-01",
+        estimatedSpans: [
+          { app: "zomato", from: "2026-11-30", to: "2026-12-01" },
+          { app: "swiggy", from: "2026-11-22", to: "2026-12-01" },
+        ],
+      }),
+    });
+    expect(text).toContain("(Zomato 30 Nov – 1 Dec · Swiggy 22 Nov – 1 Dec)");
+  });
+
+  it("keeps one span when one app estimates, or both estimate the same days", () => {
+    const one = estimate({
+      estimatedFrom: "2026-11-30",
+      estimatedTo: "2026-12-01",
+      estimatedSpans: [{ app: "zomato", from: "2026-11-30", to: "2026-12-01" }],
+    });
+    expect(payoutTooltip({ base: "Help.", unit: "paise", estimate: one })).toContain(
+      "estimated (30 Nov – 1 Dec)",
+    );
+  });
+
+  it("names a payment that took less or more ad charge than billed, with the cycle's days", () => {
+    const more = payoutTooltip({
+      base: "Help.",
+      unit: "paise",
+      estimate: estimate({
+        state: "exact",
+        estimated: 0,
+        carryovers: [{ app: "zomato", from: "2026-11-23", to: "2026-11-29", paise: 1_035_538 }],
+      }),
+    });
+    expect(more).toContain("Zomato paid ₹10,355 more than shown for 23 – 29 Nov");
+    expect(more).toContain("isn't deducted in any payout we have yet");
+    const less = payoutTooltip({
+      base: "Help.",
+      unit: "paise",
+      estimate: estimate({
+        state: "exact",
+        estimated: 0,
+        carryovers: [{ app: "swiggy", from: "2026-11-16", to: "2026-11-22", paise: -40_000 }],
+      }),
+    });
+    expect(less).toContain("Swiggy paid ₹400 less than shown for 16 – 22 Nov");
+  });
+
+  it("says 'no payout files' rather than 'yet' when there is nothing to work from", () => {
+    expect(
+      payoutTooltip({ base: "Help.", unit: "paise", estimate: estimate({ state: "none" }) }),
+    ).toContain("No payout files for these dates");
+  });
+});
+
 describe("payout callout line", () => {
   it("names each app's last actual payout", () => {
     expect(

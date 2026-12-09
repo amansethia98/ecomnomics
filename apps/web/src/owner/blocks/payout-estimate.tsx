@@ -94,9 +94,32 @@ function confirmedSpan(estimate: PayoutCardEstimate): string {
   return ` (${dated.map((item) => `${APP_NAME[item.app]} to ${day(item.date ?? "")}`).join(", ")})`;
 }
 
+/** The estimated days, per app when the apps estimate different days ("Zomato 30 Nov – 1 Dec · Swiggy 22 Nov – 1 Dec"). */
 function estimatedSpan(estimate: PayoutCardEstimate): string {
   if (!estimate.estimatedFrom || !estimate.estimatedTo) return "";
+  const spans = estimate.estimatedSpans ?? [];
+  const same = spans.every((item) => item.from === spans[0]?.from && item.to === spans[0]?.to);
+  if (spans.length > 1 && !same) {
+    const each = spans
+      .map((item) => `${APP_NAME[item.app]} ${formatOwnerDateRange(item.from, item.to, "never")}`)
+      .join(" · ");
+    return ` (${each})`;
+  }
   return ` (${formatOwnerDateRange(estimate.estimatedFrom, estimate.estimatedTo, "never")})`;
+}
+
+/** Lines for cycles whose bank payment doesn't match orders minus ad invoices (max 3 shown). */
+export function carryoverLines(estimate: PayoutCardEstimate): string[] {
+  const items = estimate.carryovers ?? [];
+  const lines = items.slice(0, 3).map((item) => {
+    const span = formatOwnerDateRange(item.from, item.to, "never");
+    const amount = payoutRupees(Math.abs(item.paise));
+    return item.paise > 0
+      ? `${APP_NAME[item.app]} paid ${amount} more than shown for ${span}: it took less ad charge from that payout than the ad invoices say. The rest isn't deducted in any payout we have yet.`
+      : `${APP_NAME[item.app]} paid ${amount} less than shown for ${span}: it also took ad charge billed for other days.`;
+  });
+  if (items.length > 3) lines.push(`And ${items.length - 3} more payouts like this.`);
+  return lines;
 }
 
 /** The accuracy note for a figure that fails the backtest. */
@@ -123,7 +146,7 @@ export function payoutTooltip(options: {
   if (!estimate) return base;
   const lines = [base];
   if (estimate.state === "none") {
-    lines.push("No payout file is in yet for these dates, so this can't be worked out.");
+    lines.push("No payout files for these dates, so this can't be worked out.");
     if (estimate.lastActual.some((item) => item.date)) lines.push(lastActualLine(estimate));
   } else if (estimate.state === "exact") {
     // A fully settled range keeps the plain help line.
@@ -142,6 +165,7 @@ export function payoutTooltip(options: {
       );
     }
   }
+  lines.push(...carryoverLines(estimate));
   if (estimate.leftOutOutlets.length > 0) {
     lines.push(`Not included (no payout files yet): ${estimate.leftOutOutlets.join(", ")}.`);
   }

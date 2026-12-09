@@ -19,6 +19,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   addIsoDays,
+  adSpendCard,
   comparisonRange,
   formatOwnerDateRange,
   OVERVIEW_CARD_DEFS,
@@ -237,7 +238,10 @@ export function overviewScopedSpans(
 }
 
 /**
- * asOf and the facts/compare/payout load window for the selected platforms.
+ * asOf and the facts/compare/payout load window. One shared timeline: the window comes from
+ * every app the selected outlets have, whatever the platform filter says, so an app filter is
+ * only a slice of the same dates (Zomato + Swiggy always add up to Both). `apps` is the
+ * filtered slice; `allApps` and `spans` cover every app.
  * `readOverview` and `assembleOverview` both use this so the loaded rows cannot
  * stop short of the range the page shows.
  */
@@ -248,12 +252,19 @@ export function overviewScopedWindow(
   selectedOutletIds: readonly string[],
   spans: readonly OverviewFeedSpan[],
   cycles: readonly { outletId: string; platform: OverviewApp }[] = [],
-): { apps: OverviewApp[]; spans: OverviewFeedSpan[]; asOf: string; from: string } {
-  const apps = overviewSelectedApps(request.platform, outlets, selectedOutletIds, spans, cycles);
-  const scoped = overviewScopedSpans(spans, selectedOutletIds, apps);
+): {
+  apps: OverviewApp[];
+  allApps: OverviewApp[];
+  spans: OverviewFeedSpan[];
+  asOf: string;
+  from: string;
+} {
+  const allApps = overviewSelectedApps("all", outlets, selectedOutletIds, spans, cycles);
+  const apps = allApps.filter((app) => request.platform === "all" || request.platform === app);
+  const scoped = overviewScopedSpans(spans, selectedOutletIds, allApps);
   const asOf = overviewAsOf(scoped, today);
   const { from } = overviewLoadFrom(request, asOf);
-  return { apps, spans: scoped, asOf, from };
+  return { apps, allApps, spans: scoped, asOf, from };
 }
 
 /** First day to load so Daily (with compare), Weekly (8 weeks + part) and Monthly (6) all fit. */
@@ -576,6 +587,7 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
   const selected = new Set(input.selectedOutletIds);
   const {
     apps,
+    allApps,
     spans,
     asOf,
     from: loadFrom,
@@ -591,7 +603,8 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
   const facts = input.facts.filter(
     (fact) => selected.has(fact.outletId) && fact.date >= loadFrom && fact.date <= asOf,
   );
-  const expected = live.filter((span) => apps.includes(span.platform));
+  // Every app's feeds decide which days exist, so each app filter shows the same days.
+  const expected = live;
   const { available, missing } = likeForLikeDays(facts, expected, loadFrom, asOf);
   const firstDataDay = minIso(spans.map((span) => span.first));
   // Compare off: no like-for-like trimming, the range is just the days that have data.
@@ -629,8 +642,6 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
 
   const now = sumDaily(facts, currentDays, apps);
   const before = compareOn ? sumDaily(facts, compareDays, apps) : null;
-  const zomatoNow = sumDaily(facts, currentDays, ["zomato"]);
-  const zomatoBefore = compareOn ? sumDaily(facts, compareDays, ["zomato"]) : null;
 
   const prev = (value: number | null) => (compareOn ? value : null);
 
@@ -658,7 +669,7 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
     baseByKey.set(id, row);
   }
   const estimate = estimatePayouts({
-    apps,
+    apps: allApps,
     outlets: input.outlets.filter((outlet) => selected.has(outlet.id)),
     spans: expected,
     base: [...baseByKey.values()],
@@ -734,6 +745,15 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
     const result = payoutCard(metric, platforms);
     return { ...card(key, result.value, prev(result.previous)), estimate: result.estimate };
   };
+  const adSpendCardOf = (): OverviewCard => {
+    const result = adSpendCard(platforms.filter((block) => block.latestDaily));
+    return {
+      ...card("ad_spend", result.value, prev(result.previous)),
+      label: result.label,
+      tooltip: result.tooltip,
+      ...(result.estimate ? { estimate: result.estimate } : {}),
+    };
+  };
   const noPayout = platforms.every((block) => !block.payoutEstimate?.lastActual);
   const cards: OverviewCard[] = [
     card("sales", now.sales, prev(before?.sales ?? null)),
@@ -744,11 +764,7 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
       prev(aov(before?.sales ?? null, before?.orders ?? null)),
     ),
     payoutCardOf("net_payout", "net_payout"),
-    card(
-      "ad_spend",
-      apps.includes("zomato") ? zomatoNow.ads : null,
-      apps.includes("zomato") ? prev(zomatoBefore?.ads ?? null) : null,
-    ),
+    adSpendCardOf(),
     payoutCardOf("platform_charges", "platform_charges"),
     card("discounts", now.discounts, prev(before?.discounts ?? null)),
     payoutCardOf("refunds", "refunds"),
@@ -776,14 +792,28 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
   if (noPayout && apps.length > 0) {
     notes.push("Payout figures will appear once the first payout file is in.");
   }
-  const payoutDropped = estimate.droppedDays.filter((day) => currentDays.has(day)).sort();
-  if (!noPayout && payoutDropped.length > 0) {
-    const first = payoutDropped[0] ?? "";
-    const last = payoutDropped.at(-1) ?? first;
+  // Days before an app's first payout file will never have a payout; only the rest are pending.
+  const beforeFirst = new Set(estimate.droppedBeforeFirstFile);
+  const droppedNow = estimate.droppedDays.filter((day) => currentDays.has(day));
+  const leftOutNote = (days: string[], reason: string) => {
+    if (days.length === 0) return;
+    const sorted = [...days].sort();
+    const first = sorted[0] ?? "";
+    const last = sorted.at(-1) ?? first;
     const span = first === last ? shortDay(first) : formatOwnerDateRange(first, last, "never");
-    const count = payoutDropped.length === 1 ? "1 day" : `${payoutDropped.length} days`;
+    const count = sorted.length === 1 ? "1 day" : `${sorted.length} days`;
     const pair = compareOn ? ", and the matching earlier days" : "";
-    notes.push(`Payout cards leave out ${count} with no payout data yet (${span})${pair}.`);
+    notes.push(`Payout cards leave out ${count} (${span})${pair}, ${reason}.`);
+  };
+  if (!noPayout) {
+    leftOutNote(
+      droppedNow.filter((day) => beforeFirst.has(day)),
+      "as there are no payout files for these days",
+    );
+    leftOutNote(
+      droppedNow.filter((day) => !beforeFirst.has(day)),
+      "as their payout data isn't in yet",
+    );
   }
   const nominal = comparisonRange({
     preset: request.preset,
@@ -806,8 +836,12 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
     );
   }
 
-  const latestByApp = apps
-    .map((app) => ({ app, latest: platforms.find((block) => block.platform === app)?.latestDaily }))
+  // The lag line explains the shared timeline, so it covers every app, not just the filtered one.
+  const latestByApp = allApps
+    .map((app) => ({
+      app,
+      latest: minIso(live.filter((span) => span.platform === app).map((span) => span.latest)),
+    }))
     .filter((item): item is { app: OverviewApp; latest: string } => Boolean(item.latest));
   const newest = maxIso(latestByApp.map((item) => item.latest)) ?? "";
   const lagging = latestByApp.filter((item) => item.latest < newest);
@@ -820,7 +854,7 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
         : "";
     lagNote = `${names} figures after ${shortDay(asOf)} haven't come in yet${compareText}.`;
   }
-  const staleNote = staleFeedNote(spans, input.outlets, apps);
+  const staleNote = staleFeedNote(spans, input.outlets, allApps);
   if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
 
   return {

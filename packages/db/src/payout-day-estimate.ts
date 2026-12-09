@@ -5,6 +5,7 @@
  * (Payouts, Charges, Refunds, P&L…) reuse the same function.
  */
 import type {
+  PayoutCarryover,
   PayoutEstimateApp,
   PayoutEstimateBlock,
   PayoutEstimatePart,
@@ -12,7 +13,12 @@ import type {
   PayoutPassList,
   PayoutPassMetric,
 } from "@rakazo/contracts";
-import { addIsoDays, PAYOUT_PASS_METRICS, zeroParts } from "@rakazo/contracts";
+import {
+  addIsoDays,
+  PAYOUT_CARRYOVER_MIN_PAISE,
+  PAYOUT_PASS_METRICS,
+  zeroParts,
+} from "@rakazo/contracts";
 
 /** Σ of current payout orders for one outlet, app, order day and cycle. */
 export type PayoutDayRow = {
@@ -37,6 +43,10 @@ export type PayoutCycleSpan = {
   toInclusive: string;
   adsPaise: number;
   hasOrders: boolean;
+  /** What the app actually paid for the cycle (bank amount). Null when the file doesn't say. */
+  paidPaise?: number | null;
+  /** Σ of the cycle's order rows' net payout (before ads). */
+  orderNetPaise?: number;
 };
 
 /** One daily-report value: the estimate's base (net sales) and Zomato's daily ad spend. */
@@ -74,6 +84,8 @@ export type PayoutEstimateResult = {
   blocks: Map<PayoutEstimateApp, PayoutEstimateBlock>;
   /** Shown days left out of the payout figures (no actual and no estimate possible), with their pairs. */
   droppedDays: string[];
+  /** The part of droppedDays that falls before an app's first payout file (nothing is pending there). */
+  droppedBeforeFirstFile: string[];
 };
 
 type DayParts = Record<PayoutEstimatePart, number>;
@@ -95,6 +107,8 @@ type Model = {
   lastSettled: string | null;
   ratios: Ratios | null;
   weeks: number;
+  /** Settled cycles paid more or less than their order rows minus their ad invoices. */
+  carryovers: PayoutCarryover[];
 };
 
 type DayValue = { kind: "actual" | "estimate"; parts: DayParts } | null;
@@ -163,6 +177,16 @@ function buildModel(
     parts.cancelled_payout += row.cancelledPayoutPaise;
     settled.set(row.date, parts);
   }
+  // A cycle's bank payment should equal its order rows minus its ad invoices. When it doesn't,
+  // a deduction was settled in another cycle: it is shown as its own line, not folded into days.
+  const carryovers: PayoutCarryover[] = [];
+  for (const cycle of settledCycles) {
+    if (cycle.paidPaise == null || cycle.orderNetPaise == null) continue;
+    const paise = Math.round(cycle.paidPaise - (cycle.orderNetPaise - cycle.adsPaise));
+    if (Math.abs(paise) >= PAYOUT_CARRYOVER_MIN_PAISE) {
+      carryovers.push({ from: cycle.from, to: cycle.toInclusive, paise });
+    }
+  }
   const settledDays = [...settled.keys()].sort();
   const trailing = settledCycles.slice(-trailingWeeks);
   let ratios: Ratios | null = null;
@@ -205,6 +229,7 @@ function buildModel(
     lastSettled: settledDays.at(-1) ?? null,
     ratios,
     weeks: ratios ? trailing.length : 0,
+    carryovers,
   };
 }
 
@@ -361,6 +386,12 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
     for (const day of input.current) (dayOk(day) ? keptCurrent : droppedDays).push(day);
   }
 
+  const droppedBeforeFirstFile = [...new Set(droppedDays)].filter((day) =>
+    models.some(
+      (model) => reportsOn(model, day) && model.firstSettled != null && day < model.firstSettled,
+    ),
+  );
+
   const blocks = new Map<PayoutEstimateApp, PayoutEstimateBlock>();
   for (const app of input.apps) {
     const appModels = models.filter((model) => model.app === app);
@@ -408,6 +439,19 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       .map((model) => model.lastSettled)
       .filter((day): day is string => Boolean(day));
     const hasFigures = appModels.length > 0 && keptCurrent.length > 0;
+    const carryovers = new Map<string, PayoutCarryover>();
+    for (const model of appModels) {
+      for (const item of model.carryovers) {
+        const shown = keptCurrent.some(
+          (day) =>
+            item.from <= day && day <= item.to && model.settled.has(day) && reportsOn(model, day),
+        );
+        if (!shown) continue;
+        const id = `${item.from}|${item.to}`;
+        const have = carryovers.get(id);
+        carryovers.set(id, { ...item, paise: (have?.paise ?? 0) + item.paise });
+      }
+    }
     blocks.set(app, {
       lastActual: minIso(lastActuals),
       weeks:
@@ -420,6 +464,7 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       confirmedTo: maxIso(confirmedDays),
       estimatedFrom: minIso(estimatedDays),
       estimatedTo: maxIso(estimatedDays),
+      carryovers: [...carryovers.values()].sort((a, b) => a.from.localeCompare(b.from)),
       passes,
       current: roundParts(current),
       previous: input.compare && keptCompare.length > 0 && hasFigures ? roundParts(previous) : null,
@@ -427,5 +472,5 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       leftOutOutlets: leftOut.get(app) ?? [],
     });
   }
-  return { blocks, droppedDays };
+  return { blocks, droppedDays, droppedBeforeFirstFile };
 }

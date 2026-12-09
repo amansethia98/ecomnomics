@@ -148,3 +148,46 @@ it("shows payout figures as a dash, with no estimate, when the made-up data has 
   }
   expect(none.platforms.every((block) => block.payoutEstimate === null)).toBe(true);
 });
+
+it("shows a plain dash, not Not in yet, while the picked app's figures are still loading", () => {
+  const data = overviewFixture({ outlets: 3 });
+  // The page switched to Swiggy but still holds the Zomato-only response.
+  const stale = {
+    ...data,
+    platforms: data.platforms.filter((block) => block.platform === "zomato"),
+  };
+  const cards = byKey(
+    scopeOverview(stale, { platform: "swiggy", outletIds: null }, { live: true }).cards,
+  );
+  for (const key of [
+    "net_payout",
+    "platform_charges",
+    "refunds",
+    "cancelled_payout",
+    "payout_pct",
+    "ad_spend",
+  ]) {
+    expect(cards[key], key).toMatchObject({ value: null, previous: null });
+    expect(cards[key]?.estimate, key).toBeUndefined();
+    expect(cards[key]?.empty, key).toBeUndefined();
+  }
+});
+
+it("labels and values the Ad Spend card for the app shown", () => {
+  const data = overviewFixture({ outlets: 3 });
+  const zomato = data.platforms.find((block) => block.platform === "zomato");
+  const swiggy = data.platforms.find((block) => block.platform === "swiggy");
+  const live = (platform: "all" | "zomato" | "swiggy") =>
+    byKey(scopeOverview(data, { platform, outletIds: null }, { live: true }).cards).ad_spend;
+  expect(live("zomato")).toMatchObject({ label: "Ad Spend (Zomato)", value: zomato?.adsPaise });
+  expect(live("swiggy")).toMatchObject({ label: "Ad Spend (Swiggy)", value: swiggy?.adsPaise });
+  // Both apps (a live server response is shown as it came, so rebuild from the blocks).
+  const both = scopeOverview(
+    { ...data, platforms: data.platforms },
+    { platform: "all", outletIds: ["x"] },
+    {
+      live: true,
+    },
+  );
+  expect(byKey(both.cards).ad_spend?.label).toMatch(/^Ad Spend/);
+});
