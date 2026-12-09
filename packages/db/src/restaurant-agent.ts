@@ -14,6 +14,7 @@ import {
   civilDayBounds,
   indiaCivilDate,
   isValidTimeZone,
+  scrubFetchRun,
   utcMidnight,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
@@ -980,8 +981,10 @@ export async function upsertJobRun(
 export async function upsertFetchRun(
   db: PrismaClient,
   scope: RestaurantScope,
-  input: FetchRunRequest,
+  rawInput: FetchRunRequest,
 ) {
+  // The job scrubs its own text; this runs again before anything is stored (ids, phones, emails, tokens, UTRs).
+  const input = scrubFetchRun(rawInput);
   const outletIds = [
     ...new Set(input.steps.map((step) => step.outletId).filter((id): id is string => !!id)),
   ];

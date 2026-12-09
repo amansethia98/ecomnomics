@@ -821,6 +821,48 @@ describePostgres("restaurant agent API (PostgreSQL)", () => {
     expect(longError.status).toBe(400);
   });
 
+  it("scrubs ids, phones, emails, tokens and UTRs from a fetch run before it is stored", async () => {
+    const runId = `nightly-scrub-${suffix}`;
+    const dirty =
+      "Failed for 1234567 (call 98765 43210, mail owner@example.com, UTR: SBIN12345678901, token=abc123xyz789) on 2026-12-09";
+    const response = await call("POST", "/agent/v1/fetch-runs", tokenA, {
+      schemaVersion: 1,
+      runId,
+      kind: "nightly",
+      manual: false,
+      machine: "server",
+      startedAt: "2026-12-09T00:20:01Z",
+      endedAt: "2026-12-09T00:21:37Z",
+      status: "failed",
+      error: dirty,
+      steps: [
+        {
+          outletId: outletA,
+          platform: "zomato",
+          dataType: "payout",
+          periodStart: "2026-11-02",
+          periodEnd: "2026-11-08",
+          method: "click",
+          status: "failed",
+          seconds: 3,
+          attempts: 1,
+          error: dirty,
+        },
+      ],
+    });
+    expect(response.status).toBe(200);
+    const stored = await runAsTenant({ spaceId: spaceA, userId: userA }, () =>
+      db.fetchRun.findFirst({ where: { runId }, include: { steps: true } }),
+    );
+    for (const text of [stored?.error, stored?.steps[0]?.error]) {
+      expect(text).toBeTruthy();
+      expect(text).not.toMatch(/1234567|98765|owner@example|SBIN|abc123xyz789/);
+      expect(text).toContain("2026-12-09");
+    }
+    expect(stored?.runId).toBe(runId);
+    expect(stored?.steps[0]?.outletId).toBe(outletA);
+  });
+
   it("stores payout orders, rejects a wrong outlet, and keeps the last four of the UTR", async () => {
     const previousSalt = process.env.CUSTOMER_HASH_SALT;
     process.env.CUSTOMER_HASH_SALT = "fixture-salt";

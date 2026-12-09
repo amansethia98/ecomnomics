@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { FetchRunRequestSchema } from "./restaurant-agent.js";
+import { scrubFetchRun, scrubPlainText } from "./scrub-text.js";
+
+describe("scrubPlainText", () => {
+  it("masks ids of 6 to 10 digits and longer", () => {
+    for (const id of [
+      "123456",
+      "1234567",
+      "98765432",
+      "123456789",
+      "1234567890",
+      "98765432101234",
+    ]) {
+      expect(scrubPlainText(`restaurant ${id} failed`)).not.toContain(id);
+    }
+  });
+
+  it("masks phones, with and without spaces or dashes", () => {
+    for (const phone of [
+      "9876501234",
+      "+91 9876501234",
+      "98765 43210",
+      "+91-98765-43210",
+      "080 2345 6789",
+    ]) {
+      expect(scrubPlainText(`call ${phone} now`)).toBe("call [phone] now");
+    }
+  });
+
+  it("masks emails", () => {
+    expect(scrubPlainText("mail a.b@example.com now")).toBe("mail [email] now");
+    expect(scrubPlainText("owner+x@sub.example.co.in")).toBe("[email]");
+  });
+
+  it("masks tokens, keys, uuids and links", () => {
+    const dirty = [
+      "Bearer abc123def456",
+      "token: zz9top",
+      "otp=482913",
+      "eyJhbGciOi.eyJzdWIiOi.SflKxwRJSM",
+      "key sk-live-abcdef1234567890abcd",
+      "id 550e8400-e29b-41d4-a716-446655440000",
+      "cuid clx9k2m3p0000abcd1234efgh",
+      "https://x.test/a?token=zz",
+    ].join(" | ");
+    const out = scrubPlainText(dirty);
+    for (const bad of [
+      "abc123def456",
+      "zz9top",
+      "482913",
+      "SflKxwRJSM",
+      "abcdef1234567890abcd",
+      "550e8400",
+      "clx9k2m3p0000abcd1234efgh",
+      "x.test",
+      "token=zz",
+    ]) {
+      expect(out).not.toContain(bad);
+    }
+  });
+
+  it("masks UTRs and bank references", () => {
+    for (const [text, bad] of [
+      ["UTR: SBIN12345678901 failed", "SBIN12345678901"],
+      ["UTR 123456789012 failed", "123456789012"],
+      ["payment ref AXIS00123456 failed", "AXIS00123456"],
+      ["account no 000123456789 x", "000123456789"],
+      ["RRN 412345678901", "412345678901"],
+    ] as const) {
+      expect(scrubPlainText(text)).not.toContain(bad);
+    }
+  });
+
+  it("keeps plain words, dates, clock times and short numbers", () => {
+    for (const text of [
+      "Zomato took too long to make the file",
+      "the saved Zomato login has expired and needs a fresh email code from you",
+      "window 2026-12-02..2026-12-09 at 5:30 AM took 14.5 s after 3 attempts",
+      "outlet 7002 transaction failed",
+    ]) {
+      expect(scrubPlainText(text)).toBe(text);
+    }
+  });
+});
+
+describe("scrubFetchRun", () => {
+  const record = FetchRunRequestSchema.parse({
+    schemaVersion: 1,
+    runId: "nightly-20261209-0550-abc123",
+    kind: "nightly",
+    machine: "server",
+    startedAt: "2026-12-09T00:20:01Z",
+    endedAt: "2026-12-09T00:21:37Z",
+    status: "failed",
+    error: "crashed for owner@example.com on restaurant 1234567",
+    steps: [
+      {
+        outletId: "outlet-a",
+        platform: "zomato",
+        dataType: "payout",
+        periodStart: "2026-12-02",
+        periodEnd: "2026-12-09",
+        method: "click",
+        status: "failed",
+        error: "page said call 98765 43210, UTR: SBIN12345678901, token=abc123xyz789",
+      },
+      { platform: "swiggy", dataType: "daily", method: "none", status: "skipped" },
+    ],
+  });
+
+  it("scrubs every free-text field and keeps the keys, days and numbers", () => {
+    const out = scrubFetchRun(record);
+    expect(JSON.stringify(out)).not.toMatch(/owner@example|1234567|98765|SBIN|abc123xyz789/);
+    expect(out.runId).toBe(record.runId);
+    expect(out.steps[0]?.outletId).toBe("outlet-a");
+    expect(out.steps[0]?.periodStart).toBe("2026-12-02");
+    expect(out.steps[0]?.attempts).toBe(1);
+    expect(out.steps[1]?.error).toBeUndefined();
+    expect(out.error).toBe("crashed for [email] on restaurant [id]");
+  });
+});

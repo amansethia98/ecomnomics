@@ -430,7 +430,7 @@ An action cannot skip from `proposed` to `executing` or `executed`.
 
 `POST /agent/v1/fetch-runs` records one run of the nightly fetch job for the admin Runs page. Post it when the run starts (no steps) and again when it ends (every step). `runId` is the fetch job's id for the run and is unique inside the restaurant. A repeat post with the same `runId` updates the run and, when it carries steps, replaces all of its steps; a post with no steps keeps the stored ones. The first `startedAt` is kept. Times are UTC ISO strings; the admin screen shows IST.
 
-Each step is one outlet, platform and data type: `method` is `fast` (direct download), `click`, `fallback` (fast first, then click) or `none`; `status` is `ok`, `skipped`, `not_in_yet`, `blocked` or `failed`. `error` is plain words, at most 300 characters. Never send a raw log line, a login or a file.
+Each step is one outlet, platform and data type: `method` is `fast` (direct download), `click`, `fallback` (fast first, then click) or `none`; `status` is `ok`, `skipped`, `not_in_yet`, `blocked` or `failed`. `error` is plain words, at most 300 characters. Never send a raw log line, a login or a file. The server scrubs every free-text field again before it stores anything: ids of 6 or more digits, phone numbers, emails, tokens and keys, UUIDs, UTRs and other bank references, and links are replaced by `[id]`, `[phone]`, `[email]`, `[token]`, `[ref]` and `[link]`. Dates and clock times stay. `runId` and `outletId` are keys and are not changed.
 
 ## Runs
 

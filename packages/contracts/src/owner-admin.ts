@@ -54,7 +54,10 @@ export interface AdminFetchRunSummary {
   /** Whole seconds from start to end. Null while the run has no end. */
   durationSeconds: number | null;
   ok: number;
+  /** Every step of the run, skipped ones included. */
   total: number;
+  /** Steps that had nothing to fetch. They are not "not OK": show "ok of (total - skipped) OK". */
+  skipped: number;
   fast: number;
   click: number;
   fallback: number;
@@ -75,11 +78,38 @@ export function summarizeFetchRun(
         : null,
     ok: run.steps.filter((step) => step.status === "ok").length,
     total: run.steps.length,
+    skipped: run.steps.filter((step) => step.status === "skipped").length,
     fast: count("fast"),
     click: count("click"),
     fallback: count("fallback"),
     problems: run.steps.filter((step) => step.status !== "ok" && step.status !== "skipped").length,
   };
+}
+
+/** A run that still says "running" this long after it started did not finish (crashed or was stopped): the page marks it stale. */
+export const STALE_RUN_HOURS = 2;
+
+export function isStaleRun(run: Pick<AdminFetchRun, "status" | "startedAt">, now: Date): boolean {
+  if (run.status !== "running") return false;
+  const start = Date.parse(run.startedAt);
+  return Number.isFinite(start) && now.getTime() - start > STALE_RUN_HOURS * 3_600_000;
+}
+
+/** One key per step row, unique inside a run even when two steps share outlet, app, data type and days. */
+export function fetchStepKeys(steps: readonly AdminFetchStep[]): string[] {
+  const seen = new Map<string, number>();
+  return steps.map((step) => {
+    const base = [
+      step.outletName,
+      step.platform,
+      step.dataType,
+      step.periodStart,
+      step.periodEnd,
+    ].join("|");
+    const count = (seen.get(base) ?? 0) + 1;
+    seen.set(base, count);
+    return count === 1 ? base : `${base}#${count}`;
+  });
 }
 
 export interface AdminRestaurantInput {

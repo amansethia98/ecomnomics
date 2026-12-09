@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { panelFromAdminRows, summarizeFetchRun } from "./owner-admin.js";
+import { fetchStepKeys, isStaleRun, panelFromAdminRows, summarizeFetchRun } from "./owner-admin.js";
 import { FetchRunRequestSchema } from "./restaurant-agent.js";
 
 const body = {
@@ -94,6 +94,7 @@ describe("fetch runs on the admin panel", () => {
       durationSeconds: 96,
       ok: 3,
       total: 6,
+      skipped: 1,
       fast: 1,
       click: 2,
       fallback: 1,
@@ -103,6 +104,36 @@ describe("fetch runs on the admin panel", () => {
       summarizeFetchRun({ startedAt: "2026-12-09T00:20:01Z", endedAt: null, steps: [] })
         .durationSeconds,
     ).toBeNull();
+  });
+
+  it("does not count skipped steps as not OK", () => {
+    const sum = summarizeFetchRun({
+      startedAt: "2026-12-09T00:20:01Z",
+      endedAt: "2026-12-09T00:21:37Z",
+      steps: [step("fast", "ok"), step("none", "skipped"), step("none", "skipped")],
+    });
+    expect(sum).toMatchObject({ ok: 1, total: 3, skipped: 2, problems: 0 });
+  });
+
+  it("marks a run stuck at running for over 2 hours as stale", () => {
+    const now = new Date("2026-12-09T03:00:00Z");
+    const run = (status: string, startedAt: string) => ({ status, startedAt });
+    expect(isStaleRun(run("running", "2026-12-09T00:59:00Z"), now)).toBe(true);
+    expect(isStaleRun(run("running", "2026-12-09T01:00:01Z"), now)).toBe(false);
+    expect(isStaleRun(run("done", "2026-12-08T00:00:00Z"), now)).toBe(false);
+    expect(isStaleRun(run("running", "garbage"), now)).toBe(false);
+  });
+
+  it("gives every step of a run its own key", () => {
+    const same = [
+      step("fast", "ok"),
+      step("click", "ok"),
+      { ...step("fast", "ok"), dataType: "daily" },
+    ];
+    const keys = fetchStepKeys(same);
+    expect(new Set(keys).size).toBe(3);
+    expect(keys[0]).not.toContain("#");
+    expect(keys[1]).toMatch(/#2$/);
   });
 
   it("lists runs of every restaurant, newest first, with the restaurant name", () => {

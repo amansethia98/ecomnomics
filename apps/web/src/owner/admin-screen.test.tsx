@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-import type { AdminPanel } from "@rakazo/contracts";
+import type { AdminFetchRun, AdminPanel } from "@rakazo/contracts";
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@lingui/react/macro", () => ({
   useLingui: () => ({
@@ -14,6 +14,7 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 
+import { AdminRunsSection } from "./admin-runs";
 import { AdminAccessDenied, AdminPanelScreen } from "./admin-screen";
 
 afterEach(() => {
@@ -138,6 +139,11 @@ it("keeps each admin section on its own view and filters the restaurant table", 
   expect(host.querySelector('[data-testid="admin-runs"]')?.textContent).toContain(
     "No runs are recorded yet.",
   );
+  // merge-order safety: until the first fetch run is recorded the older nightly summary stays visible, clearly labelled
+  const fallback = host.querySelector('[data-testid="admin-runs-fallback"]');
+  expect(fallback?.textContent).toContain("Older nightly summary");
+  expect(fallback?.textContent).toContain("1 of 1 downloads OK last night");
+  expect(fallback?.textContent).toContain("Sample");
 });
 
 it("shows each fetch run with its start, end, how each step downloaded, seconds and result", () => {
@@ -201,11 +207,83 @@ it("shows each fetch run with its start, end, how each step downloaded, seconds 
   const steps = [...host.querySelectorAll('[data-testid="admin-run-step"]')];
   expect(steps).toHaveLength(2);
   expect(steps[0]?.textContent).toContain("Fast, then clicked");
-  expect(steps[0]?.textContent).toContain("41 s · 2 tries");
+  expect(steps[0]?.textContent).toContain("41 s");
+  expect(steps[0]?.textContent).toContain("2 tries");
   expect(steps[0]?.textContent).toContain("Zomato took too long");
   expect(steps[1]?.textContent).toContain("No download");
   expect(steps[1]?.textContent).toContain("Not out yet");
   expect(host.textContent).not.toContain("Nightly runs");
+  // once a fetch run exists the older summary is gone
+  expect(host.querySelector('[data-testid="admin-runs-fallback"]')).toBeNull();
+});
+
+describe("run list details", () => {
+  const step = (over: Record<string, unknown>) => ({
+    outletName: "HSR",
+    platform: "zomato",
+    dataType: "daily",
+    periodStart: "2026-12-08",
+    periodEnd: "2026-12-08",
+    method: "fast",
+    status: "ok",
+    seconds: 12,
+    attempts: 1,
+    error: null,
+    ...over,
+  });
+  const run = (over: Record<string, unknown>) => ({
+    restaurant: "Sample",
+    runId: "nightly-1",
+    kind: "nightly",
+    manual: false,
+    machine: "server",
+    scheduledFor: null,
+    startedAt: "2026-12-09T00:20:01Z",
+    endedAt: "2026-12-09T00:21:37Z",
+    status: "done",
+    error: null,
+    steps: [],
+    ...over,
+  });
+  const open = (runs: unknown[], now = new Date("2026-12-09T01:00:00Z")) => {
+    const host = render(<AdminRunsSection runs={runs as AdminFetchRun[]} now={now} />);
+    return host;
+  };
+
+  it("does not count skipped steps as not OK", () => {
+    const host = open([
+      run({ steps: [step({}), step({ dataType: "weekly", method: "none", status: "skipped" })] }),
+    ]);
+    const text = host.querySelector('[data-testid="admin-run"]')?.textContent ?? "";
+    expect(text).toContain("1 of 1 OK");
+    expect(text).toContain("1 skipped");
+    expect(text).not.toContain("1 of 2 OK");
+  });
+
+  it("marks a run that has said running for over 2 hours as stale, and a fresh one as running", () => {
+    const host = open(
+      [
+        run({ runId: "old", status: "running", endedAt: null, startedAt: "2026-12-08T23:00:00Z" }),
+        run({ runId: "new", status: "running", endedAt: null, startedAt: "2026-12-09T00:30:00Z" }),
+      ],
+      new Date("2026-12-09T01:30:00Z"),
+    );
+    const [old, fresh] = [...host.querySelectorAll('[data-testid="admin-run"]')];
+    expect(old?.getAttribute("data-stale")).toBe("true");
+    expect(old?.textContent).toContain("Stale");
+    expect(old?.textContent).toContain("never finished");
+    expect(fresh?.getAttribute("data-stale")).toBeNull();
+    expect(fresh?.textContent).toContain("Running");
+    expect(fresh?.textContent).toContain("still running");
+  });
+
+  it("renders two steps with the same outlet, app, data type and days without a duplicate-key warning", () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const host = open([run({ steps: [step({}), step({ method: "click" })] })]);
+    expect(host.querySelectorAll('[data-testid="admin-run-step"]')).toHaveLength(2);
+    expect(errors.mock.calls.flat().join(" ")).not.toContain("same key");
+    errors.mockRestore();
+  });
 });
 
 it("names the missing day on both apps and draws one cost bar per day", () => {

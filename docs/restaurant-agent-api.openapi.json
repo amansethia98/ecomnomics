@@ -466,7 +466,7 @@
     "/agent/v1/fetch-runs": {
       "post": {
         "operationId": "upsertFetchRun",
-        "description": "Records one fetch-job run and its steps for the admin Runs page. A repeat post with the same runId updates the run; steps, when sent, replace the stored steps.",
+        "description": "Records one fetch-job run and its steps for the admin Runs page. A repeat post with the same runId updates the run; steps, when sent, replace the stored steps. Free-text fields are scrubbed again on the server before storing (ids of 6+ digits, phones, emails, tokens, UTRs and links are masked).",
         "requestBody": {
           "required": true,
           "content": {

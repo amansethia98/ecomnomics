@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
 import type { AdminFetchRun, AdminFetchStep } from "@rakazo/contracts";
 import {
+  fetchStepKeys,
   formatCivilDay,
   formatIstClock,
   indiaCivilDate,
+  isStaleRun,
   summarizeFetchRun,
 } from "@rakazo/contracts";
 import { ChevronRight } from "lucide-react";
@@ -34,7 +36,13 @@ function days(step: AdminFetchStep): string {
 }
 
 /** The Runs page: one record per fetch-job run, with one row per outlet, app and data type. Replaces the old "Nightly runs" tab. */
-export function AdminRunsSection({ runs }: { runs: readonly AdminFetchRun[] }) {
+export function AdminRunsSection({
+  runs,
+  now = new Date(),
+}: {
+  runs: readonly AdminFetchRun[];
+  now?: Date;
+}) {
   const { t } = useLingui();
   const runLabel: Record<string, string> = {
     done: t`Done`,
@@ -69,39 +77,63 @@ export function AdminRunsSection({ runs }: { runs: readonly AdminFetchRun[] }) {
         <ul className="flex min-w-0 flex-col gap-3">
           {runs.map((run) => {
             const sum = summarizeFetchRun(run);
+            const stale = isStaleRun(run, now);
+            const counted = sum.total - sum.skipped;
+            const keys = fetchStepKeys(run.steps);
             return (
               <li
                 key={`${run.restaurant}-${run.runId}`}
                 className="owner-panel min-w-0 rounded-xl border border-border bg-card p-3"
                 data-testid="admin-run"
+                data-stale={stale ? "true" : undefined}
               >
                 <details>
-                  <summary className="flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-body-sm">
+                  <summary className="runs-sum text-body-sm">
                     <ChevronRight
                       aria-hidden="true"
                       className="runs-chevron size-4 shrink-0 text-muted-foreground"
                     />
-                    <span className="font-medium">{istStamp(run.startedAt)}</span>
-                    <span className={pill(run.status)}>{runLabel[run.status] ?? run.status}</span>
-                    <span className="text-muted-foreground">{run.restaurant}</span>
-                    <span className="text-muted-foreground">
+                    <span className="runs-sum-time font-medium">{istStamp(run.startedAt)}</span>
+                    <span
+                      className={
+                        stale
+                          ? "owner-pill owner-pill-watch runs-sum-state"
+                          : `${pill(run.status)} runs-sum-state`
+                      }
+                    >
+                      {stale ? t`Stale` : (runLabel[run.status] ?? run.status)}
+                    </span>
+                    <span className="runs-sum-who text-muted-foreground">{run.restaurant}</span>
+                    <span className="runs-sum-kind text-muted-foreground">
                       {run.kind}
                       {run.manual ? t` · started by hand` : ""}
                       {run.machine ? ` · ${run.machine}` : ""}
                     </span>
-                    <span className="text-muted-foreground">
+                    <span className="runs-sum-end text-muted-foreground">
                       {run.endedAt
                         ? t`ended ${formatIstClock(new Date(run.endedAt))}`
-                        : t`still running`}
+                        : stale
+                          ? t`never finished`
+                          : t`still running`}
                       {sum.durationSeconds == null
                         ? ""
                         : ` (${minutesAndSeconds(sum.durationSeconds)})`}
                     </span>
-                    <span>{t`${sum.ok} of ${sum.total} OK`}</span>
-                    <span className="text-muted-foreground">
+                    <span className="runs-sum-ok" data-col="ok">
+                      {t`${sum.ok} of ${counted} OK`}
+                      {sum.skipped > 0 ? (
+                        <span className="text-muted-foreground">{t` · ${sum.skipped} skipped`}</span>
+                      ) : null}
+                    </span>
+                    <span className="runs-sum-ways text-muted-foreground">
                       {t`Fast ${sum.fast} · Clicked ${sum.click} · Fast then clicked ${sum.fallback}`}
                     </span>
                   </summary>
+                  {stale ? (
+                    <p className="mt-2 text-body-sm">
+                      {t`This run started over 2 hours ago and never reported an end. The job probably stopped or the computer restarted.`}
+                    </p>
+                  ) : null}
                   {run.error ? <p className="mt-2 text-body-sm">{run.error}</p> : null}
                   {run.steps.length === 0 ? (
                     <p className="mt-2 text-body-sm text-muted-foreground">
@@ -109,28 +141,34 @@ export function AdminRunsSection({ runs }: { runs: readonly AdminFetchRun[] }) {
                     </p>
                   ) : (
                     <ul className="mt-3 flex min-w-0 flex-col">
-                      {run.steps.map((step) => (
+                      {run.steps.map((step, index) => (
                         <li
-                          key={`${step.outletName}-${step.platform}-${step.dataType}-${step.periodStart}-${step.periodEnd}`}
-                          className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 border-t border-border py-2 text-body-sm"
+                          key={keys[index]}
+                          className="runs-step border-t border-border py-2 text-body-sm"
                           data-testid="admin-run-step"
                         >
-                          <span className="font-medium">{step.outletName ?? "—"}</span>
-                          <span>{platformLabel(step.platform)}</span>
-                          <span>{step.dataType}</span>
-                          <span className="text-muted-foreground">{days(step)}</span>
-                          <span>{methodLabel[step.method] ?? step.method}</span>
-                          <span className="text-muted-foreground">
-                            {step.seconds == null ? "—" : t`${Math.round(step.seconds)} s`}
-                            {step.attempts > 1 ? t` · ${step.attempts} tries` : ""}
+                          <span className="runs-step-title">
+                            <span className="font-medium">{step.outletName ?? "—"}</span>
+                            <span>{platformLabel(step.platform)}</span>
+                            <span>{step.dataType}</span>
                           </span>
-                          <span className={pill(step.status)}>
-                            {stepLabel[step.status] ?? step.status}
+                          <span className="rs-days text-muted-foreground">{days(step)}</span>
+                          <span className="rs-method">
+                            {methodLabel[step.method] ?? step.method}
+                          </span>
+                          <span className="rs-time text-muted-foreground" data-col="seconds">
+                            {step.seconds == null ? "—" : t`${Math.round(step.seconds)} s`}
+                            {step.attempts > 1 ? (
+                              <span className="block">{t`${step.attempts} tries`}</span>
+                            ) : null}
+                          </span>
+                          <span className="rs-status">
+                            <span className={pill(step.status)}>
+                              {stepLabel[step.status] ?? step.status}
+                            </span>
                           </span>
                           {step.error ? (
-                            <span className="min-w-0 basis-full text-muted-foreground">
-                              {step.error}
-                            </span>
+                            <span className="rs-error text-muted-foreground">{step.error}</span>
                           ) : null}
                         </li>
                       ))}
