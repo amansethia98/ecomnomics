@@ -216,6 +216,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "ActionFile",
   "AgentToken",
   "JobRun",
+  "FetchRun",
+  "FetchRunStep",
   "AdminAuditLog",
   // Global label tables. A missing context is reported, and the policies still
   // let every login read them.
