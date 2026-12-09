@@ -168,6 +168,7 @@ export {
   ownerMetricsErrorMessage,
 } from "./owner-metrics.js";
 export * from "./owner-overview.js";
+export * from "./owner-topline.js";
 export type {
   ComparisonRangeInput,
   ComparisonRangeResult,

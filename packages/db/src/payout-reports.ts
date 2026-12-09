@@ -366,9 +366,33 @@ async function replaceCycle(
   const byOrder = new Map(currentOrders.map((row) => [row.platformOrderId, row]));
   const supersede: string[] = [];
   const inserts: Prisma.PayoutOrderCreateManyInput[] = [];
+  const fillParts: Array<{
+    id: string;
+    itemTotalPaise: number | null;
+    packagingPaise: number | null;
+  }> = [];
   for (const order of payout.orders) {
     const current = byOrder.get(order.platformOrderId);
-    if (current && sameOrder(current, order, payout)) continue;
+    if (current && sameOrder(current, order, payout)) {
+      // A row stored before item total and packaging were kept gets them in place, no new version.
+      if (
+        current.itemTotalPaise == null &&
+        current.packagingPaise == null &&
+        (order.itemTotalPaise != null || order.packagingPaise != null)
+      ) {
+        fillParts.push({
+          id: current.id,
+          itemTotalPaise: order.itemTotalPaise,
+          packagingPaise: order.packagingPaise,
+        });
+        continue;
+      }
+      if (
+        current.itemTotalPaise === order.itemTotalPaise &&
+        current.packagingPaise === order.packagingPaise
+      )
+        continue;
+    }
     if (current) supersede.push(current.id);
     inserts.push(orderInput(scope, input, payout, order, fetchId));
   }
@@ -381,6 +405,12 @@ async function replaceCycle(
     await tx.payoutOrder.updateMany({
       where: { id: { in: supersede } },
       data: { supersededAt: now },
+    });
+  }
+  for (const row of fillParts) {
+    await tx.payoutOrder.update({
+      where: { id: row.id },
+      data: { itemTotalPaise: row.itemTotalPaise, packagingPaise: row.packagingPaise },
     });
   }
   if (inserts.length > 0) await tx.payoutOrder.createMany({ data: inserts });
@@ -582,6 +612,8 @@ function orderInput(
     mfrMarked: order.mfrMarked,
     mfrAccurate: order.mfrAccurate,
     customerHash: order.customerHash,
+    itemTotalPaise: order.itemTotalPaise,
+    packagingPaise: order.packagingPaise,
     fetchId,
   };
 }

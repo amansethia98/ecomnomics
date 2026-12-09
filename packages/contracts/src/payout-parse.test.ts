@@ -1401,3 +1401,27 @@ function zomatoJunkUtr(): Promise<Uint8Array> {
     orders.addRow(["9500002", "2026-10-27", "DELIVERED", "90.00", "50.00", "settled", "ab"]);
   });
 }
+
+describe("payout order item total and packaging", () => {
+  it("keeps item total and packaging on every Zomato status; gross stays delivered-only", async () => {
+    const parsed = await parsePayoutWorkbook(await fixture("zomato-900002.xlsx"), "zomato", SALT);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    for (const order of parsed.payout.orders) {
+      expect(order.itemTotalPaise).not.toBeNull();
+      expect(order.packagingPaise).not.toBeNull();
+      const parts = (order.itemTotalPaise ?? 0) + (order.packagingPaise ?? 0);
+      expect(order.grossSalesPaise).toBe(order.orderStatus === "DELIVERED" ? parts : 0);
+    }
+    const cancelled = parsed.payout.orders.filter((order) => order.orderStatus !== "DELIVERED");
+    expect(cancelled.some((order) => (order.itemTotalPaise ?? 0) > 0)).toBe(true);
+  });
+
+  it("keeps Swiggy item total and packaging that add up to gross", async () => {
+    const parsed = await parsePayoutWorkbook(await fixture("swiggy-900001.xlsx"), "swiggy", SALT);
+    if (!parsed.ok) throw new Error(parsed.reason);
+    for (const order of parsed.payout.orders) {
+      expect((order.itemTotalPaise ?? 0) + (order.packagingPaise ?? 0)).toBe(order.grossSalesPaise);
+    }
+    expect(parsed.payout.orders.some((order) => (order.packagingPaise ?? 0) > 0)).toBe(true);
+  });
+});
