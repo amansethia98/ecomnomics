@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { FetchRunRequestSchema } from "./restaurant-agent.js";
-import { scrubFetchRun, scrubPlainText } from "./scrub-text.js";
+import { scrubFetchRun, scrubPlainText, scrubRunId } from "./scrub-text.js";
 
 // Made-up values are built from pieces so no real-looking number or reference sits in the source.
 const d = (...parts: string[]) => parts.join("");
@@ -122,5 +122,39 @@ describe("scrubFetchRun", () => {
     expect(out.steps[0]?.attempts).toBe(1);
     expect(out.steps[1]?.error).toBeUndefined();
     expect(out.error).toBe("crashed for [email] on restaurant [id]");
+  });
+});
+
+describe("scrubRunId", () => {
+  it("keeps the job's own run-id shape", () => {
+    for (const keep of [
+      "nightly-20261209-0550-abc123",
+      "nightly-20261209-0550-abc123-dry",
+      "retry-20261209-0820-abc123",
+      "nightly-20261209-0550-123456-manual",
+    ]) {
+      expect(scrubRunId(keep)).toBe(keep);
+    }
+  });
+
+  it("scrubs emails, phones and ids that are not part of the run-id shape", () => {
+    expect(scrubRunId("owner@example.com")).toBe("[email]");
+    expect(scrubRunId("nightly-20261209-0550-abc123-owner@example.com")).not.toContain("@");
+    expect(scrubRunId("nightly-20261209-0550-abc123-owner@example.com")).toMatch(
+      /^nightly-20261209-0550-abc123/,
+    );
+    expect(scrubRunId("run 1234567")).not.toContain("1234567");
+  });
+
+  it("is applied to the record's runId before storing", () => {
+    const record = FetchRunRequestSchema.parse({
+      schemaVersion: 1,
+      runId: "nightly-20261209-0550-abc123",
+      kind: "nightly",
+      startedAt: "2026-12-09T00:20:01Z",
+      status: "done",
+    });
+    expect(scrubFetchRun(record).runId).toBe("nightly-20261209-0550-abc123");
+    expect(scrubFetchRun({ ...record, runId: "owner@example.com" }).runId).toBe("[email]");
   });
 });

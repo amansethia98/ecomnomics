@@ -48,17 +48,34 @@ export function scrubPlainText(text: string): string {
   return out.replace(PLACEHOLDER, (ch) => kept[ch.charCodeAt(0) - PLACEHOLDER_BASE] ?? "");
 }
 
+// The job's own run ids look like nightly-20261209-0550-abc123 (optionally -dry and a tag). They are the key that joins the start and
+// end posts of one run, so the shape is kept; the strict scrub would call it a token. Anything else in the value is scrubbed.
+const RUN_ID = /(?:nightly|retry)-[0-9]{8}-[0-9]{4}-[0-9a-f]{6}(?:-dry)?/g;
+
+/** Run id as it may be stored: the job's own run-id shape stays; emails, phones, ids, tokens and links in the rest are masked. */
+export function scrubRunId(text: string): string {
+  let out = "";
+  let pos = 0;
+  for (const m of text.matchAll(RUN_ID)) {
+    const at = m.index ?? 0;
+    out += scrubPlainText(text.slice(pos, at)) + m[0];
+    pos = at + m[0].length;
+  }
+  return out + scrubPlainText(text.slice(pos));
+}
+
 function scrubNullable(text: string | null | undefined): string | null | undefined {
   return typeof text === "string" ? scrubPlainText(text).slice(0, 300) : text;
 }
 
 /**
- * The record as it may be stored: every free-text field is scrubbed. runId and outletId are keys (the outlet is checked against
- * the restaurant) and are left alone.
+ * The record as it may be stored: every free-text field is scrubbed, and so is runId (keeping the job's own run-id shape).
+ * outletId is a key that is checked against the restaurant, so it is left alone.
  */
 export function scrubFetchRun(input: FetchRunRequest): FetchRunRequest {
   return {
     ...input,
+    runId: scrubRunId(input.runId),
     kind: scrubPlainText(input.kind),
     machine: input.machine == null ? input.machine : scrubPlainText(input.machine),
     error: scrubNullable(input.error),

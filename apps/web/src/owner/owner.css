@@ -498,6 +498,11 @@
 .admin-runs .runs-sum-ok {
   font-variant-numeric: tabular-nums;
 }
+@media (min-width: 768px) {
+  .admin-runs .runs-sum-ways {
+    white-space: nowrap;
+  }
+}
 .admin-runs .runs-sum > .runs-sum-time {
   grid-column: 2;
 }
@@ -554,11 +559,8 @@
 }
 @media (min-width: 768px) {
   .admin-runs .runs-sum {
-    column-gap: 12px;
-    grid-template-columns: 16px 10.5rem 6rem minmax(0, 1.1fr) minmax(0, 1.2fr) minmax(0, 1.5fr) 8rem minmax(
-        0,
-        1.8fr
-      );
+    column-gap: 6px;
+    grid-template-columns: 16px 7.5rem 4.5rem 6.5rem 8.75rem 8.5rem 8rem minmax(14.25rem, 1fr);
   }
   .admin-runs .runs-sum > .runs-sum-time,
   .admin-runs .runs-sum > .runs-sum-state,
