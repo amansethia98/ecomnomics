@@ -108,7 +108,9 @@ export function AdminPanelScreen({
         </p>
       </nav>
       <main className="min-w-0 max-w-full flex-1 px-4 py-6 md:px-6">
-        <p className="text-label text-muted-foreground">{labels[section]}</p>
+        {section === "runs" ? null : (
+          <p className="text-label text-muted-foreground">{labels[section]}</p>
+        )}
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
             <h2 className="text-heading1 font-semibold">{panel.health}</h2>

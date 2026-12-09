@@ -469,3 +469,18 @@
 .ecomnomics .owner-data-callout p + p {
   margin-top: 2px;
 }
+
+/* Runs page (10 Dec 2026): the run cards are inside ".ecomnomics" so the shared pill colours apply; this hides the
+   browser's own disclosure triangle because the page draws its own chevron. */
+.admin-runs summary {
+  list-style: none;
+}
+.admin-runs summary::-webkit-details-marker {
+  display: none;
+}
+.admin-runs .runs-chevron {
+  transition: transform 120ms ease;
+}
+.admin-runs details[open] > summary .runs-chevron {
+  transform: rotate(90deg);
+}

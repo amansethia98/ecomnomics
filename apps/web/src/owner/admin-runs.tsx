@@ -6,6 +6,7 @@ import {
   indiaCivilDate,
   summarizeFetchRun,
 } from "@rakazo/contracts";
+import { ChevronRight } from "lucide-react";
 
 function istStamp(iso: string | null): string {
   if (!iso) return "—";
@@ -57,7 +58,7 @@ export function AdminRunsSection({ runs }: { runs: readonly AdminFetchRun[] }) {
   const platformLabel = (platform: string) =>
     platform === "zomato" ? t`Zomato` : platform === "swiggy" ? t`Swiggy` : platform;
   return (
-    <section className="mt-4 flex flex-col gap-4" data-testid="admin-runs">
+    <section className="ecomnomics admin-runs mt-4 flex flex-col gap-4" data-testid="admin-runs">
       <h2 className="text-heading1 font-semibold">{t`Runs`}</h2>
       <p className="text-body-sm text-muted-foreground">
         {t`Every run of the fetch job, newest first. Times are in IST.`}
@@ -71,11 +72,15 @@ export function AdminRunsSection({ runs }: { runs: readonly AdminFetchRun[] }) {
             return (
               <li
                 key={`${run.restaurant}-${run.runId}`}
-                className="owner-panel min-w-0 p-3"
+                className="owner-panel min-w-0 rounded-xl border border-border bg-card p-3"
                 data-testid="admin-run"
               >
                 <details>
                   <summary className="flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1 text-body-sm">
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="runs-chevron size-4 shrink-0 text-muted-foreground"
+                    />
                     <span className="font-medium">{istStamp(run.startedAt)}</span>
                     <span className={pill(run.status)}>{runLabel[run.status] ?? run.status}</span>
                     <span className="text-muted-foreground">{run.restaurant}</span>
