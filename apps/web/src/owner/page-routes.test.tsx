@@ -1,0 +1,152 @@
+// @vitest-environment jsdom
+import type { OwnerProfile } from "@rakazo/contracts";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+const lingui = vi.hoisted(() => ({
+  t: (msg: string | TemplateStringsArray, ...values: unknown[]) =>
+    typeof msg === "string"
+      ? msg
+      : msg.reduce(
+          (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
+          "",
+        ),
+}));
+vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: lingui.t }) }));
+vi.mock("@lingui/react", () => ({ useLingui: () => ({ t: lingui.t }) }));
+vi.mock("../lib/i18n", () => ({ setUiLocale: vi.fn() }));
+
+import { OwnerPage } from "./page";
+import { payoutsFixture } from "./payouts/payouts-fixture";
+
+// Made-up restaurant. These tests run as a production build would: import.meta.env.DEV is off and
+// no preview restaurant is set, so only routes that ship to owners exist.
+const profile: OwnerProfile = {
+  restaurant: { id: "r1", name: "Sample Kitchen", timezone: "Asia/Kolkata" },
+  owner: { name: "Sample Owner", email: "owner@example.com", locale: "en" },
+  outlets: ["o1", "o2", "o3"].map((id, index) => ({
+    id,
+    name: `Outlet ${index + 1}`,
+    city: "Testcity",
+    connections: [
+      { platform: "zomato" as const, status: "connected" as const },
+      { platform: "swiggy" as const, status: "connected" as const },
+    ],
+  })),
+};
+
+let root: Root | null = null;
+const requested: string[] = [];
+
+beforeEach(() => {
+  vi.stubEnv("DEV", false);
+  vi.stubEnv("VITE_OWNER_PREVIEW_RESTAURANT", "");
+  requested.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      const body = url.endsWith("/api/v1/restaurants")
+        ? { restaurants: [{ id: "r1", name: "Sample Kitchen" }] }
+        : url.endsWith("/profile")
+          ? profile
+          : url.includes("/payouts?")
+            ? payoutsFixture({ outlets: 3 })
+            : null;
+      return new Response(JSON.stringify(body), {
+        status: body ? 200 : 409,
+        headers: { "content-type": "application/json" },
+      });
+    }),
+  );
+});
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.replaceChildren();
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+});
+
+async function open(path: string) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () => {
+    root?.render(
+      <MemoryRouter initialEntries={[path]}>
+        <Routes>
+          <Route path="/restaurants/:restaurantId?/:screen?" element={<OwnerPage />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  });
+  return host;
+}
+
+it("opens the Payouts page at /restaurants/:id/payouts in a production build", async () => {
+  const host = await open("/restaurants/r1/payouts");
+  expect(requested.some((url) => url.startsWith("/api/v1/restaurants/r1/payouts?"))).toBe(true);
+  expect(host.querySelector("[data-testid='payouts-cards']")).not.toBeNull();
+  // Not bounced to Home, and no old-frame header.
+  expect(host.querySelector("header")).toBeNull();
+  const current = host.querySelector(".side a.it.on, .side .it.on");
+  expect(current?.textContent).toBe("Payouts");
+});
+
+it("links Payouts from the sidebar, keeping the other unbuilt pages as plain text", async () => {
+  const host = await open("/restaurants/r1/overview");
+  const items = [...host.querySelectorAll(".side .it")];
+  const payouts = items.find((item) => item.textContent === "Payouts");
+  expect(payouts?.tagName).toBe("A");
+  expect(payouts?.getAttribute("href")).toBe("/restaurants/r1/payouts");
+  for (const name of [
+    "Advertisements",
+    "Discounts",
+    "Charges",
+    "Refunds",
+    "P&L",
+    "Accounting Summary",
+    "Compare",
+  ]) {
+    expect(items.find((item) => item.textContent === name)?.tagName).toBe("DIV");
+  }
+});
+
+it("lists Payouts in the phone More menu", async () => {
+  const host = await open("/restaurants/r1/payouts");
+  act(() => {
+    (host.querySelector("[data-testid='owner-more']") as HTMLElement).click();
+  });
+  const labels = [...host.querySelectorAll(".owner-tabbar button")].map((item) => item.textContent);
+  expect(labels).toContain("Payouts");
+});
+
+it("/home renders the old owner frame exactly as main does, with no Payouts entry", async () => {
+  const host = await open("/restaurants/r1/home");
+  // The old sidebar and top bar are drawn; the new-frame sidebar is not.
+  expect(host.querySelector("aside")).not.toBeNull();
+  expect(host.querySelector("header")).not.toBeNull();
+  expect(host.querySelector(".owner-dash .side")).toBeNull();
+  expect(host.textContent).toContain("Coming soon");
+  const oldSidebar = [...host.querySelectorAll("aside a")].map((item) => item.textContent);
+  expect(oldSidebar.some((label) => label?.includes("Payouts"))).toBe(false);
+  // The phone More menu on /home is unchanged too.
+  act(() => {
+    (host.querySelector("[data-testid='owner-more']") as HTMLElement).click();
+  });
+  const labels = [...host.querySelectorAll(".owner-tabbar button")].map((item) => item.textContent);
+  expect(labels).not.toContain("Payouts");
+});
+
+it("still sends an unknown screen to Home in the old owner frame", async () => {
+  const host = await open("/restaurants/r1/nonsense");
+  expect(host.querySelector("aside")).not.toBeNull();
+  expect(host.querySelector(".owner-dash .side")).toBeNull();
+});

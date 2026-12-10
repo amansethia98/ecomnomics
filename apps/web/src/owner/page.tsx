@@ -12,6 +12,7 @@ import "./owner.css";
 import { overviewFixture } from "./overview/overview-fixture";
 import { LiveOverview } from "./overview/overview-live";
 import { OverviewChrome, OverviewScreen } from "./overview/overview-screen";
+import { LivePayouts } from "./payouts/payouts-live";
 import type { ProfileDraft } from "./settings";
 import { LiveTopline } from "./topline/topline-live";
 import { ToplineFixtureScreen } from "./topline/topline-screen";
@@ -126,6 +127,7 @@ export function OwnerPage() {
     Briefing: `${base}/home${keep}`,
     Overview: `${base}/overview${keep}`,
     Topline: `${base}/topline${keep}`,
+    Payouts: `${base}/payouts${keep}`,
     Settings: `${base}/settings${keep}`,
   };
   const view = effectiveView(parseOwnerView(params, today), profile);
@@ -179,7 +181,7 @@ export function OwnerPage() {
       onView={setView}
       readOnly={readOnly}
       confirmLeave={confirmLeave}
-      bare={screen === "overview" || screen === "topline"}
+      bare={screen === "overview" || screen === "topline" || screen === "payouts"}
     >
       {screen === "settings" ? (
         readOnly ? (
@@ -233,6 +235,17 @@ export function OwnerPage() {
                 <p className="p-8 text-body">{t`Topline figures will appear here once this restaurant's daily reports are connected.`}</p>
               </OverviewChrome>
             )
+          }
+        />
+      ) : screen === "payouts" && restaurantId ? (
+        <LivePayouts
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          fallback={
+            <OverviewChrome links={sidebarLinks} current="Payouts">
+              <p className="p-8 text-body">{t`Payouts figures will appear here once this restaurant's payout reports are connected.`}</p>
+            </OverviewChrome>
           }
         />
       ) : profile.outlets.length === 0 && screen === "home" ? (

@@ -12,6 +12,7 @@ import {
   Bot,
   ChefHat,
   Home,
+  Landmark,
   Megaphone,
   Settings,
   Store,
@@ -28,6 +29,9 @@ export const OWNER_SCREENS = [
   { id: "home", icon: Home },
   { id: "overview", icon: TrendingUp, group: "metrics" },
   { id: "topline", icon: TrendingUp, group: "metrics" },
+  // Payouts is a page in the new frame. It is a route and a phone More-menu entry there, but it
+  // stays out of the old owner sidebar, so /home renders as before.
+  { id: "payouts", icon: Landmark, group: "metrics", newFrameOnly: true },
   { id: "customers", icon: Users, group: "metrics" },
   { id: "ads-offers", icon: Megaphone, group: "metrics" },
   { id: "kitchen", icon: ChefHat, group: "metrics" },
@@ -43,6 +47,17 @@ const PHONE_TABS: OwnerScreenId[] = ["home", "overview", "payments", "bots"];
 
 /** Outlets compares outlets, so it only shows when there is more than one. */
 export function visibleScreens(outletCount: number) {
+  return OWNER_SCREENS.filter(
+    (item) => (!("multiOutlet" in item) || outletCount > 1) && !("newFrameOnly" in item),
+  );
+}
+
+/**
+ * The phone More menu. On pages that draw the new frame (bare) it also lists the new-frame pages,
+ * such as Payouts. On /home and the other old-frame pages it is unchanged.
+ */
+export function moreMenuScreens(outletCount: number, bare: boolean) {
+  if (!bare) return visibleScreens(outletCount);
   return OWNER_SCREENS.filter((item) => !("multiOutlet" in item) || outletCount > 1);
 }
 
@@ -52,6 +67,7 @@ export function useScreenLabels(): Record<OwnerScreenId, string> {
     home: t`Home`,
     overview: t`Overview`,
     topline: t`Topline`,
+    payouts: t`Payouts`,
     customers: t`Customers & funnel`,
     "ads-offers": t`Ads & offers`,
     kitchen: t`Kitchen`,
@@ -294,7 +310,7 @@ export function OwnerFrame({
           </button>
           {moreOpen ? (
             <div className="absolute bottom-12 right-2 flex w-48 flex-col rounded-lg border border-border bg-background p-1 shadow-sm">
-              {visibleScreens(profile.outlets.length)
+              {moreMenuScreens(profile.outlets.length, bare)
                 .filter((item) => !PHONE_TABS.includes(item.id))
                 .map((item) => (
                   <button

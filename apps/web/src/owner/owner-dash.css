@@ -1202,6 +1202,11 @@
     z-index: 30;
     padding-bottom: max(16px, env(safe-area-inset-bottom));
   }
+  /* In the owner frame the phone tab bar is fixed over the bottom of the screen and sits above
+     this sheet, so the last outlets were hidden under it. Keep the sheet's rows above the bar. */
+  .ecomnomics:has(.owner-tabbar) .outlet-picker-menu {
+    padding-bottom: calc(max(16px, env(safe-area-inset-bottom)) + 72px);
+  }
 }
 .owner-dash .note-i {
   flex: none;
