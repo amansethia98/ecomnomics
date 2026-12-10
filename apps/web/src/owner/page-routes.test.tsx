@@ -128,13 +128,25 @@ it("lists Payouts in the phone More menu", async () => {
   expect(labels).toContain("Payouts");
 });
 
-it("opens Briefing inside the approved frame, not the old sidebar", async () => {
+it("/home renders the old owner frame exactly as main does, with no Payouts entry", async () => {
   const host = await open("/restaurants/r1/home");
-  expect(host.querySelector("aside")).toBeNull();
-  expect(host.querySelector(".side .it.on")?.textContent).toBe("Briefing");
+  // The old sidebar and top bar are drawn; the new-frame sidebar is not.
+  expect(host.querySelector("aside")).not.toBeNull();
+  expect(host.querySelector("header")).not.toBeNull();
+  expect(host.querySelector(".owner-dash .side")).toBeNull();
+  expect(host.textContent).toContain("Coming soon");
+  const oldSidebar = [...host.querySelectorAll("aside a")].map((item) => item.textContent);
+  expect(oldSidebar.some((label) => label?.includes("Payouts"))).toBe(false);
+  // The phone More menu on /home is unchanged too.
+  act(() => {
+    (host.querySelector("[data-testid='owner-more']") as HTMLElement).click();
+  });
+  const labels = [...host.querySelectorAll(".owner-tabbar button")].map((item) => item.textContent);
+  expect(labels).not.toContain("Payouts");
 });
 
-it("still sends an unknown screen to Home", async () => {
+it("still sends an unknown screen to Home in the old owner frame", async () => {
   const host = await open("/restaurants/r1/nonsense");
-  expect(host.querySelector(".side .it.on")?.textContent).toBe("Briefing");
+  expect(host.querySelector("aside")).not.toBeNull();
+  expect(host.querySelector(".owner-dash .side")).toBeNull();
 });

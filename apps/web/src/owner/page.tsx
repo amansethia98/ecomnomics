@@ -181,7 +181,7 @@ export function OwnerPage() {
       onView={setView}
       readOnly={readOnly}
       confirmLeave={confirmLeave}
-      bare={BARE_SCREENS.includes(screen)}
+      bare={screen === "overview" || screen === "topline" || screen === "payouts"}
     >
       {screen === "settings" ? (
         readOnly ? (
@@ -248,27 +248,14 @@ export function OwnerPage() {
             </OverviewChrome>
           }
         />
-      ) : screen === "home" ? (
-        // The Briefing page is not built yet. It sits in the same approved frame as the other
-        // pages, so the sidebar does not change under the owner.
-        <OverviewChrome links={sidebarLinks} current="Briefing">
-          <div className="p-8 text-body">
-            {profile.outlets.length === 0 ? (
-              <MetricState kind="empty" />
-            ) : (
-              <p>{t`The Briefing is coming soon. Overview, Topline and Payouts are ready.`}</p>
-            )}
-          </div>
-        </OverviewChrome>
+      ) : profile.outlets.length === 0 && screen === "home" ? (
+        <MetricState kind="empty" />
       ) : (
         <Placeholder />
       )}
     </OwnerFrame>
   );
 }
-
-/** Screens that draw the approved sidebar and page frame themselves, so the owner frame steps aside. */
-const BARE_SCREENS: readonly OwnerScreenId[] = ["home", "overview", "topline", "payouts"];
 
 function effectiveView(view: OwnerView, profile: OwnerProfile): OwnerView {
   const linked = new Set(
