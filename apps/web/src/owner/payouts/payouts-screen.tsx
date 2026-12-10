@@ -53,8 +53,11 @@ import { OverviewSidebar } from "../overview/overview-screen";
 import type { PayoutsFixtureOptions } from "./payouts-fixture";
 import { payoutsFixture } from "./payouts-fixture";
 
-/** Callout lines kept free under the chips (data line, payout line, lag and notes). */
-const PAYOUTS_CALLOUT_LINES = 3;
+/**
+ * Callout lines kept free under the chips (data line, payout line, lag and notes). Four on a wide
+ * screen: a month's range needs a fourth line, and three let the cards jump down 18px on it.
+ */
+const PAYOUTS_CALLOUT_LINES = 4;
 const PAYOUTS_CALLOUT_LINES_NARROW = 8;
 
 /** Which list rows a card lights up. */

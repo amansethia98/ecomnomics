@@ -76,6 +76,7 @@ it("lists the owner screens with a Metrics group", () => {
     "home",
     "overview",
     "topline",
+    "payouts",
     "customers",
     "ads-offers",
     "kitchen",

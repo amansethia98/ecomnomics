@@ -12,6 +12,7 @@ import "./owner.css";
 import { overviewFixture } from "./overview/overview-fixture";
 import { LiveOverview } from "./overview/overview-live";
 import { OverviewChrome, OverviewScreen } from "./overview/overview-screen";
+import { LivePayouts } from "./payouts/payouts-live";
 import type { ProfileDraft } from "./settings";
 import { LiveTopline } from "./topline/topline-live";
 import { ToplineFixtureScreen } from "./topline/topline-screen";
@@ -126,6 +127,7 @@ export function OwnerPage() {
     Briefing: `${base}/home${keep}`,
     Overview: `${base}/overview${keep}`,
     Topline: `${base}/topline${keep}`,
+    Payouts: `${base}/payouts${keep}`,
     Settings: `${base}/settings${keep}`,
   };
   const view = effectiveView(parseOwnerView(params, today), profile);
@@ -179,7 +181,7 @@ export function OwnerPage() {
       onView={setView}
       readOnly={readOnly}
       confirmLeave={confirmLeave}
-      bare={screen === "overview" || screen === "topline"}
+      bare={BARE_SCREENS.includes(screen)}
     >
       {screen === "settings" ? (
         readOnly ? (
@@ -235,14 +237,38 @@ export function OwnerPage() {
             )
           }
         />
-      ) : profile.outlets.length === 0 && screen === "home" ? (
-        <MetricState kind="empty" />
+      ) : screen === "payouts" && restaurantId ? (
+        <LivePayouts
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          fallback={
+            <OverviewChrome links={sidebarLinks} current="Payouts">
+              <p className="p-8 text-body">{t`Payouts figures will appear here once this restaurant's payout reports are connected.`}</p>
+            </OverviewChrome>
+          }
+        />
+      ) : screen === "home" ? (
+        // The Briefing page is not built yet. It sits in the same approved frame as the other
+        // pages, so the sidebar does not change under the owner.
+        <OverviewChrome links={sidebarLinks} current="Briefing">
+          <div className="p-8 text-body">
+            {profile.outlets.length === 0 ? (
+              <MetricState kind="empty" />
+            ) : (
+              <p>{t`The Briefing is coming soon. Overview, Topline and Payouts are ready.`}</p>
+            )}
+          </div>
+        </OverviewChrome>
       ) : (
         <Placeholder />
       )}
     </OwnerFrame>
   );
 }
+
+/** Screens that draw the approved sidebar and page frame themselves, so the owner frame steps aside. */
+const BARE_SCREENS: readonly OwnerScreenId[] = ["home", "overview", "topline", "payouts"];
 
 function effectiveView(view: OwnerView, profile: OwnerProfile): OwnerView {
   const linked = new Set(
