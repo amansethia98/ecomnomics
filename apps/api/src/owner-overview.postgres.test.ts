@@ -503,7 +503,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
   const CURRENT = days("2026-03-01", "2026-03-07").filter((day) => day !== MISSING.day);
   const PREVIOUS = days("2026-02-22", "2026-02-28").filter((day) => day !== "2026-02-24");
 
-  it("sums two outlets like-for-like, stops at the day both apps have, and names Swiggy's lag", async () => {
+  it("sums two outlets like-for-like, stops at the day both apps have, and shows Swiggy's lag in data-till", async () => {
     const data = await overview();
     expect(data.asOf).toBe(SWIGGY_LAST);
     const now = expectedDaily(CURRENT);
@@ -532,7 +532,8 @@ describePostgres("live Overview (PostgreSQL)", () => {
     const swiggy = data.platforms.find((block) => block.platform === "swiggy");
     expect(zomato?.latestDaily).toBe(ZOMATO_LAST);
     expect(swiggy?.latestDaily).toBe(SWIGGY_LAST);
-    expect(data.lagNote).toContain("Swiggy figures after 7 Mar haven't come in yet");
+    // The range ends on Swiggy's day, so the shared "<" rule shows no lag line; data-till says it.
+    expect(data.lagNote).toBeUndefined();
     // The check figure and the replaced row never count.
     expect(cardOf(data, "sales").value).toBeLessThan(9_999_999);
     // Every point's outlet parts add up to the point.

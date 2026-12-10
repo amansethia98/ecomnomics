@@ -500,3 +500,20 @@ it("keeps the Overview page root at full opacity inside the owner frame", () => 
   expect(root?.className).toContain("owner-dash");
   expect(getComputedStyle(root as HTMLElement).opacity).toBe("1");
 });
+
+it("names each app's daily-report day in the header, like the line under it, and never 'Last updated'", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const chip = host.querySelector("[data-chip=daily]")?.textContent ?? "";
+  expect(chip).toContain("Daily reports till");
+  expect(host.textContent).not.toContain("Last updated");
+  const dates = (chip.match(/(Zomato|Swiggy) \d+ \w+/g) ?? []).join(" · ");
+  expect(dates).not.toBe("");
+  expect(host.querySelector("[data-callout=metrics]")?.textContent).toContain(dates);
+});
+
+it("draws the Trends (i) with the shared ring class on every page", () => {
+  const host = render(<OverviewScreen data={overviewFixture()} />);
+  const info = host.querySelector(".pt .week-i");
+  expect(info).not.toBeNull();
+  expect(info?.className).not.toContain("tl-info");
+});

@@ -6,6 +6,7 @@ import type {
   OverviewOutletRow,
 } from "./owner-overview-assemble.js";
 import {
+  appLagNote,
   chooseWeeks,
   likeForLikeDays,
   liveFeeds,
@@ -301,5 +302,60 @@ describe("overviewScopedWindow", () => {
     expect(both.asOf).toBe("2026-03-07");
     expect(both.apps).toEqual(["zomato", "swiggy"]);
     expect(both.from <= "2026-03-01").toBe(true);
+  });
+});
+
+describe("appLagNote", () => {
+  const latestByApp = [
+    { app: "zomato" as const, latest: "2026-03-09" },
+    { app: "swiggy" as const, latest: "2026-03-07" },
+  ];
+  const asOf = "2026-03-07";
+
+  it("says nothing when the range ends on or before the lagging app's latest day", () => {
+    expect(appLagNote({ latestByApp, rangeEnd: "2026-03-07", asOf })).toBeUndefined();
+    expect(appLagNote({ latestByApp, rangeEnd: "2026-02-21", asOf })).toBeUndefined();
+  });
+
+  it("names the lagging app once the range runs past its latest day", () => {
+    expect(appLagNote({ latestByApp, rangeEnd: "2026-03-08", asOf })).toBe(
+      "Swiggy figures after 7 Mar haven't come in yet.",
+    );
+  });
+
+  it("adds the compare wording only when given", () => {
+    expect(
+      appLagNote({
+        latestByApp,
+        rangeEnd: "2026-03-09",
+        asOf,
+        compare: { currentLabel: "3–9 Mar", compareLabel: "24 Feb–2 Mar" },
+      }),
+    ).toBe(
+      "Swiggy figures after 7 Mar haven't come in yet, so changes compare 3–9 Mar with 24 Feb–2 Mar.",
+    );
+  });
+
+  it("leaves a feed that went quiet long ago to the stale note, and names nobody when both match", () => {
+    expect(
+      appLagNote({
+        latestByApp: [
+          { app: "zomato", latest: "2026-03-20" },
+          { app: "swiggy", latest: "2026-03-01" },
+        ],
+        rangeEnd: "2026-03-20",
+        asOf: "2026-03-20",
+      }),
+    ).toBeUndefined();
+    expect(
+      appLagNote({
+        latestByApp: [
+          { app: "zomato", latest: "2026-03-07" },
+          { app: "swiggy", latest: "2026-03-07" },
+        ],
+        rangeEnd: "2026-03-09",
+        asOf,
+      }),
+    ).toBeUndefined();
   });
 });

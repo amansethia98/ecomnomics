@@ -1,4 +1,5 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
+import type { CSSProperties } from "react";
 import { payoutCalloutLine } from "./payout-estimate";
 
 /** One linked app's latest daily date and latest paid payout week, as ISO civil dates. */
@@ -54,15 +55,20 @@ function payoutPart(app: AppDataSpan, withYear: boolean): string {
   return `${app.name} ${formatOwnerDateRange(app.latestPaidWeek.from, app.latestPaidWeek.toInclusive, year)}${pending}`;
 }
 
+/** "Zomato 1 Dec · Swiggy 29 Nov": each app's newest daily-report day. The chip and the callout line both read this. */
+export function dailyReportsText(apps: readonly AppDataSpan[]): string {
+  const withYear = yearsForDaily(apps).length > 1;
+  return apps.map((app) => dailyPart(app, withYear)).join(" · ");
+}
+
 /** Plain-language data spans for every linked app. Names and dates come from `apps`, never from literals in this helper. */
 export function buildDataCallout(apps: readonly AppDataSpan[]): {
   metricsLine: string;
   payoutLine: string;
 } {
-  const dailyYear = yearsForDaily(apps).length > 1;
   const payoutYear = yearsForPayout(apps).length > 1;
   return {
-    metricsLine: `All metrics: data till ${apps.map((app) => dailyPart(app, dailyYear)).join(" · ")}`,
+    metricsLine: `All metrics: data till ${dailyReportsText(apps)}`,
     payoutLine: apps.some((app) => app.lastActualPayout !== undefined)
       ? payoutCalloutLine(
           apps.map((app) => ({
@@ -83,19 +89,33 @@ export function DataCallout({
   apps,
   showPayoutWeek = false,
   notes = [],
+  reserveLines = 0,
+  reserveLinesNarrow,
 }: {
   apps: readonly AppDataSpan[];
+  /**
+   * Lines the callout keeps free even when it has fewer (default none), so a note that comes
+   * and goes with the range, platform or compare never moves what is under it. On a phone the
+   * same lines wrap, so `reserveLinesNarrow` (default: the same) sets that count.
+   */
+  reserveLines?: number;
+  reserveLinesNarrow?: number;
   showPayoutWeek?: boolean;
   /** Extra plain lines, e.g. days left out of both periods. Empty strings are skipped. */
   notes?: readonly (string | undefined)[];
 }) {
-  if (apps.length === 0) return null;
+  // No app yet (a filter change waiting for its figures): keep the space, say nothing.
+  if (apps.length === 0 && reserveLines === 0) return null;
   const { metricsLine, payoutLine } = buildDataCallout(apps);
   const extra = notes.filter((note): note is string => Boolean(note));
+  const style = {
+    "--callout-lines": reserveLines,
+    "--callout-lines-narrow": reserveLinesNarrow ?? reserveLines,
+  } as CSSProperties;
   return (
-    <div className="owner-data-callout" data-testid="data-callout">
-      <p data-callout="metrics">{metricsLine}</p>
-      {showPayoutWeek ? <p data-callout="payout">{payoutLine}</p> : null}
+    <div className="owner-data-callout" data-testid="data-callout" style={style}>
+      {apps.length > 0 ? <p data-callout="metrics">{metricsLine}</p> : null}
+      {apps.length > 0 && showPayoutWeek ? <p data-callout="payout">{payoutLine}</p> : null}
       {extra.map((note) => (
         <p key={note} data-callout="note">
           {note}
