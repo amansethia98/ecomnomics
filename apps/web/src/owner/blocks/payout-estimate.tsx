@@ -83,15 +83,23 @@ export function lastActualLine(estimate: PayoutCardEstimate): string {
 }
 
 function confirmedSpan(estimate: PayoutCardEstimate): string {
-  const dated = estimate.lastActual.filter((item) => item.date);
-  if (estimate.confirmed === 0 || dated.length === 0 || !estimate.confirmedFrom) return "";
-  if (estimate.lastActual.length === 1 && dated[0]?.date) {
-    const to = dated[0].date;
-    return to >= estimate.confirmedFrom
-      ? ` (${formatOwnerDateRange(estimate.confirmedFrom, to, "never")})`
-      : "";
+  const spans = estimate.confirmedSpans ?? [];
+  if (estimate.confirmed === 0 || spans.length === 0) return "";
+  if (estimate.lastActual.length === 1 && spans[0]) {
+    return ` (${formatOwnerDateRange(spans[0].from, spans[0].to, "never")})`;
   }
-  return ` (${dated.map((item) => `${APP_NAME[item.app]} to ${day(item.date ?? "")}`).join(", ")})`;
+  return ` (${spans.map((item) => `${APP_NAME[item.app]} to ${day(item.to)}`).join(", ")})`;
+}
+
+/** One line per shown app that has no confirmed day in the range: "Swiggy: none confirmed in this range (last payout 21 Nov)". */
+export function noneConfirmedLines(estimate: PayoutCardEstimate): string[] {
+  const confirmedApps = new Set((estimate.confirmedSpans ?? []).map((item) => item.app));
+  return estimate.lastActual
+    .filter((item) => !confirmedApps.has(item.app))
+    .map(
+      (item) =>
+        `${APP_NAME[item.app]}: none confirmed in this range (${item.date ? `last payout ${day(item.date)}` : "no payout yet"})`,
+    );
 }
 
 /** The estimated days, per app when the apps estimate different days ("Zomato 30 Nov – 1 Dec · Swiggy 22 Nov – 1 Dec"). */
@@ -108,27 +116,38 @@ function estimatedSpan(estimate: PayoutCardEstimate): string {
   return ` (${formatOwnerDateRange(estimate.estimatedFrom, estimate.estimatedTo, "never")})`;
 }
 
+/** What a cross-cycle gap says: "Zomato took ₹10,355 less ad charge in its 23 – 29 Nov payout". */
+export function carryoverSentence(item: {
+  app: PayoutEstimateApp;
+  from: string;
+  to: string;
+  paise: number;
+}): string {
+  const span = formatOwnerDateRange(item.from, item.to, "never");
+  const amount = payoutRupees(Math.abs(item.paise));
+  return `${APP_NAME[item.app]} took ${amount} ${item.paise > 0 ? "less" : "more"} ad charge in its ${span} payout`;
+}
+
 /** Lines for cycles whose bank payment doesn't match orders minus ad invoices (max 3 shown). */
 export function carryoverLines(estimate: PayoutCardEstimate): string[] {
   const items = estimate.carryovers ?? [];
-  const lines = items.slice(0, 3).map((item) => {
-    const span = formatOwnerDateRange(item.from, item.to, "never");
-    const amount = payoutRupees(Math.abs(item.paise));
-    return item.paise > 0
-      ? `${APP_NAME[item.app]} paid ${amount} more than shown for ${span}: it took less ad charge from that payout than the ad invoices say. The rest isn't deducted in any payout we have yet.`
-      : `${APP_NAME[item.app]} paid ${amount} less than shown for ${span}: it also took ad charge billed for other days.`;
-  });
+  const lines = items
+    .slice(0, 3)
+    .map((item) => `${carryoverSentence(item)}. It isn't part of the figure above.`);
   if (items.length > 3) lines.push(`And ${items.length - 3} more payouts like this.`);
   return lines;
 }
 
-/** The accuracy note for a figure that fails the backtest. */
-export function accuracyNote(failing: readonly PayoutEstimateApp[]): string {
-  if (failing.includes("swiggy")) {
+/**
+ * The accuracy note for a figure that fails the backtest. The ~10% Swiggy ad-budget wording only
+ * goes on rows an ad change moves (Net Payout, Payout %, Total Deductions only).
+ */
+export function accuracyNote(failing: readonly PayoutEstimateApp[], adAffected: boolean): string {
+  if (adAffected && failing.includes("swiggy")) {
     return "Swiggy part can be off by up to ~10% if your Swiggy ad budget changed recently.";
   }
   const names = failing.map((app) => APP_NAME[app]).join(" and ");
-  return `${names} part can be off by more than our usual accuracy.`;
+  return `${names} part can be off by more than our usual accuracy, so it isn't shown as a number yet.`;
 }
 
 /**
@@ -141,6 +160,8 @@ export function payoutTooltip(options: {
   unit: PayoutUnit;
   /** e.g. "+2.2% vs last period", when the face doesn't show it. */
   change?: string | null;
+  /** True for Net Payout, Payout % and Total Deductions: the ~10% Swiggy ad-budget note applies. */
+  adAffected?: boolean;
 }): string {
   const { base, estimate, unit } = options;
   if (!estimate) return base;
@@ -157,8 +178,11 @@ export function payoutTooltip(options: {
     lines.push(
       `${what}${payoutRupees(estimate.confirmed)} confirmed${confirmedSpan(estimate)} + ${payoutRupees(estimate.estimated)} estimated${estimatedSpan(estimate)}${weeks}.`,
     );
+    lines.push(...noneConfirmedLines(estimate));
     lines.push(lastActualLine(estimate));
-    if (estimate.state === "not-in-yet") lines.push(accuracyNote(estimate.failing));
+    if (estimate.state === "not-in-yet") {
+      lines.push(accuracyNote(estimate.failing, options.adAffected ?? false));
+    }
     if (options.change) {
       lines.push(
         `Change: ${options.change}. Days are compared like-for-like: estimate with estimate, actual with actual.`,
@@ -213,6 +237,7 @@ export function PayoutMetric({
   estimate,
   emphasis,
   help,
+  adAffected,
 }: {
   label: string;
   value: number | null;
@@ -221,9 +246,11 @@ export function PayoutMetric({
   emphasis?: boolean;
   /** Help line for the hover text. */
   help?: string;
+  /** True for Net Payout, Payout % and Total Deductions: the ~10% Swiggy ad-budget note applies. */
+  adAffected?: boolean;
 }) {
   const face = payoutFace(estimate, value, unit);
-  const title = payoutTooltip({ base: help ?? label, estimate, unit });
+  const title = payoutTooltip({ base: help ?? label, estimate, unit, adAffected });
   return (
     <div data-payout-metric={label} title={title}>
       <div className="l">{label}</div>

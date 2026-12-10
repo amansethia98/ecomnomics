@@ -248,6 +248,14 @@
   line-clamp: 2;
   overflow-wrap: anywhere;
 }
+/* Six across, the longer names that say their source take up to three lines, the same in every card of the row. */
+@media (min-width: 701px) {
+  .owner-dash .g6 .card .t {
+    height: 4.05em;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}
 .owner-dash .card .i {
   position: absolute;
   top: 13px;
@@ -478,8 +486,19 @@
 .owner-dash .mg {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  gap: 20px 12px;
-  margin-top: 20px;
+  /* The rows between figures are the cells' own bottom padding, so each cell can share its
+     label / number / note rows with the cells beside it (subgrid, below). */
+  gap: 0 12px;
+  margin: 20px 0 -20px;
+}
+/* Every cell spans three shared rows (label, number, note), so the numbers in one row sit at the
+   same height however many lines each label wraps to, in any font. */
+.owner-dash .mg > * {
+  display: grid;
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  row-gap: 0;
+  padding-bottom: 20px;
 }
 .owner-dash .mg .l {
   font-size: 11px;
@@ -488,8 +507,9 @@
   font-weight: 600;
   text-transform: uppercase;
   line-height: 1.35;
-  /* Two lines whichever way the label wraps, so one app and two apps are the same height. */
-  min-height: 2.7em;
+  /* Three lines whichever way a name that says its source wraps, so every number in a row starts
+     at the same height (and one app and two apps are the same height). */
+  min-height: 4.05em;
 }
 .owner-dash .mg .n {
   font-size: 15px;
@@ -1127,10 +1147,13 @@
   }
   .owner-dash .mg {
     grid-template-columns: repeat(2, 1fr);
-    gap: 14px 12px;
+    gap: 0 12px;
   }
-  .owner-dash .mg .l {
-    min-height: 0;
+  .owner-dash .mg {
+    margin-bottom: -14px;
+  }
+  .owner-dash .mg > * {
+    padding-bottom: 14px;
   }
   .owner-dash .mg .n {
     margin-top: 4px;
@@ -1301,7 +1324,8 @@
   margin-bottom: 12px;
 }
 /* The Trends (i) on every page: the same ring as a card's (i), so it never reads as a stray dot. */
-.owner-dash .pt .week-i {
+.owner-dash .pt .week-i,
+.owner-dash .po-step .week-i {
   position: static;
   display: inline-flex;
   align-items: center;
@@ -1532,6 +1556,8 @@
   letter-spacing: -0.01em;
 }
 .owner-dash .mg .mg-est {
+  /* The note's own width counts when the columns are sized, so "Estimated ≈ ₹16,506" is never cut. */
+  min-width: min-content;
   font-size: 11px;
   color: #47605d;
   line-height: 17px;
@@ -1683,5 +1709,195 @@
 @media (max-width: 700px) {
   .owner-dash .ph-trends .ps {
     min-height: 4.2em;
+  }
+}
+
+/* Payouts: the Order Value to Net Payout list and the bank panel side by side; stacked on a phone.
+   Every row has a fixed height, so a value turning into "Not in yet" + "≈ ₹X" never moves a row. */
+.owner-dash .po-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 16px;
+  margin-top: 20px;
+}
+.owner-dash .po-pair > .panel {
+  margin-top: 0;
+}
+.owner-dash .po-steps {
+  margin-top: 14px;
+}
+.owner-dash .po-step {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.2fr) minmax(60px, 1fr) minmax(128px, auto);
+  gap: 12px;
+  align-items: center;
+  height: 50px;
+  border-top: 1px solid rgb(11 27 26 / 0.07);
+  font-size: 13px;
+  color: #2d4543;
+}
+.owner-dash .po-step .l {
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  position: relative;
+}
+.owner-dash .po-step .bar {
+  height: 8px;
+  border-radius: 5px;
+  background: rgb(11 27 26 / 0.06);
+  overflow: hidden;
+}
+.owner-dash .po-step .bar i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: #0a7a72;
+}
+.owner-dash .po-step .bar i.neg {
+  background: #c2410c;
+  opacity: 0.75;
+}
+.owner-dash .po-step .bar i.tot {
+  background: #0b5f59;
+}
+.owner-dash .po-step .vv {
+  text-align: right;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.owner-dash .po-step .v {
+  font-weight: 700;
+  color: #0b1b1a;
+  line-height: 1.25;
+  height: 1.25em;
+  white-space: nowrap;
+}
+.owner-dash .po-step .v.nyi {
+  color: #47605d;
+}
+.owner-dash .po-step .po-est {
+  font-size: 11px;
+  line-height: 15px;
+  height: 15px;
+  margin-top: 2px;
+}
+.owner-dash .po-step.po-total {
+  border-top: 1.5px solid rgb(11 27 26 / 0.16);
+}
+.owner-dash .po-step.po-total .v {
+  color: #0a7a72;
+  font-size: 15px;
+}
+.owner-dash .po-step.sel {
+  background: rgb(10 122 114 / 0.06);
+  border-radius: 8px;
+}
+/* Below the sum, muted: a note about the bank payments, never part of the total. */
+.owner-dash .po-carry {
+  min-height: 48px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgb(11 27 26 / 0.12);
+  font-size: 12px;
+  line-height: 1.4;
+  color: #6b817e;
+}
+.owner-dash .po-carry[data-empty] {
+  border-top-color: transparent;
+}
+.owner-dash .po-carry-line + .po-carry-line {
+  margin-top: 2px;
+}
+.owner-dash .po-empty {
+  margin-top: 18px;
+  font-size: 13px;
+  color: #47605d;
+}
+.owner-dash .po-bank {
+  margin-top: 14px;
+}
+.owner-dash .po-brow {
+  display: grid;
+  grid-template-columns: 52px auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  border-top: 1px solid rgb(11 27 26 / 0.07);
+  font-size: 12.5px;
+  color: #2d4543;
+}
+.owner-dash .po-brow .d {
+  font-weight: 600;
+}
+.owner-dash .po-brow .c {
+  color: #47605d;
+  line-height: 1.35;
+}
+.owner-dash .po-brow .a {
+  font-weight: 700;
+  color: #0b1b1a;
+  text-align: right;
+  white-space: nowrap;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+.owner-dash .po-brow.po-btotal {
+  border-top: 1.5px solid rgb(11 27 26 / 0.16);
+}
+.owner-dash [data-testid="payouts-by-platform"] .mg {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+/* Three lines for a name that says its source, whichever way it wraps, so one app and two apps are the same height. */
+.owner-dash [data-testid="payouts-by-platform"] .mg .l {
+  min-height: 4.05em;
+}
+/* Two fixed lines, so "Estimated ≈ ₹X" wraps inside its column instead of spilling out, at the same height for every state. */
+.owner-dash [data-testid="payouts-by-platform"] .mg .mg-est {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 0 6px;
+  white-space: normal;
+  height: 34px;
+  overflow: hidden;
+}
+@media (max-width: 980px) {
+  .owner-dash .po-pair {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 700px) {
+  .owner-dash .po-step {
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: 52px;
+  }
+  .owner-dash .po-step .bar {
+    display: none;
+  }
+  .owner-dash .po-brow {
+    grid-template-columns: 46px auto minmax(0, 1fr);
+    grid-template-areas: "d p a" "c c c";
+    padding: 6px 0;
+  }
+  .owner-dash .po-brow .d {
+    grid-area: d;
+  }
+  .owner-dash .po-brow .pill {
+    grid-area: p;
+    justify-self: start;
+  }
+  .owner-dash .po-brow .a {
+    grid-area: a;
+    justify-self: end;
+  }
+  .owner-dash .po-brow .c {
+    grid-area: c;
+  }
+  .owner-dash [data-testid="payouts-by-platform"] .mg {
+    grid-template-columns: repeat(2, 1fr);
   }
 }

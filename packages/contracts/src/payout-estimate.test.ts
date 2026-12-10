@@ -165,22 +165,22 @@ describe("adSpendCard", () => {
     const z = adBlock("zomato", 1_000);
     const sw = adBlock("swiggy", 400);
     expect(adSpendCard([z])).toMatchObject({
-      label: "Ad Spend (Zomato)",
+      label: "Zomato Ad Spend (daily report)",
       value: 1_000,
       previous: 500,
     });
     expect(adSpendCard([sw])).toMatchObject({
-      label: "Ad Spend (Swiggy)",
+      label: "Ads Charged (payout)",
       value: 400,
       previous: 200,
     });
     expect(adSpendCard([z, sw])).toMatchObject({
-      label: "Ad Spend (Both Apps)",
+      label: "Ad Spend (daily report + payout)",
       value: 1_400,
       previous: 700,
     });
     expect(adSpendCard([z]).tooltip).not.toContain("Swiggy's weekly ad charge (from");
-    expect(adSpendCard([sw]).tooltip).toContain("Swiggy");
+    expect(adSpendCard([sw]).tooltip).toContain("payout files");
     expect(adSpendCard([]).value).toBeNull();
   });
 

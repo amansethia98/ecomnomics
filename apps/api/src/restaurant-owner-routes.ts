@@ -11,6 +11,7 @@ import {
   OwnerToplineQuerySchema,
   overviewLiveEnabled,
   ownerMetricsErrorMessage,
+  PAYOUTS_LIVE_OFF_CODE,
   TOPLINE_LIVE_OFF_CODE,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -28,6 +29,7 @@ import {
   readOwnerMetricsForMember,
   readOwnerProfileForMember,
   readPaymentsForMember,
+  readPayoutsForMember,
   readRatingsForMember,
   readToplineForMember,
   saveLicenceForMember,
@@ -288,6 +290,37 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
       });
       const today = options.overviewToday?.();
       const result = await readToplineForMember(
+        options.prisma,
+        session.userId,
+        restaurantId,
+        query,
+        ...(today ? [today] : []),
+      );
+      return c.json(result);
+    } catch (error) {
+      return ownerFailure(c, error);
+    }
+  });
+  // Payouts shares the live switch and the query with Overview: one date picker, one timeline.
+  app.get("/api/v1/restaurants/:restaurantId/payouts", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    if (!overviewLiveEnabled(options.overviewLiveRestaurants, restaurantId)) {
+      return ownerError(c, 409, PAYOUTS_LIVE_OFF_CODE, "Live Payouts is not switched on yet.");
+    }
+    try {
+      const query = OwnerOverviewQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+        preset: c.req.query("preset"),
+        from: c.req.query("from"),
+        toInclusive: c.req.query("toInclusive"),
+        compare: c.req.query("compare"),
+        grain: c.req.query("grain"),
+      });
+      const today = options.overviewToday?.();
+      const result = await readPayoutsForMember(
         options.prisma,
         session.userId,
         restaurantId,

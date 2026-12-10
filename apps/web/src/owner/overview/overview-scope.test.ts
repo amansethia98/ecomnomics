@@ -1,3 +1,4 @@
+import { shownPaise } from "@rakazo/contracts";
 import { expect, it } from "vitest";
 import { overviewFixture } from "./overview-fixture";
 import { aovPaise, formatCardValue, payoutPct } from "./overview-model";
@@ -14,12 +15,15 @@ it("scopes every card and the daily series to one app, and rebuilds AOV and payo
   expect(scoped.platforms.map((item) => item.platform)).toEqual(["zomato"]);
   const z = data.platforms.find((item) => item.platform === "zomato");
   const cards = byKey(scoped.cards);
-  expect(cards.sales?.value).toBe(z?.salesPaise);
+  expect(cards.sales?.value).toBe(shownPaise(z!.salesPaise));
   expect(cards.orders?.value).toBe(z?.orders);
-  expect(cards.aov?.value).toBe(aovPaise(z!.salesPaise, z!.orders));
+  expect(cards.aov?.value).toBe(aovPaise(shownPaise(z!.salesPaise), z!.orders));
   expect(cards.aov?.value).not.toBe(data.cards.find((card) => card.key === "aov")?.value);
-  expect(cards.payout_pct?.value).toBe(payoutPct(z!.netPayoutPaise, z!.grossSalesPaise));
-  expect(cards.net_payout?.value).toBe(z?.netPayoutPaise);
+  expect(cards.payout_pct?.value).toBeCloseTo(
+    payoutPct(z!.netPayoutPaise, z!.grossSalesPaise) ?? 0,
+    3,
+  );
+  expect(cards.net_payout?.value).toBe(shownPaise(z!.netPayoutPaise));
   expect(scoped.daily.every((point) => point.salesPaise === point.zomato.salesPaise)).toBe(true);
   expect(scoped.daily.reduce((sum, point) => sum + point.salesPaise, 0)).toBe(z?.salesPaise);
   expect(scoped.apps).toEqual([
@@ -60,8 +64,9 @@ it("hides Outlets in the label at one outlet and scopes a 3-outlet fixture", () 
   expect(byKey(all.cards).sales?.value).toBe(byKey(one.cards).sales?.value);
   const salt = scopeOverview(three, { platform: "all", outletIds: ["outlet-salt-lake"] });
   expect(salt.outletLabel).toBe("Salt Lake");
+  // Both is the sum of each app's shown (whole-rupee) figure.
   expect(salt.cards.find((card) => card.key === "sales")?.value).toBe(
-    Math.round((17_771_300 * 5) / 10),
+    shownPaise(Math.round((10_237_300 * 5) / 10)) + shownPaise(Math.round((7_534_000 * 5) / 10)),
   );
   const two = scopeOverview(three, {
     platform: "all",
@@ -69,14 +74,14 @@ it("hides Outlets in the label at one outlet and scopes a 3-outlet fixture", () 
   });
   expect(two.outletLabel).toBe("2 of 3 outlets");
   expect(two.cards.find((card) => card.key === "sales")?.value).toBe(
-    Math.round((17_771_300 * 8) / 10),
+    shownPaise(Math.round((10_237_300 * 8) / 10)) + shownPaise(Math.round((7_534_000 * 8) / 10)),
   );
   const zomatoSalt = scopeOverview(three, { platform: "zomato", outletIds: ["outlet-salt-lake"] });
   const zSales = Math.round((10_237_300 * 5) / 10);
   const zOrders = Math.round((207 * 5) / 10);
-  expect(zomatoSalt.cards.find((card) => card.key === "sales")?.value).toBe(zSales);
+  expect(zomatoSalt.cards.find((card) => card.key === "sales")?.value).toBe(shownPaise(zSales));
   expect(zomatoSalt.cards.find((card) => card.key === "aov")?.value).toBe(
-    aovPaise(zSales, zOrders),
+    aovPaise(shownPaise(zSales), zOrders),
   );
 });
 
@@ -179,8 +184,11 @@ it("labels and values the Ad Spend card for the app shown", () => {
   const swiggy = data.platforms.find((block) => block.platform === "swiggy");
   const live = (platform: "all" | "zomato" | "swiggy") =>
     byKey(scopeOverview(data, { platform, outletIds: null }, { live: true }).cards).ad_spend;
-  expect(live("zomato")).toMatchObject({ label: "Ad Spend (Zomato)", value: zomato?.adsPaise });
-  expect(live("swiggy")).toMatchObject({ label: "Ad Spend (Swiggy)", value: swiggy?.adsPaise });
+  expect(live("zomato")).toMatchObject({
+    label: "Zomato Ad Spend (daily report)",
+    value: zomato?.adsPaise,
+  });
+  expect(live("swiggy")).toMatchObject({ label: "Ads Charged (payout)", value: swiggy?.adsPaise });
   // Both apps (a live server response is shown as it came, so rebuild from the blocks).
   const both = scopeOverview(
     { ...data, platforms: data.platforms },
@@ -189,5 +197,5 @@ it("labels and values the Ad Spend card for the app shown", () => {
       live: true,
     },
   );
-  expect(byKey(both.cards).ad_spend?.label).toMatch(/^Ad Spend/);
+  expect(byKey(both.cards).ad_spend?.label).toMatch(/Ad Spend|Ads Charged/);
 });

@@ -65,7 +65,7 @@ const OwnerBlocksPage = import.meta.env.DEV
   : null;
 const OWNER_BLOCKS_PATH = "/owner-blocks";
 /**
- * The dev-only Overview and Topline pages are also kept in a production build made for the
+ * The dev-only Overview, Topline and Payouts pages are also kept in a production build made for the
  * read-only snapshot preview (VITE_OWNER_PREVIEW_RESTAURANT set at build time). Without it a
  * production build drops them, as before.
  */
@@ -78,6 +78,10 @@ const OwnerToplinePage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/topline/topline-page").then((module) => module.default))
   : null;
 const OWNER_TOPLINE_PATH = "/owner-topline";
+const OwnerPayoutsPage = PREVIEW_PAGES
+  ? lazyComponent(() => import("./owner/payouts/payouts-page").then((module) => module.default))
+  : null;
+const OWNER_PAYOUTS_PATH = "/owner-payouts";
 
 const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
@@ -140,6 +144,10 @@ export function App() {
           ) : OwnerToplinePage && window.location.pathname === OWNER_TOPLINE_PATH ? (
             <Suspense fallback={<PageLoading />}>
               <OwnerToplinePage />
+            </Suspense>
+          ) : OwnerPayoutsPage && window.location.pathname === OWNER_PAYOUTS_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerPayoutsPage />
             </Suspense>
           ) : (
             <SessionApp />

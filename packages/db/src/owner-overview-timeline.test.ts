@@ -190,9 +190,9 @@ describe("the Ad Spend card follows the filter", () => {
     const zomato = assemble("last_7", "zomato", "on");
     const swiggy = assemble("last_7", "swiggy", "on");
     const both = assemble("last_7", "all", "on");
-    expect(card(zomato, "ad_spend")?.label).toBe("Ad Spend (Zomato)");
-    expect(card(swiggy, "ad_spend")?.label).toBe("Ad Spend (Swiggy)");
-    expect(card(both, "ad_spend")?.label).toBe("Ad Spend (Both Apps)");
+    expect(card(zomato, "ad_spend")?.label).toBe("Zomato Ad Spend (daily report)");
+    expect(card(swiggy, "ad_spend")?.label).toBe("Ads Charged (payout)");
+    expect(card(both, "ad_spend")?.label).toBe("Ad Spend (daily report + payout)");
     const zomatoAds = block(zomato, "zomato")?.adsPaise ?? 0;
     const swiggyAds = block(swiggy, "swiggy")?.adsPaise ?? 0;
     expect(card(zomato, "ad_spend")?.value).toBe(zomatoAds);

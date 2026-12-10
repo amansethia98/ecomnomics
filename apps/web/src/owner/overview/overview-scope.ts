@@ -1,5 +1,5 @@
 import type { PayoutCardMetric, PayoutEstimateBlock, PayoutSplit } from "@rakazo/contracts";
-import { adSpendCard, payoutCard } from "@rakazo/contracts";
+import { adSpendCard, payoutCard, shownPaise } from "@rakazo/contracts";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { OUTLET_WEIGHTS } from "./overview-fixture";
 import { platformOnlyLabel } from "./overview-labels";
@@ -42,6 +42,7 @@ function scaleParts(
     cancelled_payout: scaleSplit(parts.cancelled_payout, num, den),
     order_value: scaleSplit(parts.order_value, num, den),
     ads: scaleSplit(parts.ads, num, den),
+    discounts: scaleSplit(parts.discounts, num, den),
   };
 }
 
@@ -52,7 +53,7 @@ function payoutCardFrom(
 ): OverviewCard | null {
   const metric = PAYOUT_CARD_METRIC[template.key];
   if (!metric || !blocks.some((block) => block.payoutEstimate)) return null;
-  const result = payoutCard(metric, blocks);
+  const result = payoutCard(metric, blocks, { shown: true });
   const { empty: _empty, waiting: _waiting, ...rest } = template;
   return { ...rest, value: result.value, previous: result.previous, estimate: result.estimate };
 }
@@ -66,7 +67,7 @@ function adSpendFrom(
   shown: readonly PlatformBlock[],
   all: readonly PlatformBlock[],
 ): OverviewCard {
-  const result = adSpendCard(shown);
+  const result = adSpendCard(shown, { shown: true });
   const names = shown.length > 0 ? result : adSpendCard(all);
   const { estimate: _estimate, empty: _empty, waiting: _waiting, ...rest } = template;
   return {
@@ -209,15 +210,21 @@ function scalePlatform(block: PlatformBlock, num: number, den: number): Platform
   };
 }
 
+/** Money adds up as each app's shown (whole-rupee) figure, so Both is exactly Zomato + Swiggy. */
+function addShown(key: string, value: number): number {
+  return key.endsWith("Paise") ? shownPaise(value) : value;
+}
+
 function sum(blocks: readonly PlatformBlock[], key: keyof PlatformBlock): number {
   return blocks.reduce(
-    (total, block) => total + (typeof block[key] === "number" ? Number(block[key]) : 0),
+    (total, block) =>
+      total + (typeof block[key] === "number" ? addShown(key, Number(block[key])) : 0),
     0,
   );
 }
 
 function sumPrev(blocks: readonly PlatformBlock[], key: keyof PlatformBlock["previous"]): number {
-  return blocks.reduce((total, block) => total + block.previous[key], 0);
+  return blocks.reduce((total, block) => total + addShown(key, block.previous[key]), 0);
 }
 
 function cardsFromPlatforms(

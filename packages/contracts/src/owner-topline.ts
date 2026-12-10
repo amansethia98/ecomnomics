@@ -7,6 +7,8 @@
  * Max, Min, Median and the packaging cards come from payout order rows, so they only show when
  * every day of the chosen range is covered by settled payout files.
  */
+
+import { OWNER_FIGURES } from "./owner-figures.js";
 import type { OverviewOutlet, OverviewPoint, OwnerOverviewQuery } from "./owner-overview.js";
 import { OwnerOverviewQuerySchema } from "./owner-overview.js";
 
@@ -37,70 +39,67 @@ export const TOPLINE_CARD_DEFS: ReadonlyArray<{
 }> = [
   {
     key: "gov",
-    label: "Gross Order Value",
+    label: OWNER_FIGURES.gov.label,
     short: "Gross Order Value",
     kind: "estimate",
     unit: "paise",
-    tooltip:
-      "An estimate from the daily reports: net sales plus discounts, for delivered orders. The exact figure comes from payout files, which arrive about a week later.",
+    tooltip: OWNER_FIGURES.gov.info,
   },
   {
     key: "orders",
-    label: "Total Orders",
+    label: OWNER_FIGURES.orders.label,
     short: "Total Orders",
     kind: "daily",
     unit: "count",
-    tooltip: "Delivered orders from the daily reports.",
+    tooltip: OWNER_FIGURES.orders.info,
   },
   {
     key: "aov",
-    label: "Average Order Value",
+    label: OWNER_FIGURES.aov_gov.label,
     short: "AOV",
     kind: "estimate",
     unit: "paise",
-    tooltip: "The Gross Order Value estimate divided by delivered orders.",
+    tooltip: OWNER_FIGURES.aov_gov.info,
   },
   {
     key: "max",
-    label: "Max Order Value",
+    label: OWNER_FIGURES.max_order.label,
     short: "Max",
     kind: "order",
     unit: "paise",
-    tooltip: "The biggest single delivered order in this range, from the payout files.",
+    tooltip: OWNER_FIGURES.max_order.info,
   },
   {
     key: "min",
-    label: "Min Order Value",
+    label: OWNER_FIGURES.min_order.label,
     short: "Min",
     kind: "order",
     unit: "paise",
-    tooltip: "The smallest single delivered order in this range, from the payout files.",
+    tooltip: OWNER_FIGURES.min_order.info,
   },
   {
     key: "median",
-    label: "Median Order Value",
+    label: OWNER_FIGURES.median_order.label,
     short: "Median",
     kind: "order",
     unit: "paise",
-    tooltip:
-      "The middle delivered order in this range, from the payout files: half the orders were bigger, half smaller.",
+    tooltip: OWNER_FIGURES.median_order.info,
   },
   {
     key: "packaging",
-    label: "Total Packaging",
+    label: OWNER_FIGURES.packaging.label,
     short: "packaging",
     kind: "order",
     unit: "paise",
-    tooltip: "Packaging charges on delivered orders in this range, from the payout files.",
+    tooltip: OWNER_FIGURES.packaging.info,
   },
   {
     key: "packaging_pct",
-    label: "Packaging % of Item Total",
+    label: OWNER_FIGURES.packaging_pct.label,
     short: "packaging %",
     kind: "order",
     unit: "pct",
-    tooltip:
-      "Packaging charges as a share of the item total (the order value before packaging) on delivered orders, from the payout files.",
+    tooltip: OWNER_FIGURES.packaging_pct.info,
   },
 ];
 
