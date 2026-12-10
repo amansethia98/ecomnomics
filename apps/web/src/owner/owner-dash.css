@@ -1448,6 +1448,56 @@
   border: 0;
 }
 
+/* Payout estimate pattern (blocks/payout-estimate.tsx): the second line under a payout value
+   always takes the same reserved slot, so heights never change with or without it. */
+.owner-dash .card .v.nyi {
+  color: #47605d;
+}
+/* A fixed line box, so "Not in yet" and a rupee figure (which may come from a fallback font)
+   take the same height and the second line stays level across the row. */
+.owner-dash .card .v {
+  line-height: 1.25;
+  height: 1.25em;
+}
+.owner-dash .est-tag {
+  display: inline-block;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 15px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgb(217 119 6 / 0.35);
+  background: rgb(217 119 6 / 0.1);
+  color: #92400e;
+  vertical-align: top;
+}
+.owner-dash .est-line {
+  color: #47605d;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* The narrow six-up cards: a touch smaller so "Estimated ≈ ₹12,34,567" still fits on one line. */
+.owner-dash .g6 .card .ch.est-line .est-text,
+.owner-dash .g5 .card .ch.est-line .est-text {
+  font-size: 10.5px;
+  letter-spacing: -0.01em;
+}
+.owner-dash .mg .mg-est {
+  font-size: 11px;
+  color: #47605d;
+  line-height: 17px;
+  height: 17px;
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owner-info-tooltip {
+  white-space: pre-line;
+}
+
 /* Topline: values keep one height, so "Not in yet" and a hidden-card note never change a row. */
 .owner-dash .tl-grid .card .v {
   height: 33px;

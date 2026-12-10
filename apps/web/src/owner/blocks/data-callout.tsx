@@ -1,4 +1,5 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
+import { payoutCalloutLine } from "./payout-estimate";
 
 /** One linked app's latest daily date and latest paid payout week, as ISO civil dates. */
 export type AppDataSpan = {
@@ -7,6 +8,10 @@ export type AppDataSpan = {
   latestPaidWeek?: { from: string; toInclusive: string } | null;
   /** A newer payout week that is out but not paid yet. Named, never summed. */
   pendingWeek?: { from: string; toInclusive: string } | null;
+  /** Kind H pages: newest settled payout day. When set (even null), line 2 uses the estimate wording. */
+  lastActualPayout?: string | null;
+  /** Some shown days of this app are estimated. */
+  payoutEstimated?: boolean;
 };
 
 function yearOf(iso: string): number {
@@ -58,7 +63,15 @@ export function buildDataCallout(apps: readonly AppDataSpan[]): {
   const payoutYear = yearsForPayout(apps).length > 1;
   return {
     metricsLine: `All metrics: data till ${apps.map((app) => dailyPart(app, dailyYear)).join(" · ")}`,
-    payoutLine: `Payout metrics: latest paid week ${apps.map((app) => payoutPart(app, payoutYear)).join(" · ")}`,
+    payoutLine: apps.some((app) => app.lastActualPayout !== undefined)
+      ? payoutCalloutLine(
+          apps.map((app) => ({
+            name: app.name,
+            lastActual: app.lastActualPayout ?? null,
+            estimated: Boolean(app.payoutEstimated),
+          })),
+        )
+      : `Payout metrics: latest paid week ${apps.map((app) => payoutPart(app, payoutYear)).join(" · ")}`,
   };
 }
 

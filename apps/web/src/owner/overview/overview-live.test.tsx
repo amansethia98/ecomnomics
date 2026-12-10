@@ -181,7 +181,8 @@ it("keeps the sidebar when the figures fail to load", async () => {
 });
 
 it("shows a card's change the same way as the fixture: arrow follows the sign, colour from good or bad", async () => {
-  const fixture = overviewFixture();
+  // A fully settled range: estimated cards carry their change in the (i) instead.
+  const fixture = overviewFixture({ settled: true });
   const { host } = await mount(async () => new Response(JSON.stringify(fixture), { status: 200 }));
   for (const card of fixture.cards) {
     const line = host.querySelector(`[data-card='${card.key}'] .ch`)?.textContent ?? "";

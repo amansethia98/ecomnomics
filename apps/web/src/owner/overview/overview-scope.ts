@@ -1,3 +1,5 @@
+import type { PayoutCardMetric, PayoutEstimateBlock, PayoutSplit } from "@rakazo/contracts";
+import { adSpendCard, payoutCard } from "@rakazo/contracts";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { OUTLET_WEIGHTS } from "./overview-fixture";
 import { platformOnlyLabel } from "./overview-labels";
@@ -11,6 +13,71 @@ import type {
   PlatformSeries,
 } from "./overview-model";
 import { aovPaise, payoutPct } from "./overview-model";
+
+/** Payout cards and the kind H metric each one shows. */
+const PAYOUT_CARD_METRIC: Partial<Record<OverviewCard["key"], PayoutCardMetric>> = {
+  net_payout: "net_payout",
+  platform_charges: "platform_charges",
+  refunds: "refunds",
+  cancelled_payout: "cancelled_payout",
+  payout_pct: "payout_pct",
+};
+
+function scaleSplit(split: PayoutSplit, num: number, den: number): PayoutSplit {
+  return {
+    confirmed: scale(split.confirmed, num, den),
+    estimated: scale(split.estimated, num, den),
+  };
+}
+
+function scaleParts(
+  parts: PayoutEstimateBlock["current"],
+  num: number,
+  den: number,
+): PayoutEstimateBlock["current"] {
+  return {
+    net_payout: scaleSplit(parts.net_payout, num, den),
+    platform_charges: scaleSplit(parts.platform_charges, num, den),
+    refunds: scaleSplit(parts.refunds, num, den),
+    cancelled_payout: scaleSplit(parts.cancelled_payout, num, den),
+    order_value: scaleSplit(parts.order_value, num, den),
+    ads: scaleSplit(parts.ads, num, den),
+  };
+}
+
+/** A payout card rebuilt from the shown platforms (kind H), or null when no block carries parts. */
+function payoutCardFrom(
+  template: OverviewCard,
+  blocks: readonly PlatformBlock[],
+): OverviewCard | null {
+  const metric = PAYOUT_CARD_METRIC[template.key];
+  if (!metric || !blocks.some((block) => block.payoutEstimate)) return null;
+  const result = payoutCard(metric, blocks);
+  const { empty: _empty, waiting: _waiting, ...rest } = template;
+  return { ...rest, value: result.value, previous: result.previous, estimate: result.estimate };
+}
+
+/**
+ * The Ad Spend card for the shown apps: label, help line and value cover the same apps.
+ * `shown` are the blocks with data; `all` are the selected blocks (they name the card when none has data).
+ */
+function adSpendFrom(
+  template: OverviewCard,
+  shown: readonly PlatformBlock[],
+  all: readonly PlatformBlock[],
+): OverviewCard {
+  const result = adSpendCard(shown);
+  const names = shown.length > 0 ? result : adSpendCard(all);
+  const { estimate: _estimate, empty: _empty, waiting: _waiting, ...rest } = template;
+  return {
+    ...rest,
+    label: names.label,
+    tooltip: names.tooltip,
+    value: result.value,
+    previous: result.previous,
+    ...(result.estimate ? { estimate: result.estimate } : {}),
+  };
+}
 
 export type OverviewPlatformFilter = "all" | "zomato" | "swiggy";
 
@@ -128,6 +195,17 @@ function scalePlatform(block: PlatformBlock, num: number, den: number): Platform
     grossSalesPaise,
     payoutPct: payoutPct(netPayoutPaise, grossSalesPaise) ?? 0,
     previous,
+    ...(block.payoutEstimate
+      ? {
+          payoutEstimate: {
+            ...block.payoutEstimate,
+            current: scaleParts(block.payoutEstimate.current, num, den),
+            previous: block.payoutEstimate.previous
+              ? scaleParts(block.payoutEstimate.previous, num, den)
+              : null,
+          },
+        }
+      : {}),
   };
 }
 
@@ -155,25 +233,11 @@ function cardsFromPlatforms(
   const ordersPrev = sumPrev(blocks, "orders");
   const net = sum(blocks, "netPayoutPaise");
   const netPrev = sumPrev(blocks, "netPayoutPaise");
-  const ads =
-    platform === "swiggy"
-      ? sum(blocks, "adsPaise")
-      : platform === "zomato"
-        ? sum(blocks, "adsPaise")
-        : (blocks.find((item) => item.platform === "zomato")?.adsPaise ?? sum(blocks, "adsPaise"));
-  const adsPrev =
-    platform === "swiggy"
-      ? sumPrev(blocks, "adsPaise")
-      : platform === "zomato"
-        ? sumPrev(blocks, "adsPaise")
-        : (blocks.find((item) => item.platform === "zomato")?.previous.adsPaise ??
-          sumPrev(blocks, "adsPaise"));
   const values: Record<string, { value: number | null; previous: number | null }> = {
     sales: { value: sales, previous: salesPrev },
     orders: { value: orders, previous: ordersPrev },
     aov: { value: aovPaise(sales, orders), previous: aovPaise(salesPrev, ordersPrev) },
     net_payout: { value: net, previous: netPrev },
-    ad_spend: { value: ads, previous: adsPrev },
     platform_charges: {
       value: sum(blocks, "chargesPaise"),
       previous: sumPrev(blocks, "chargesPaise"),
@@ -193,6 +257,14 @@ function cardsFromPlatforms(
     },
   };
   return templates.map((card) => {
+    if (card.key === "ad_spend") {
+      // The approved made-up page keeps Zomato's daily ad spend for All; each app filter is its own.
+      const shown =
+        platform === "all" ? blocks.filter((block) => block.platform === "zomato") : blocks;
+      return adSpendFrom(card, shown, blocks);
+    }
+    const payout = payoutCardFrom(card, blocks);
+    if (payout) return payout;
     if (card.empty) return card;
     const next = values[card.key];
     return next ? { ...card, value: next.value, previous: next.previous } : card;
@@ -216,6 +288,11 @@ function liveCardsFromPlatforms(
   return templates.map((template, index) => {
     const fromDaily = computed[index] ?? template;
     const fromWeek = weekly[index] ?? template;
+    if (template.key === "ad_spend") {
+      return adSpendFrom(template, daily, blocks);
+    }
+    const payout = payoutCardFrom(template, blocks);
+    if (payout) return payout;
     if (template.basis === "week") {
       if (paid.length === 0) {
         return { ...template, value: null, previous: null, empty: "no-payout", waiting: true };
@@ -223,14 +300,9 @@ function liveCardsFromPlatforms(
       const { empty: _empty, ...rest } = template;
       return { ...rest, value: fromWeek.value, previous: fromWeek.previous };
     }
-    if (daily.length === 0) return { ...template, value: null, previous: null };
-    if (
-      template.key === "ad_spend" &&
-      platform === "all" &&
-      !daily.some((b) => b.platform === "zomato")
-    ) {
-      return { ...template, value: null, previous: null };
-    }
+    // Nothing to show yet (e.g. the app just switched and its figures are still loading): a
+    // plain dash, never the old figures' "Not in yet" or estimate line.
+    if (daily.length === 0) return { ...withoutEstimate(template), value: null, previous: null };
     return fromDaily;
   });
 }
@@ -256,6 +328,12 @@ export function appsFromPlatforms(platforms: readonly PlatformBlock[]): AppDataS
     latestDaily: item.latestDaily,
     latestPaidWeek: item.latestPaidWeek,
     ...(item.pendingWeek ? { pendingWeek: item.pendingWeek } : {}),
+    ...(item.payoutEstimate !== undefined
+      ? {
+          lastActualPayout: item.payoutEstimate?.lastActual ?? null,
+          payoutEstimated: (item.payoutEstimate?.estimatedDays ?? 0) > 0,
+        }
+      : {}),
   }));
 }
 
@@ -277,6 +355,9 @@ export function scopeOverview(
   // Live data is already scoped to the selected outlets by the server: never scale it.
   const { num, den } = live ? { num: 1, den: 1 } : outletShare(data.outlets, filter.outletIds);
   const noneSelected = live && filter.outletIds !== null && filter.outletIds.length === 0;
+  // Made-up data with no outlet picked scales to zero; payout figures then have nothing to
+  // estimate from, so they show "—" like a live page with no outlet picked.
+  const noPayoutScope = !live && num === 0;
   const scaled = live
     ? data.platforms
     : data.platforms.map((block) => scalePlatform(block, num, den));
@@ -285,14 +366,14 @@ export function scopeOverview(
       ? scaled
       : scaled.filter((block) => block.platform === filter.platform);
   // No outlet picked (live): keep the layout, show "—" in every figure.
-  const platforms = noneSelected
-    ? picked.map((block) => ({
-        ...block,
-        latestDaily: null,
-        latestPaidWeek: null,
-        pendingWeek: null,
-      }))
-    : picked;
+  const platforms =
+    noneSelected || noPayoutScope
+      ? picked.map((block) => ({
+          ...block,
+          ...(noneSelected ? { latestDaily: null, latestPaidWeek: null, pendingWeek: null } : {}),
+          payoutEstimate: null,
+        }))
+      : picked;
   const scaleSeries = (point: OverviewPoint) =>
     filterOutletParts(pickPoint(scalePoint(point, num, den), filter.platform), filter.outletIds);
   const series = (points: readonly OverviewPoint[]) =>
@@ -302,10 +383,18 @@ export function scopeOverview(
   const historyDaily = series(data.historyDaily ?? data.daily);
   const unfiltered = filter.platform === "all" && num === den;
   const cards = noneSelected
-    ? data.cards.map((card) => ({ ...card, value: null, previous: null }))
+    ? data.cards.map(({ estimate: _estimate, ...card }) => ({
+        ...card,
+        value: null,
+        previous: null,
+      }))
     : unfiltered
       ? data.cards
-      : cardsFromPlatforms(data.cards, platforms, filter.platform, live);
+      : cardsFromPlatforms(data.cards, platforms, filter.platform, live).map((card) =>
+          noPayoutScope && card.key in PAYOUT_CARD_METRIC
+            ? { ...withoutEstimate(card), value: null, previous: null }
+            : card,
+        );
   return {
     cards,
     platforms,
@@ -314,6 +403,11 @@ export function scopeOverview(
     historyDaily,
     outletLabel: outletScopeLabel(data.outlets, filter.outletIds),
     platformLabel: platformOnlyLabel(filter.platform),
-    apps: appsFromPlatforms(noneSelected ? picked : platforms),
+    apps: appsFromPlatforms(noneSelected || noPayoutScope ? picked : platforms),
   };
+}
+
+function withoutEstimate(card: OverviewCard): OverviewCard {
+  const { estimate: _estimate, ...rest } = card;
+  return rest;
 }

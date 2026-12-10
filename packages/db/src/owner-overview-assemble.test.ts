@@ -278,7 +278,7 @@ describe("overviewScopedWindow", () => {
     platform: "all" as const,
   };
 
-  it("includes Zomato's latest days in the Zomato-only window when Swiggy lags", () => {
+  it("keeps the Zomato-only window on the shared timeline when Swiggy lags", () => {
     const zomato = overviewScopedWindow(
       { ...base, platform: "zomato" },
       "2026-03-10",
@@ -286,11 +286,14 @@ describe("overviewScopedWindow", () => {
       ["a"],
       spans,
     );
-    expect(zomato.asOf).toBe("2026-03-09");
+    // Zomato has 8–9 Mar, but an app filter is only a slice of the same dates: the window ends
+    // where Both ends, so Zomato + Swiggy always add up to Both.
+    expect(zomato.asOf).toBe("2026-03-07");
     expect(zomato.apps).toEqual(["zomato"]);
-    expect(zomato.spans.map((span) => span.platform)).toEqual(["zomato"]);
-    // Facts, compare, and payout lookback all start from this asOf, so 8–9 Mar are in the window.
-    expect(zomato.from <= "2026-03-03").toBe(true);
+    expect(zomato.allApps).toEqual(["zomato", "swiggy"]);
+    expect(zomato.spans.map((span) => span.platform)).toEqual(["zomato", "swiggy"]);
+    const both = overviewScopedWindow(base, "2026-03-10", outlets, ["a"], spans);
+    expect(zomato.from).toBe(both.from);
   });
 
   it("keeps Both on the earlier live feed, so the window still ends at Swiggy", () => {

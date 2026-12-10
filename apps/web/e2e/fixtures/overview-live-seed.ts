@@ -200,6 +200,32 @@ export async function seedOverviewRestaurant(
               ? Math.round(gross * (platform === "zomato" ? 0.445 : 0.36))
               : null,
           });
+          if (!paid) continue;
+          // A paid week's payout file lists its orders: one delivered order a day here.
+          for (let d = 0; d < 7; d++) {
+            const day = addIsoDays(start, d);
+            orders.push({
+              restaurantId: restaurant.id,
+              spaceId: space,
+              outletId,
+              platform,
+              platformOrderId: `olv-day-${platform}-${n}-${w}-${d}-${stamp}`,
+              orderDate: new Date(`${day}T00:00:00.000Z`),
+              cycleId,
+              cycleStart: new Date(`${start}T00:00:00.000Z`),
+              cycleEnd: new Date(`${addIsoDays(start, 7)}T00:00:00.000Z`),
+              settlementStatus: "settled",
+              orderStatus: "DELIVERED",
+              grossSalesPaise: Math.round(gross / 7),
+              commissionPaise: Math.round((gross / 7) * 0.18),
+              platformFeesPaise: Math.round((gross / 7) * 0.03),
+              taxesPaise: Math.round((gross / 7) * 0.04),
+              tdsPaise: Math.round((gross / 7) * 0.01),
+              tcsPaise: Math.round((gross / 7) * 0.005),
+              complaintsCancellationChargesPaise: Math.round((gross / 7) * 0.004),
+              netPayoutPaise: Math.round((gross / 7) * (platform === "zomato" ? 0.58 : 0.52)),
+            });
+          }
           orders.push({
             restaurantId: restaurant.id,
             spaceId: space,
@@ -210,7 +236,7 @@ export async function seedOverviewRestaurant(
             cycleId,
             cycleStart: new Date(`${start}T00:00:00.000Z`),
             cycleEnd: new Date(`${addIsoDays(start, 7)}T00:00:00.000Z`),
-            settlementStatus: paid ? "settled" : "pending",
+            settlementStatus: "settled",
             orderStatus: "CANCELLED",
             netPayoutPaise: 18_000 + w * 1_000,
           });

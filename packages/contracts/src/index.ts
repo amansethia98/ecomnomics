@@ -47,6 +47,7 @@ export * from "./owner-app.js";
 export * from "./owner-desk.js";
 export * from "./pages.js";
 export * from "./payments.js";
+export * from "./payout-estimate.js";
 export * from "./payout-settle.js";
 export * from "./reactions.js";
 export * from "./restaurant-agent.js";

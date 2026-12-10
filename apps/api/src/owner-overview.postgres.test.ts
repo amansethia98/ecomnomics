@@ -99,6 +99,21 @@ function week(platform: "zomato" | "swiggy", index: number, f: number) {
   };
 }
 
+// One delivered order's payout columns for a day. Ads come off at the week level (Swiggy only).
+function dayOrder(platform: "zomato" | "swiggy", f: number) {
+  const z = platform === "zomato";
+  return {
+    netPayoutPaise: (z ? 6_000 : 5_000) * f,
+    grossSalesPaise: (z ? 9_000 : 8_000) * f,
+    commissionPaise: 1_000 * f,
+    platformFeesPaise: 200 * f,
+    taxesPaise: 180 * f,
+    tdsPaise: 50 * f,
+    tcsPaise: 40 * f,
+    complaintsCancellationChargesPaise: 70 * f,
+  };
+}
+
 describePostgres("live Overview (PostgreSQL)", () => {
   const suffix = `${process.pid}-${Date.now()}`;
   let ownerDb: PrismaClient;
@@ -362,14 +377,35 @@ describePostgres("live Overview (PostgreSQL)", () => {
           netPayoutPaise: net,
         };
       };
+      // One delivered order a day in every paid week (the days payout files cover), plus the
+      // odd cancelled or rejected order. Unpaid weeks have no order rows yet.
+      const orders: unknown[] = [
+        order("one", "zomato", 2, "CANCELLED", 1_500, 1),
+        order("one", "zomato", 2, "DELIVERED", 99_999, 2),
+        order("two", "zomato", 2, "REJECTED", 500, 3),
+        order("two", "swiggy", 2, "cancelled", 300, 4),
+        order("one", "zomato", 1, "CANCELLED", 800, 5),
+      ];
+      let n = 100;
+      for (const name of ["one", "two"] as const) {
+        for (const platform of ["zomato", "swiggy"] as const) {
+          const starts = platform === "zomato" ? ZOMATO_WEEKS : SWIGGY_WEEKS;
+          starts.forEach((start, index) => {
+            const paid = index < 3 || (platform === "zomato" && name === "one");
+            if (!paid) return;
+            for (const day of days(start, addIsoDays(start, 6))) {
+              n += 1;
+              orders.push({
+                ...order(name, platform, index, "DELIVERED", 0, n),
+                orderDate: new Date(`${day}T00:00:00.000Z`),
+                ...dayOrder(platform, FACTOR[name]),
+              });
+            }
+          });
+        }
+      }
       await ownerDb.payoutOrder.createMany({
-        data: [
-          order("one", "zomato", 2, "CANCELLED", 1_500, 1),
-          order("one", "zomato", 2, "DELIVERED", 99_999, 2),
-          order("two", "zomato", 2, "REJECTED", 500, 3),
-          order("two", "swiggy", 2, "cancelled", 300, 4),
-          order("one", "zomato", 1, "CANCELLED", 800, 5),
-        ],
+        data: orders as NonNullable<Parameters<typeof ownerDb.payoutOrder.createMany>[0]>["data"],
       });
 
       // Restaurant C: 25 outlets × 90 days × both apps, for the speed check.
@@ -478,9 +514,13 @@ describePostgres("live Overview (PostgreSQL)", () => {
       value: now.discounts,
       previous: before.discounts,
     });
+    // Ad Spend names both apps and adds Zomato's daily ad spend to Swiggy's weekly ad charge.
+    const adsOf = (app: "zomato" | "swiggy") =>
+      data.platforms.find((block) => block.platform === app)?.adsPaise ?? 0;
+    expect(adsOf("zomato")).toBe(now.zomatoAds);
     expect(cardOf(data, "ad_spend")).toMatchObject({
-      value: now.zomatoAds,
-      previous: before.zomatoAds,
+      label: "Ad Spend (Both Apps)",
+      value: now.zomatoAds + adsOf("swiggy"),
     });
     // The missing day and its pair are left out of both sides, and the note says so.
     expect(data.daily.map((point) => point.date)).toEqual(CURRENT);
@@ -503,7 +543,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
     }
   });
 
-  it("loads Zomato-only last 7 through Zomato's latest days when Swiggy lags, with no false missing-day flags", async () => {
+  it("keeps Zomato-only last 7 on the shared timeline: Zomato's days after Swiggy's last stay out, and the apps add up to Both", async () => {
     const both = await overview();
     expect(both.asOf).toBe(SWIGGY_LAST);
     expect(both.daily.map((point) => point.date)).toContain(SWIGGY_LAST);
@@ -512,17 +552,40 @@ describePostgres("live Overview (PostgreSQL)", () => {
     const bothOrders = cardOf(both, "orders").value;
 
     const data = await overview("platform=zomato");
-    expect(data.asOf).toBe(ZOMATO_LAST);
-    const dates = data.daily.map((point) => point.date);
-    expect(dates).toContain("2026-03-08");
-    expect(dates).toContain("2026-03-09");
+    const swiggy = await overview("platform=swiggy");
+    expect(data.asOf).toBe(SWIGGY_LAST);
+    // Zomato has 8 and 9 Mar, but they stay out: same dates as Both.
+    expect(data.daily.map((point) => point.date)).toEqual(both.daily.map((point) => point.date));
+    expect(data.daily.map((point) => point.date)).not.toContain("2026-03-08");
+    expect(data.daily.map((point) => point.date)).not.toContain("2026-03-09");
+    expect(data.compareDaily.map((point) => point.date)).toEqual(
+      both.compareDaily.map((point) => point.date),
+    );
     expect(data.note ?? "").not.toContain("8 Mar");
     expect(data.note ?? "").not.toContain("9 Mar");
-    const current = days("2026-03-03", "2026-03-09").filter((day) => day !== MISSING.day);
-    expect(cardOf(data, "sales").value).toBe(expectedDaily(current, ["zomato"]).sales);
-    expect(cardOf(data, "orders").value).toBe(expectedDaily(current, ["zomato"]).orders);
-    // Compare window is also based on Zomato's asOf, so it has figures.
+    expect(cardOf(data, "sales").value).toBe(expectedDaily(CURRENT, ["zomato"]).sales);
+    expect(cardOf(data, "orders").value).toBe(expectedDaily(CURRENT, ["zomato"]).orders);
     expect(cardOf(data, "sales").previous).not.toBeNull();
+    // Per-app parts add up to Both on every card.
+    for (const key of [
+      "sales",
+      "orders",
+      "discounts",
+      "net_payout",
+      "platform_charges",
+      "refunds",
+      "cancelled_payout",
+      "ad_spend",
+    ] as const) {
+      expect((cardOf(data, key).value ?? 0) + (cardOf(swiggy, key).value ?? 0), key).toBe(
+        cardOf(both, key).value ?? 0,
+      );
+      expect((cardOf(data, key).previous ?? 0) + (cardOf(swiggy, key).previous ?? 0), key).toBe(
+        cardOf(both, key).previous ?? 0,
+      );
+    }
+    expect(cardOf(data, "ad_spend").label).toBe("Ad Spend (Zomato)");
+    expect(cardOf(swiggy, "ad_spend").label).toBe("Ad Spend (Swiggy)");
 
     // Both is unchanged.
     const bothAgain = await overview();
@@ -549,9 +612,15 @@ describePostgres("live Overview (PostgreSQL)", () => {
     });
     const averaged = Math.round((perOutlet[0]! + perOutlet[1]!) / 2);
     expect(cardOf(data, "aov").value).not.toBe(averaged);
-    const net = 3 * (52_000 + 42_000);
-    const gross = 3 * (100_000 + 90_000);
-    expect(cardOf(data, "payout_pct").value).toBeCloseTo((net / gross) * 100, 6);
+    const blocks = data.platforms.flatMap((block) =>
+      block.payoutEstimate ? [block.payoutEstimate] : [],
+    );
+    const sum = (part: "net_payout" | "order_value") =>
+      blocks.reduce((total, b) => total + b.current[part].confirmed + b.current[part].estimated, 0);
+    expect(cardOf(data, "payout_pct").value).toBeCloseTo(
+      (sum("net_payout") / sum("order_value")) * 100,
+      6,
+    );
   });
 
   it("uses the latest paid week both apps have, names the pending week, and reads the cycle charge columns", async () => {
@@ -564,17 +633,67 @@ describePostgres("live Overview (PostgreSQL)", () => {
     expect(zomato?.pendingWeek).toEqual({ from: "2026-03-02", toInclusive: "2026-03-08" });
     expect(swiggy?.pendingWeek).toEqual({ from: "2026-03-01", toInclusive: "2026-03-07" });
     expect(data.payoutWeekLabel).toBe(formatOwnerDateRange("2026-02-23", "2026-03-01", "never"));
-    expect(data.note).not.toContain("Payout figures");
-    expect(cardOf(data, "net_payout")).toMatchObject({
-      value: 3 * (52_000 + 42_000),
-      previous: 3 * (51_000 + 41_000),
-      waiting: true,
+    expect(data.note).not.toContain("Payout figures will appear");
+    // 1-7 Mar (3 Mar has no sales data, so it is left out): Swiggy's week has no payout file
+    // yet and Zomato's is in for Alpha only. Paid days are exact and the rest is estimated;
+    // Swiggy's net payout does not pass the backtest yet, so the card reads "Not in yet".
+    const net = cardOf(data, "net_payout");
+    expect(net.estimate).toMatchObject({
+      state: "not-in-yet",
+      failing: ["swiggy"],
+      confirmed: 6 * 6_000 + 2 * 6_000,
+      weeks: 3,
+      estimatedFrom: "2026-03-01",
+      estimatedTo: "2026-03-07",
+      lastActual: [
+        { app: "zomato", date: "2026-03-01" },
+        { app: "swiggy", date: "2026-02-28" },
+      ],
     });
-    expect(cardOf(data, "net_payout").empty).toBeUndefined();
-    const charges = 3 * 2 * (10_000 + 2_000 + 1_800 + 500 + 400);
+    expect(net.estimate?.estimated).toBeGreaterThan(0);
+    expect(net.value).toBe((net.estimate?.confirmed ?? 0) + (net.estimate?.estimated ?? 0));
+    // Charges pass for both apps, so that card shows the estimate with its tag.
+    expect(cardOf(data, "platform_charges").estimate).toMatchObject({
+      state: "estimated",
+      failing: [],
+      confirmed: 8 * 1_470,
+    });
+    expect(zomato?.payoutEstimate).toMatchObject({
+      lastActual: "2026-03-01",
+      days: 6,
+      estimatedDays: 5,
+      confirmedFrom: "2026-03-01",
+      estimatedFrom: "2026-03-02",
+    });
+    expect(swiggy?.payoutEstimate).toMatchObject({
+      lastActual: "2026-02-28",
+      days: 6,
+      estimatedDays: 6,
+      confirmedFrom: null,
+    });
+    // Swiggy ads follow the per-day average of its paid weeks (90 rupees a week, rounded a day).
+    expect(swiggy?.payoutEstimate?.current.ads).toEqual({ confirmed: 0, estimated: 6 * 1_286 });
+    expect(swiggy?.adsPaise).toBe(6 * 1_286);
+  });
+
+  it("adds up a fully paid range exactly from order rows less ads, not the bank-paid amount", async () => {
+    const data = await overview("preset=custom&from=2026-02-16&toInclusive=2026-02-21");
+    // Zomato: 6 days of 60 + 120 rupees plus one 8-rupee cancelled order; Zomato ads are not in
+    // these payout weeks. Swiggy: 6 days of 50 + 100 rupees less 6/7 of the weekly ads.
+    const zomatoNet = 6 * 18_000 + 800;
+    const swiggyNet = 6 * 15_000 - Math.round((6 * 9_000) / 7);
+    expect(cardOf(data, "net_payout")).toMatchObject({
+      value: zomatoNet + swiggyNet,
+      previous: 6 * 18_000 + swiggyNet,
+    });
+    expect(cardOf(data, "net_payout").estimate).toMatchObject({ state: "exact", estimated: 0 });
+    const charges = 6 * 2 * 3 * 1_470;
     expect(cardOf(data, "platform_charges")).toMatchObject({ value: charges, previous: charges });
-    expect(cardOf(data, "refunds").value).toBe(3 * 2 * 700);
-    expect(swiggy).toMatchObject({ adsWeekly: true, adsPaise: 3 * 3_000 });
+    expect(cardOf(data, "refunds").value).toBe(6 * 2 * 3 * 70);
+    expect(cardOf(data, "payout_pct").value).toBeCloseTo(
+      ((zomatoNet + swiggyNet) / (6 * 3 * 17_000)) * 100,
+      6,
+    );
   });
 
   it("uses Zomato's or Swiggy's own newest paid week when that platform is selected alone", async () => {
@@ -585,8 +704,16 @@ describePostgres("live Overview (PostgreSQL)", () => {
       toInclusive: "2026-02-28",
     });
     expect(swiggyOnly.asOf).toBe(SWIGGY_LAST);
-    expect(cardOf(swiggyOnly, "net_payout").value).toBe(3 * 42_000);
-    expect(cardOf(swiggyOnly, "net_payout").previous).toBe(3 * 41_000);
+    const swiggyNet = cardOf(swiggyOnly, "net_payout");
+    expect(swiggyNet.estimate).toMatchObject({
+      state: "not-in-yet",
+      confirmed: 0,
+      failing: ["swiggy"],
+    });
+    expect(swiggyNet.value).toBe(swiggyNet.estimate?.estimated);
+    // 22-28 Feb is fully paid: 7 days of 50 + 100 rupees, a 3-rupee cancelled order, less 90 of ads.
+    // The shared timeline also drops 24 Feb (the pair of Beta's missing Zomato day), so 6 days.
+    expect(swiggyNet.previous).toBe(6 * 15_000 + 300 - Math.round((9_000 * 6) / 7));
 
     // Pay the last Zomato week at both outlets so Zomato-only can use it; Both stays aligned to Swiggy.
     await runAsSystem("overview zomato newest week", () =>
@@ -609,10 +736,19 @@ describePostgres("live Overview (PostgreSQL)", () => {
       expect(zomatoOnly.payoutWeekLabel).toBe(
         formatOwnerDateRange("2026-03-02", "2026-03-08", "never"),
       );
-      // Swiggy's two-day lag no longer holds the Zomato-only daily range back.
-      expect(zomatoOnly.asOf).toBe(ZOMATO_LAST);
-      expect(cardOf(zomatoOnly, "net_payout").value).toBe(53_000 + 53_000);
-      expect(cardOf(zomatoOnly, "net_payout").previous).toBe(3 * 52_000);
+      // An app filter is a slice of the same dates: Zomato-only ends where Both ends.
+      expect(zomatoOnly.asOf).toBe(SWIGGY_LAST);
+      // Marking a week paid is not enough: its days stay estimated until its order rows are in.
+      expect(cardOf(zomatoOnly, "net_payout").estimate).toMatchObject({
+        state: "estimated",
+        failing: [],
+        // Only 1 Mar (the last day of the previous, fully settled week) is confirmed on the shared days.
+        confirmed: 48_000,
+      });
+      // A settled week whose bank payment is not its order rows less its ads shows as its own line.
+      expect(cardOf(zomatoOnly, "net_payout").estimate?.carryovers).toContainEqual(
+        expect.objectContaining({ app: "zomato", from: "2026-02-23", to: "2026-03-01" }),
+      );
       expect(zomatoOnly.platforms[0]?.pendingWeek).toBeNull();
 
       const both = await overview();
@@ -659,20 +795,28 @@ describePostgres("live Overview (PostgreSQL)", () => {
   it("names a selected platform with no paid week and does not invent a week for it", async () => {
     const empty = await overview(`platform=swiggy&outletIds=${outlet.empty}`);
     expect(empty.platforms.every((block) => block.latestPaidWeek === null)).toBe(true);
-    expect(cardOf(empty, "net_payout")).toMatchObject({ value: null, empty: "no-payout" });
-    expect(empty.note).toContain("Payout figures will appear once a paid week is in.");
+    expect(cardOf(empty, "net_payout")).toMatchObject({
+      value: null,
+      estimate: { state: "none" },
+    });
+    expect(empty.note).toContain("Payout figures will appear once the first payout file is in.");
     expect(empty.payoutWeekLabel).toBe("");
     // An outlet that does have Zomato weeks still has none when we ask for Swiggy only
     // if that outlet was never paid on Swiggy — the empty outlet is the clear case.
     const bothEmpty = await overview(`outletIds=${outlet.empty}`);
     expect(bothEmpty.platforms.every((block) => block.latestPaidWeek === null)).toBe(true);
-    expect(cardOf(bothEmpty, "net_payout").empty).toBe("no-payout");
+    expect(cardOf(bothEmpty, "net_payout").estimate?.state).toBe("none");
   });
 
   it("counts payout for cancelled orders from non-delivered order rows only", async () => {
-    const data = await overview();
+    // 22-28 Feb and the week before are fully paid, so both figures are exact.
+    const data = await overview("preset=custom&from=2026-02-22&toInclusive=2026-02-28");
     // Zomato: 1,500 cancelled + 500 rejected; Swiggy: 300 cancelled. The delivered 99,999 is left out.
-    expect(cardOf(data, "cancelled_payout")).toMatchObject({ value: 2_300, previous: 800 });
+    expect(cardOf(data, "cancelled_payout")).toMatchObject({
+      value: 2_300,
+      previous: 800,
+      estimate: { state: "exact" },
+    });
   });
 
   it("follows a custom range with the previous equal-length block", async () => {
@@ -716,9 +860,9 @@ describePostgres("live Overview (PostgreSQL)", () => {
       "cancelled_payout",
       "payout_pct",
     ]) {
-      expect(cardOf(empty, key)).toMatchObject({ value: null, empty: "no-payout" });
+      expect(cardOf(empty, key)).toMatchObject({ value: null, estimate: { state: "none" } });
     }
-    expect(empty.note).toContain("Payout figures will appear once a paid week is in.");
+    expect(empty.note).toContain("Payout figures will appear once the first payout file is in.");
     // One outlet out of three is scoped to that outlet only.
     const one = await overview(`outletIds=${outlet.one}`);
     expect(one.outletLabel).toBe("Alpha Road (1 outlet)");
@@ -763,14 +907,14 @@ describePostgres("live Overview (PostgreSQL)", () => {
     }
   });
 
-  it("leaves cards with no source empty: Swiggy has no daily ad spend", async () => {
+  it("names the Ad Spend card for Swiggy and uses Swiggy's weekly ad charge, on the shared days", async () => {
     const data = await overview("platform=swiggy");
     expect(data.platforms.map((block) => block.platform)).toEqual(["swiggy"]);
-    expect(cardOf(data, "ad_spend").value).toBeNull();
-    // Only Swiggy counts here, so Beta's missing Zomato day does not drop 3 Mar.
-    expect(cardOf(data, "sales").value).toBe(
-      expectedDaily(days("2026-03-01", "2026-03-07"), ["swiggy"]).sales,
-    );
+    expect(cardOf(data, "ad_spend").label).toBe("Ad Spend (Swiggy)");
+    expect(cardOf(data, "ad_spend").value).toBe(data.platforms[0]?.adsPaise);
+    expect(cardOf(data, "ad_spend").value).toBeGreaterThan(0);
+    // Beta's missing Zomato day drops 3 Mar here too: every filter shows the same days.
+    expect(cardOf(data, "sales").value).toBe(expectedDaily(CURRENT, ["swiggy"]).sales);
   });
 
   it("keeps restaurants apart: no cross-member reads and row security on the tables", async () => {

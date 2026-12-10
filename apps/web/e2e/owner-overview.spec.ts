@@ -6,9 +6,12 @@ test.describe("owner overview", () => {
     await page.goto("/owner-overview");
     await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
     await expect(page.locator("body")).toContainText("₹1,77,713");
-    await expect(page.locator("body")).toContainText("₹1,06,373");
+    await expect(page.locator("[data-card=net_payout] .v")).toHaveText("Not in yet");
+    await expect(page.locator("[data-card=net_payout] .ch")).toHaveText("Estimated ≈ ₹1,06,372");
     await expect(page.locator("body")).toContainText("All metrics: data till Zomato 1 Dec");
-    await expect(page.locator("body")).toContainText("Payout metrics: latest paid week");
+    await expect(page.locator("body")).toContainText(
+      "Payout figures: Zomato actual to 29 Nov, Swiggy actual to 21 Nov; later days are estimated.",
+    );
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > 1280);
     expect(overflow).toBe(false);
 
@@ -24,10 +27,14 @@ test.describe("owner overview", () => {
     // Cards that share a row (same top) must put the value, and the change line, at one height.
     const rowsOf = () =>
       page.evaluate(() => {
-        const rows = new Map<number, { v: number[]; ch: number[]; chOneLine: boolean }>();
+        const rows = new Map<
+          number,
+          { v: number[]; ch: number[]; h: number[]; chOneLine: boolean }
+        >();
         for (const card of document.querySelectorAll<HTMLElement>(".owner-dash .card")) {
           const top = Math.round(card.getBoundingClientRect().top);
-          const row = rows.get(top) ?? { v: [], ch: [], chOneLine: true };
+          const row = rows.get(top) ?? { v: [], ch: [], h: [], chOneLine: true };
+          row.h.push(Math.round(card.getBoundingClientRect().height));
           const v = card.querySelector(".v")?.getBoundingClientRect().top;
           const ch = card.querySelector<HTMLElement>(".ch");
           if (v != null) row.v.push(Math.round(v));
@@ -40,9 +47,15 @@ test.describe("owner overview", () => {
         }
         return [...rows.values()];
       });
-    for (const width of [1280, 390]) {
+    const heights: Record<string, number[]> = {};
+    for (const [width, path] of [
+      [1280, "/owner-overview"],
+      [390, "/owner-overview"],
+      [1280, "/owner-overview?settled=all"],
+      [390, "/owner-overview?settled=all"],
+    ] as const) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto("/owner-overview");
+      await page.goto(path);
       await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
       // A very long title in one card must not move any figure.
       await page.evaluate(() => {
@@ -55,13 +68,28 @@ test.describe("owner overview", () => {
         expect(new Set(row.v).size, `values at ${width}px`).toBe(1);
         expect(new Set(row.ch).size, `changes at ${width}px`).toBe(1);
         expect(row.chOneLine, `change on one line at ${width}px`).toBe(true);
+        expect(new Set(row.h).size, `card heights at ${width}px`).toBe(1);
       }
+      // The small "Estimated ≈" line sits in the change slot, so cards keep one height with or
+      // without it.
+      const key = String(width);
+      heights[key] = [...(heights[key] ?? []), ...rows.map((row) => row.h[0] ?? 0)];
+    }
+    for (const list of Object.values(heights)) {
+      const half = list.length / 2;
+      expect(list.slice(0, half)).toEqual(list.slice(half));
     }
     await expect(page.locator("[data-card=net_payout] .ch")).toContainText("vs prev");
-    await expect(page.locator("[data-card=net_payout] .ch")).toHaveAttribute(
+    await expect(page.locator("[data-card=net_payout] .ch [title]")).toHaveAttribute(
       "title",
-      /vs last week$/,
+      /% vs /,
     );
+    await page.goto("/owner-overview");
+    await expect(page.locator("[data-card=net_payout]")).toHaveAttribute(
+      "data-estimate-state",
+      "not-in-yet",
+    );
+    await expect(page.locator("[data-card=platform_charges] .ch")).toHaveText("≈ Estimated");
     // The full name stays reachable when a title is clamped.
     await expect(page.locator("[data-card=cancelled_payout] .t")).toHaveAttribute(
       "title",
@@ -95,8 +123,22 @@ test.describe("owner overview", () => {
     await expect(page.locator(".pz")).toContainText("Zomato");
     await expect(page.locator(".ps2")).toHaveCount(0);
 
+    // Zomato passes every backtest, so its estimate shows with the tag; Swiggy's net payout
+    // does not, so it reads "Not in yet" with the estimate underneath.
+    await expect(page.locator("[data-card=net_payout] .ch")).toHaveText("≈ Estimated");
+    await page.goto("/owner-overview?platforms=swiggy");
+    await expect(page.locator("[data-card=net_payout] .v")).toHaveText("Not in yet");
+    await expect(page.locator("[data-card=net_payout] .ch")).toContainText("Estimated ≈ ₹");
+    await page.getByRole("button", { name: "About Net Payout" }).click();
+    await expect(page.getByRole("tooltip")).toContainText("Last actual payout: Swiggy 21 Nov");
+    await expect(page.getByRole("tooltip")).toContainText("up to ~10%");
+
     await page.goto("/owner-overview?empty=payout");
-    await expect(page.locator("body")).toContainText("First payout not in yet");
+    await expect(page.locator("body")).toContainText(
+      "Payout figures: Zomato not in yet, Swiggy not in yet.",
+    );
+    await expect(page.locator("[data-card=net_payout] .v")).toHaveText("Not in yet");
+    await expect(page.locator("[data-card=net_payout] .ch")).toHaveText("");
 
     await page.goto("/owner-overview?outlets=3");
     await expect(page.getByTestId("page-subtitle")).toHaveText("Business performance overview");
