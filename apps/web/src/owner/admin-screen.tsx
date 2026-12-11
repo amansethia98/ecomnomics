@@ -129,7 +129,7 @@ export function AdminPanelScreen({
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
             {panel.didntStart ? <DidntStart day={panel.didntStart.day} /> : null}
-            {panel.health !== "" && panel.health !== "—" ? (
+            {!panel.didntStart && panel.health !== "" && panel.health !== "—" ? (
               <h2 className="text-heading1 font-semibold" data-testid="admin-health-headline">
                 {panel.health}
               </h2>
@@ -158,8 +158,9 @@ export function AdminPanelScreen({
                 <p className="text-label text-muted-foreground">{t`Downloads`}</p>
                 <ol className="mt-2 grid grid-cols-4 gap-2 sm:grid-cols-7">
                   {panel.freshness.map((day) => {
-                    const label =
-                      day.pending && !day.downloads
+                    const label = day.none
+                      ? t`none`
+                      : day.pending && !day.downloads
                         ? t`pending`
                         : day.downloads == null
                           ? "—"

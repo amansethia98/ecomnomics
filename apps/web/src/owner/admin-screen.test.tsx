@@ -519,16 +519,17 @@ describe("dashes and phone labels", () => {
     expect(stat?.querySelector('[data-testid="admin-dash"]')?.getAttribute("title")).toBe(COST_WHY);
   });
 
-  it("shows the headline from the downloads and no dash under the alarm", () => {
+  it("hides the Platform health headline while the alarm shows, so the alarm is the headline", () => {
     const host = render(
       <AdminPanelScreen
         panel={{ ...dashPanel, health: "1 restaurant updated", didntStart: { day: "2026-12-11" } }}
         onView={vi.fn()}
       />,
     );
-    expect(host.querySelector('[data-testid="admin-health-headline"]')?.textContent).toBe(
-      "1 restaurant updated",
-    );
+    expect(host.querySelector('[data-testid="admin-health-headline"]')).toBeNull();
+    expect(host.querySelector("main h2")).toBeNull();
+    expect(host.textContent).not.toContain("1 restaurant updated");
+    expect(host.querySelector('[data-testid="admin-didnt-start"]')).not.toBeNull();
     expect(
       host.querySelector('[data-testid="admin-dash"][title="No run is recorded for last night"]'),
     ).toBeNull();
@@ -544,6 +545,34 @@ describe("dashes and phone labels", () => {
     expect(host.textContent).toContain("Thu 10 Dec run");
     expect(host.textContent).not.toContain("Last night's run");
     expect(host.textContent).toContain("05:50");
+  });
+
+  it("shows 'none' on the alarm's night in the downloads strip, and keeps the dated run line", () => {
+    const days = [
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+    ];
+    const alarmStrip: AdminPanel = {
+      ...dashPanel,
+      didntStart: { day: "2026-12-11" },
+      night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
+      freshness: [
+        ...days.map((day) => ({ day, downloads: day === "2026-12-10" ? 2 : null, pending: false })),
+        { day: "2026-12-11", downloads: null, pending: false, none: true },
+      ],
+    };
+    const host = render(<AdminPanelScreen panel={alarmStrip} onView={vi.fn()} />);
+    const items = [...host.querySelectorAll("main ol li")].map((li) => li.textContent ?? "");
+    expect(items).toHaveLength(7);
+    expect(items[0]).toContain("Sat 5 Dec");
+    expect(items[6]).toContain("Fri 11 Dec");
+    expect(items[6]).toContain("none");
+    expect(items[5]).toContain("2");
+    expect(host.textContent).toContain("Thu 10 Dec run");
   });
 
   it("keeps 'Last night's run' when there is no alarm, and when the alarm's night is the night shown", () => {

@@ -228,7 +228,7 @@ export interface AdminPanel {
   /** Earliest start and latest end of the newest night that has a stored run. */
   night: { startedAt: string; endedAt: string | null } | null;
   /** Seven civil days ending on the newest stored download or a pending day. Empty when nothing was stored. */
-  freshness: Array<{ day: string; downloads: number | null; pending: boolean }>;
+  freshness: Array<{ day: string; downloads: number | null; pending: boolean; none?: boolean }>;
   /** Failed files from last night, named from stored fetch rows only. */
   failedDownloads: AdminFailedDownload[];
   /** Nights that have a stored run, at most fourteen. */
@@ -449,7 +449,10 @@ export function composeAdminPanel(input: {
     quality: [...(input.quality ?? [])],
     night,
     didntStart,
-    freshness: adminFreshness(fetches, today),
+    freshness:
+      didntStart == null
+        ? adminFreshness(fetches, today)
+        : freshnessEndingOn(fetches, didntStart.day),
     nights: adminNights(runs),
     dailyCosts: adminDailyCosts(runs),
   };
@@ -737,6 +740,26 @@ export function adminFreshness(
     const downloads = counts.get(day) ?? null;
     days.push({ day, downloads, pending: day === pendingDay });
   }
+  return days;
+}
+
+/** The alarm is about a night with no download, so the strip ends on that night and marks it "none". */
+function freshnessEndingOn(
+  fetches: readonly AdminFetch[],
+  day: string,
+): Array<{ day: string; downloads: number | null; pending: boolean; none?: boolean }> {
+  const counts = new Map<string, number>();
+  for (const row of fetches) {
+    const d = indiaCivilDate(new Date(row.createdAt));
+    if (d.length === 10) counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  const days: Array<{ day: string; downloads: number | null; pending: boolean; none?: boolean }> =
+    [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const d = addIsoDays(day, -offset);
+    days.push({ day: d, downloads: counts.get(d) ?? null, pending: false });
+  }
+  days[6] = { day, downloads: null, pending: false, none: true };
   return days;
 }
 
