@@ -187,6 +187,8 @@ describePostgres("platform admin is a separate role (PostgreSQL)", () => {
     expect(text).toContain("83.5");
     expect(text).not.toContain(tokenHash);
     expect(text).not.toContain(`otp waiting ${suffix}`);
+    // the count of every run ever posted, which the "Didn't start" alarm needs
+    expect(body.restaurant.fetchRunCount).toBeGreaterThanOrEqual(1);
     expect(body.restaurant.fetchRuns[0]).toMatchObject({
       runId: `fetch-${suffix}`,
       status: "done",

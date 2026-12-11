@@ -59,6 +59,8 @@ export interface PlatformAdminRestaurant {
     fxRate: number | null;
     model: string | null;
   }>;
+  /** Every fetch-job run this restaurant has ever had, not just the newest few. */
+  fetchRunCount?: number;
   fetchRuns: Array<{
     runId: string;
     kind: string;
@@ -145,6 +147,7 @@ function present(row: {
   outlets: OutletRow[];
   jobRuns: JobRow[];
   fetchRuns: FetchRunRow[];
+  _count?: { fetchRuns: number };
   fetches: Array<{
     createdAt: Date;
     platform: string;
@@ -203,6 +206,7 @@ function present(row: {
       fxRate: asNumber(job.fxRate),
       model: job.model,
     })),
+    fetchRunCount: row._count?.fetchRuns ?? row.fetchRuns.length,
     fetchRuns: row.fetchRuns.map((run) => ({
       runId: run.runId,
       kind: run.kind,
@@ -233,6 +237,7 @@ function present(row: {
 
 const restaurantSelect = {
   id: true,
+  _count: { select: { fetchRuns: true } },
   spaceId: true,
   name: true,
   timezone: true,

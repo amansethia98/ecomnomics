@@ -31,6 +31,7 @@ describe("platform admin panel", () => {
   it("counts a run that is still going and leaves a paused restaurant out", () => {
     const panel = composeAdminPanel({
       openFindings: 0,
+      today: "2026-11-22",
       restaurants: [
         {
           restaurantId: "r-live",
@@ -61,23 +62,24 @@ describe("platform admin panel", () => {
         },
       ],
     });
-    expect(panel.health).toBe("Run in progress, 1 of 2 done");
+    // no stored download for last night, so the headline is left out (it no longer follows job runs)
+    expect(panel.health).toBe("");
     expect(panel.runs.find((run) => run.restaurant === "Paused")?.state).toBe("paused");
     expect(panel.connections.map((row) => row.restaurant)).toEqual(["Done", "Live"]);
     expect(panel.costsPaise).toBe(100);
     expect(panel.needsYou).toBe(true);
   });
 
-  it("says the run did not start when an active restaurant has no run", () => {
+  it("leaves the headline out, and raises no didn't-start alarm, when nothing is stored for last night", () => {
     const panel = composeAdminPanel({
       openFindings: 2,
       restaurants: [{ restaurantId: "r1", name: "Sample", outlets: [outlet], runs: [] }],
     });
-    expect(panel.health).toBe("Last night's run didn't start");
+    expect(panel.health).toBe("");
     expect(panel.restaurants[0]).toMatchObject({
       zomato: "connected",
       swiggy: "not_connected",
-      run: "not_started",
+      run: "no_data",
       lastDownload: null,
       costPaise: null,
     });
@@ -139,6 +141,7 @@ describe("platform admin panel", () => {
 
   it("takes the last download from the newest stored fetch, in India time", () => {
     const panel = composeAdminPanel({
+      today: "2026-11-22",
       openFindings: 0,
       restaurants: [
         {
@@ -148,8 +151,8 @@ describe("platform admin panel", () => {
           runs: [
             {
               status: "ok",
-              startedAt: "2026-11-12T00:00:00.000Z",
-              endedAt: "2026-11-12T01:00:00.000Z",
+              startedAt: "2026-11-22T00:00:00.000Z",
+              endedAt: "2026-11-22T01:00:00.000Z",
               costPaise: 0,
             },
           ],
@@ -158,7 +161,8 @@ describe("platform admin panel", () => {
       ],
     });
     expect(panel.restaurants[0]?.lastDownload).toBe("2026-11-22");
-    expect(panel.health).toBe("1 restaurant updated");
+    // the fetch has no nightly run id, so no night is shown and the headline is left out
+    expect(panel.health).toBe("");
     const readings: DashReading[] = [
       {
         from: "2026-11-18",
@@ -197,8 +201,8 @@ describe("platform admin panel", () => {
           runs: [
             {
               status: "ok",
-              startedAt: "2026-11-12T01:00:00.000Z",
-              endedAt: "2026-11-12T02:00:00.000Z",
+              startedAt: "2026-11-22T01:00:00.000Z",
+              endedAt: "2026-11-22T02:00:00.000Z",
               costPaise: 10,
             },
           ],
@@ -255,7 +259,7 @@ describe("platform admin panel", () => {
     expect(panel.pendingSwiggy).toBeGreaterThan(0);
     expect(panel.pendingZomato).toBe(panel.pendingSwiggy);
     expect(panel.messageRows).toEqual(["Daily brief · Mon 16 Nov · Sent"]);
-    expect(panel.runs[0]).toMatchObject({ tries: 4, rows: 2, minutes: 60 });
+    expect(panel.runs[0]).toMatchObject({ state: "partial", tries: 4, rows: 2, minutes: 3 });
     expect(
       funnelGapLines([
         {
@@ -280,7 +284,7 @@ describe("platform admin panel", () => {
 
   it("builds the night window, a seven-day download grid, and the stored costs", () => {
     const panel = composeAdminPanel({
-      today: "2026-11-11",
+      today: "2026-11-12",
       openFindings: 0,
       restaurants: [
         {

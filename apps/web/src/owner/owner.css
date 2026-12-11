@@ -89,6 +89,21 @@
   [data-testid="admin-page"] thead {
     display: none;
   }
+
+  /* The header row is hidden on a phone, so each value carries its own column name. */
+  [data-testid="admin-page"] td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.75rem;
+    line-height: 1.1rem;
+    color: var(--muted-foreground);
+  }
+}
+
+.admin-dash {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--muted-foreground);
+  text-underline-offset: 4px;
 }
 
 /* Stage 5 shared blocks: light, Zomato-partner style cards on the Ecomnomics tokens. */

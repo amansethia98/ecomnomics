@@ -379,3 +379,243 @@ it("styles a denied admin as a closed panel", () => {
   expect(host.querySelector(".owner-panel")).not.toBeNull();
   expect(host.querySelector("input")).toBeNull();
 });
+
+describe("dashes and phone labels", () => {
+  const COST_WHY = "AI cost isn't sent to the app yet";
+  const NO_RUN_WHY = "No run is recorded for last night";
+  const NO_DOWNLOAD_WHY = "No download is stored for last night";
+  const go = (host: HTMLElement, name: string) => {
+    const button = [...host.querySelectorAll("button")].find((item) => item.textContent === name);
+    act(() => {
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  };
+  const dashPanel: AdminPanel = {
+    ...panel,
+    health: "—",
+    runs: [
+      {
+        restaurant: "Outlet 1 Kitchen",
+        state: "no_data",
+        tries: null,
+        rows: null,
+        minutes: null,
+        costPaise: null,
+      },
+    ],
+    restaurants: [{ ...panel.restaurants[0]!, run: "no_data", costPaise: null }],
+  };
+
+  it("gives every value in the Restaurants and the older-summary tables its column name for phones", () => {
+    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    for (const section of ["Restaurants", "Runs"]) {
+      go(host, section);
+      const table = host.querySelector("table");
+      expect(table).not.toBeNull();
+      const heads = [...(table?.querySelectorAll("thead th") ?? [])].map(
+        (th) => th.textContent ?? "",
+      );
+      const first = table?.querySelector("tbody tr");
+      const cells = [...(first?.querySelectorAll("td") ?? [])];
+      expect(cells).toHaveLength(heads.length);
+      cells.forEach((cell, index) => {
+        // the last column of the Restaurants table is the button and has no name
+        if (heads[index] === "") expect(cell.getAttribute("data-label")).toBeNull();
+        else expect(cell.getAttribute("data-label")).toBe(heads[index]);
+      });
+      expect(heads.filter(Boolean).length).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it("explains a cost dash on hover, to screen readers and as visible text", () => {
+    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    go(host, "Restaurants");
+    const costCell = host.querySelector('td[data-label="Cost"]');
+    const dash = costCell?.querySelector('[data-testid="admin-dash"]');
+    expect(dash?.textContent).toBe("—");
+    expect(dash?.getAttribute("title")).toBe(COST_WHY);
+    expect(dash?.getAttribute("aria-label")).toBe(COST_WHY);
+    expect(host.querySelector('[data-testid="admin-dash-note"]')?.textContent).toContain(COST_WHY);
+    expect(costCell?.textContent).not.toContain("₹");
+  });
+
+  it("shows a dash with its reason for Result, Tries, Rows, Time and AI cost when nothing is stored for last night", () => {
+    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    go(host, "Runs");
+    const row = host.querySelector('[data-testid="admin-runs-fallback"] tbody tr');
+    for (const [label, why] of [
+      ["Result", NO_DOWNLOAD_WHY],
+      ["Tries", NO_DOWNLOAD_WHY],
+      ["Rows", NO_DOWNLOAD_WHY],
+      ["Time", NO_DOWNLOAD_WHY],
+      ["AI cost", COST_WHY],
+    ] as const) {
+      const dash = row?.querySelector(`td[data-label="${label}"] [data-testid="admin-dash"]`);
+      expect(dash?.getAttribute("title"), label).toBe(why);
+    }
+    expect(row?.textContent).not.toContain("Done");
+    const note = host.querySelector(
+      '[data-testid="admin-runs-fallback"] [data-testid="admin-dash-note"]',
+    );
+    expect(note?.textContent).toContain(COST_WHY);
+    expect(note?.textContent).toContain(NO_DOWNLOAD_WHY);
+  });
+
+  it("builds the whole fallback row from the same stored downloads as the headline", () => {
+    const consistent: AdminPanel = {
+      ...dashPanel,
+      downloads: { ok: 1, total: 2 },
+      night: { startedAt: "2026-12-11T00:20:00.000Z", endedAt: "2026-12-11T00:21:00.000Z" },
+      runs: [
+        {
+          restaurant: "Outlet 1 Kitchen",
+          state: "partial",
+          tries: 4,
+          rows: 1,
+          minutes: 1,
+          costPaise: null,
+        },
+      ],
+    };
+    const host = render(<AdminPanelScreen panel={consistent} onView={vi.fn()} />);
+    go(host, "Runs");
+    const fallback = host.querySelector('[data-testid="admin-runs-fallback"]');
+    expect(fallback?.querySelector("h2")?.textContent).toBe("1 of 2 downloads OK last night");
+    const row = fallback?.querySelector("tbody tr");
+    expect(row?.querySelector('td[data-label="Result"]')?.textContent).toBe("Some failed");
+    expect(row?.querySelector('td[data-label="Tries"]')?.textContent).toBe("4");
+    expect(row?.querySelector('td[data-label="Rows"]')?.textContent).toBe("1");
+    expect(row?.querySelector('td[data-label="Time"]')?.textContent).toBe("1 min");
+    // nothing in the row is a dash that says "no download" while the headline counts downloads
+    expect(row?.querySelector(`[title="${NO_DOWNLOAD_WHY}"]`)).toBeNull();
+    expect(fallback?.textContent).toContain("05:50");
+    expect(fallback?.textContent).toContain("05:51");
+  });
+
+  it("shows the Didn't start alarm on Platform health and on Runs only when the panel says so", () => {
+    const alarmed: AdminPanel = { ...dashPanel, needsYou: true, didntStart: { day: "2026-12-11" } };
+    const host = render(<AdminPanelScreen panel={alarmed} onView={vi.fn()} />);
+    const alarm = host.querySelector('[data-testid="admin-didnt-start"]');
+    expect(alarm?.getAttribute("role")).toBe("alert");
+    expect(alarm?.textContent).toContain("Didn't start");
+    expect(alarm?.textContent).toContain("Fri 11 Dec");
+    expect(alarm?.textContent).toContain("07:00");
+    go(host, "Runs");
+    expect(host.querySelectorAll('[data-testid="admin-didnt-start"]')).toHaveLength(1);
+    const quiet = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    expect(quiet.querySelector('[data-testid="admin-didnt-start"]')).toBeNull();
+    go(quiet, "Runs");
+    expect(quiet.querySelector('[data-testid="admin-didnt-start"]')).toBeNull();
+  });
+
+  it("leaves the big headline out when there is nothing to say, and keeps the cost dash with its reason", () => {
+    const host = render(<AdminPanelScreen panel={{ ...dashPanel, health: "" }} onView={vi.fn()} />);
+    expect(host.querySelector('[data-testid="admin-health-headline"]')).toBeNull();
+    expect(host.querySelector("main h2")).toBeNull();
+    expect(host.textContent).not.toContain("Needs a person");
+    const stat = [...host.querySelectorAll("p")].find(
+      (p) => p.textContent === "Cost this month",
+    )?.parentElement;
+    expect(stat?.querySelector('[data-testid="admin-dash"]')?.getAttribute("title")).toBe(COST_WHY);
+  });
+
+  it("hides the Platform health headline while the alarm shows, so the alarm is the headline", () => {
+    const host = render(
+      <AdminPanelScreen
+        panel={{ ...dashPanel, health: "1 restaurant updated", didntStart: { day: "2026-12-11" } }}
+        onView={vi.fn()}
+      />,
+    );
+    expect(host.querySelector('[data-testid="admin-health-headline"]')).toBeNull();
+    expect(host.querySelector("main h2")).toBeNull();
+    expect(host.textContent).not.toContain("1 restaurant updated");
+    expect(host.querySelector('[data-testid="admin-didnt-start"]')).not.toBeNull();
+    expect(
+      host.querySelector('[data-testid="admin-dash"][title="No run is recorded for last night"]'),
+    ).toBeNull();
+  });
+
+  it("names the day of the run line when the night it shows is not the night the alarm is about", () => {
+    const alarmOldNight: AdminPanel = {
+      ...dashPanel,
+      didntStart: { day: "2026-12-11" },
+      night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
+    };
+    const host = render(<AdminPanelScreen panel={alarmOldNight} onView={vi.fn()} />);
+    expect(host.textContent).toContain("Thu 10 Dec run");
+    expect(host.textContent).not.toContain("Last night's run");
+    expect(host.textContent).toContain("05:50");
+  });
+
+  it("shows 'none' on the alarm's night in the downloads strip, and keeps the dated run line", () => {
+    const days = [
+      "2026-12-05",
+      "2026-12-06",
+      "2026-12-07",
+      "2026-12-08",
+      "2026-12-09",
+      "2026-12-10",
+    ];
+    const alarmStrip: AdminPanel = {
+      ...dashPanel,
+      didntStart: { day: "2026-12-11" },
+      night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
+      freshness: [
+        ...days.map((day) => ({ day, downloads: day === "2026-12-10" ? 2 : null, pending: false })),
+        { day: "2026-12-11", downloads: null, pending: false, none: true },
+      ],
+    };
+    const host = render(<AdminPanelScreen panel={alarmStrip} onView={vi.fn()} />);
+    const items = [...host.querySelectorAll("main ol li")].map((li) => li.textContent ?? "");
+    expect(items).toHaveLength(7);
+    expect(items[0]).toContain("Sat 5 Dec");
+    expect(items[6]).toContain("Fri 11 Dec");
+    expect(items[6]).toContain("none");
+    expect(items[5]).toContain("2");
+    expect(host.textContent).toContain("Thu 10 Dec run");
+  });
+
+  it("keeps 'Last night's run' when there is no alarm, and when the alarm's night is the night shown", () => {
+    const noAlarm: AdminPanel = {
+      ...dashPanel,
+      night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
+    };
+    const host = render(<AdminPanelScreen panel={noAlarm} onView={vi.fn()} />);
+    expect(host.textContent).toContain("Last night's run");
+    expect(host.textContent).not.toContain("Thu 10 Dec run");
+    const sameNight: AdminPanel = {
+      ...noAlarm,
+      didntStart: { day: "2026-12-10" },
+    };
+    const host2 = render(<AdminPanelScreen panel={sameNight} onView={vi.fn()} />);
+    expect(host2.textContent).toContain("Last night's run");
+  });
+
+  it("shows real figures, not dashes, when last night has a run with a cost", () => {
+    const real: AdminPanel = {
+      ...dashPanel,
+      health: "1 restaurant updated",
+      costsPaise: 29,
+      runs: [
+        {
+          restaurant: "Outlet 1 Kitchen",
+          state: "done",
+          tries: 1,
+          rows: 1,
+          minutes: 3,
+          costPaise: 29,
+        },
+      ],
+      restaurants: [{ ...dashPanel.restaurants[0]!, run: "done", costPaise: 29 }],
+    };
+    const host = render(<AdminPanelScreen panel={real} onView={vi.fn()} />);
+    expect(host.textContent).toContain("1 restaurant updated");
+    expect(host.querySelector('[data-testid="admin-dash"]')).toBeNull();
+    go(host, "Runs");
+    const row = host.querySelector('[data-testid="admin-runs-fallback"] tbody tr');
+    expect(row?.querySelector('td[data-label="Time"]')?.textContent).toBe("3 min");
+    expect(row?.querySelector('td[data-label="AI cost"]')?.textContent).toMatch(/₹\s?0\.29/);
+    expect(row?.querySelector('td[data-label="Result"]')?.textContent).toBe("Done");
+    expect(host.querySelector('[data-testid="admin-dash-note"]')).toBeNull();
+  });
+});

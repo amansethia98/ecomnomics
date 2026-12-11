@@ -119,6 +119,10 @@ export interface AdminRestaurantInput {
   runs: readonly AdminRun[];
   /** Stored downloads. The newest createdAt is the last-download date. */
   fetches?: readonly AdminFetch[];
+  /** Start times of the newest fetch-job runs (restaurant_fetch_runs). */
+  fetchRunStarts?: readonly string[];
+  /** How many fetch-job runs this restaurant has ever had. Zero until the fetch job posts its first. */
+  fetchRunCount?: number;
   reports?: ReadonlyArray<{ kind: string | null; on: string; createdAt?: string | null }>;
 }
 
@@ -141,6 +145,9 @@ export interface AdminFailedDownload {
   queuedForRetry: boolean;
 }
 
+/** no_data: no job run is stored for the night the page describes. It is never filled with an older run. */
+export type AdminRunState = "in_progress" | "done" | "partial" | "failed" | "paused" | "no_data";
+
 export interface AdminRestaurantRow {
   restaurantId: string;
   name: string;
@@ -148,7 +155,7 @@ export interface AdminRestaurantRow {
   outlets: number;
   zomato: "connected" | "not_connected";
   swiggy: "connected" | "not_connected";
-  run: "in_progress" | "done" | "not_started" | "failed" | "paused";
+  run: AdminRunState;
   /** Civil date of the latest finished run. Null when none has finished. */
   lastDownload: string | null;
   costPaise: number | null;
@@ -160,7 +167,6 @@ export function restaurantNeedsAttention(row: AdminRestaurantRow): boolean {
   return (
     row.paused ||
     row.run === "failed" ||
-    row.run === "not_started" ||
     row.zomato === "not_connected" ||
     row.swiggy === "not_connected"
   );
@@ -192,7 +198,7 @@ export interface AdminPanel {
   needsYou: boolean;
   runs: Array<{
     restaurant: string;
-    state: "in_progress" | "done" | "not_started" | "failed" | "paused";
+    state: AdminRunState;
     tries?: number | null;
     rows?: number | null;
     minutes?: number | null;
@@ -222,7 +228,7 @@ export interface AdminPanel {
   /** Earliest start and latest end of the newest night that has a stored run. */
   night: { startedAt: string; endedAt: string | null } | null;
   /** Seven civil days ending on the newest stored download or a pending day. Empty when nothing was stored. */
-  freshness: Array<{ day: string; downloads: number | null; pending: boolean }>;
+  freshness: Array<{ day: string; downloads: number | null; pending: boolean; none?: boolean }>;
   /** Failed files from last night, named from stored fetch rows only. */
   failedDownloads: AdminFailedDownload[];
   /** Nights that have a stored run, at most fourteen. */
@@ -231,6 +237,8 @@ export interface AdminPanel {
   dailyCosts: Array<{ day: string; costPaise: number }>;
   /** Fetch-job runs newest first, all restaurants, at most 30. Feeds the Runs page. */
   fetchRuns?: AdminFetchRun[];
+  /** Set only when the nightly job provably did not start today. See didntStartToday. */
+  didntStart?: { day: string } | null;
 }
 
 export function ownerViewFromRestaurant(row: {
@@ -271,11 +279,14 @@ export function panelFromAdminRows(
     }>;
     jobRuns: ReadonlyArray<AdminRun>;
     fetchRuns?: ReadonlyArray<Omit<AdminFetchRun, "restaurant">>;
+    /** Every fetch-job run this restaurant has ever had. Newer API only; absent counts as 0. */
+    fetchRunCount?: number;
     fetches?: ReadonlyArray<AdminFetch>;
     reports?: ReadonlyArray<{ kind: string | null; on: string; createdAt?: string | null }>;
     quality?: readonly string[];
   }>,
   openFindings: number,
+  now?: Date,
 ): AdminPanel {
   const fetchRuns = rows
     .flatMap((row) => (row.fetchRuns ?? []).map((run) => ({ ...run, restaurant: row.name })))
@@ -284,10 +295,13 @@ export function panelFromAdminRows(
   return {
     ...composeAdminPanel({
       openFindings,
+      now,
       quality: rows.flatMap((row) => row.quality ?? []),
       restaurants: rows.map((row) => ({
         restaurantId: row.restaurantId,
         fetches: row.fetches,
+        fetchRunStarts: (row.fetchRuns ?? []).map((run) => run.startedAt),
+        fetchRunCount: Math.max(row.fetchRunCount ?? 0, (row.fetchRuns ?? []).length),
         reports: row.reports,
         name: row.name,
         outlets: ownerViewFromRestaurant(row).outlets,
@@ -303,6 +317,8 @@ export function composeAdminPanel(input: {
   openFindings: number;
   quality?: readonly string[];
   today?: string;
+  /** The moment the page is read. Only the "didn't start" alarm uses it (07:00 IST cut-off). */
+  now?: Date;
 }): AdminPanel {
   const restaurants = [...input.restaurants].sort((left, right) =>
     left.name.localeCompare(right.name),
@@ -332,44 +348,71 @@ export function composeAdminPanel(input: {
   }
   const runs = restaurants.flatMap((restaurant) => restaurant.runs);
   const fetches = restaurants.flatMap((restaurant) => restaurant.fetches ?? []);
+  const now = input.now ?? new Date();
+  const today = input.today ?? indiaCivilDate(now);
+  const dayOf = (iso: string) => indiaCivilDate(new Date(iso));
+  // Every figure below says "last night" or "this month". A job run only counts toward it when it started on
+  // that night's IST day or in that IST month. Anything older is left out, so the page shows "—", never an older value.
+  const monthOf = (run: AdminRun) => dayOf(run.startedAt).slice(0, 7) === today.slice(0, 7);
+  const newestNight = nightlyWindow(fetches) ?? adminNight(runs);
+  const newestDay = newestNight ? dayOf(newestNight.startedAt) : null;
+  const lastNightDay =
+    newestDay != null && (newestDay === today || newestDay === addIsoDays(today, -1))
+      ? newestDay
+      : null;
+  const night = lastNightDay == null ? null : newestNight;
+  // The fallback row is built from the same stored downloads, and the same night, as the headline.
+  const nightRunId = lastNightDay == null ? null : latestNightlyRunId(fetches);
+  const didntStart = didntStartToday({ restaurants, fetches, today, now, dayOf });
+  const onNight = (run: AdminRun) => lastNightDay != null && dayOf(run.startedAt) === lastNightDay;
   const rows = restaurants.map((restaurant) => ({
     restaurant,
-    latest: latestRun(restaurant.runs),
+    latest: latestRun(restaurant.runs.filter(onNight)),
   }));
   const active = rows.filter((row) => !paused(row.restaurant));
   const inProgress = active.filter((row) => row.latest != null && row.latest.endedAt == null);
-  const notStarted = active.filter((row) => row.latest == null);
+  const finished = active.filter((row) => row.latest != null && row.latest.endedAt != null);
   const failed = active.filter((row) => row.latest?.status === "failed");
-  const done = active.length - inProgress.length;
+  // The headline comes from the same stored downloads, and the same night, as the fallback row and its headline.
   const health =
-    inProgress.length > 0
-      ? `Run in progress, ${done} of ${active.length} done`
-      : notStarted.length > 0
-        ? "Last night's run didn't start"
-        : active.length === 1
-          ? "1 restaurant updated"
-          : `All ${active.length} restaurants updated`;
+    nightRunId == null
+      ? ""
+      : updatedHeadline(
+          active.filter((row) =>
+            (row.restaurant.fetches ?? []).some(
+              (fetch) => fetch.runId === nightRunId && fetch.status === "stored",
+            ),
+          ).length,
+          active.length,
+        );
   const costs = active.flatMap((row) =>
-    row.restaurant.runs.flatMap((run) => (run.costPaise == null ? [] : [run.costPaise])),
+    row.restaurant.runs
+      .filter(monthOf)
+      .flatMap((run) => (run.costPaise == null ? [] : [run.costPaise])),
   );
-  const today = input.today ?? indiaCivilDate(new Date());
   const failedDownloads = adminFailedDownloads(restaurants);
   return {
     health,
     needsYou:
+      didntStart != null ||
       inProgress.length > 0 ||
-      notStarted.length > 0 ||
       failed.length > 0 ||
       input.openFindings > 0 ||
       failedDownloads.length > 0,
-    runs: rows.map((row) => ({
-      restaurant: row.restaurant.name,
-      state: runState(row.latest, paused(row.restaurant)),
-      tries: attemptTotal(nightFetches(row.restaurant.fetches ?? [])),
-      rows: storedTotal(nightFetches(row.restaurant.fetches ?? [])),
-      minutes: runMinutes(row.latest),
-      costPaise: runCost(row.restaurant.runs),
-    })),
+    runs: rows.map((row) => {
+      const own =
+        nightRunId == null
+          ? []
+          : (row.restaurant.fetches ?? []).filter((fetch) => fetch.runId === nightRunId);
+      return {
+        restaurant: row.restaurant.name,
+        state: paused(row.restaurant) ? ("paused" as const) : downloadState(own),
+        tries: attemptTotal(own),
+        rows: storedTotal(own),
+        minutes: downloadMinutes(own, night?.startedAt ?? null),
+        costPaise: runCost(row.restaurant.runs.filter(onNight)),
+      };
+    }),
     restaurants: rows.map((row) => ({
       restaurantId: row.restaurant.restaurantId,
       name: row.restaurant.name,
@@ -379,7 +422,7 @@ export function composeAdminPanel(input: {
       swiggy: platformState(row.restaurant.outlets, "swiggy"),
       run: runState(row.latest, paused(row.restaurant)),
       lastDownload: lastDownload(row.restaurant.runs, row.restaurant.fetches ?? []),
-      costPaise: runCost(row.restaurant.runs),
+      costPaise: runCost(row.restaurant.runs.filter(monthOf)),
     })),
     connections: rows.flatMap((row) =>
       row.restaurant.outlets
@@ -396,7 +439,7 @@ export function composeAdminPanel(input: {
         ? messageRows(restaurants).join("\n")
         : "Message log isn't readable from admin yet.",
     messageRows: messageRows(restaurants),
-    downloads: downloadTally(fetches),
+    downloads: lastNightDay == null ? undefined : downloadTally(fetches),
     failedDownloads,
     pendingSwiggy: pendingApps(fetches, today).swiggy,
     pendingZomato: pendingApps(fetches, today).zomato,
@@ -404,8 +447,12 @@ export function composeAdminPanel(input: {
     costsPaise: costs.length === 0 ? null : costs.reduce((sum, value) => sum + value, 0),
     rules: rulesLine(input.openFindings),
     quality: [...(input.quality ?? [])],
-    night: nightlyWindow(fetches) ?? adminNight(runs),
-    freshness: adminFreshness(fetches, today),
+    night,
+    didntStart,
+    freshness:
+      didntStart == null
+        ? adminFreshness(fetches, today)
+        : freshnessEndingOn(fetches, didntStart.day),
     nights: adminNights(runs),
     dailyCosts: adminDailyCosts(runs),
   };
@@ -513,6 +560,82 @@ function nightFetches(fetches: readonly AdminFetch[]): readonly AdminFetch[] {
   return latest ? fetches.filter((row) => row.runId === latest) : fetches;
 }
 
+/** The newest nightly download run id. All the "last night" download figures use this one id. */
+/** "1 restaurant updated", "2 of 3 restaurants updated", "All 3 restaurants updated". */
+function updatedHeadline(updated: number, total: number): string {
+  if (total === 0) return "";
+  if (updated === total)
+    return total === 1 ? "1 restaurant updated" : `All ${total} restaurants updated`;
+  return `${updated} of ${total} restaurants updated`;
+}
+
+function latestNightlyRunId(fetches: readonly AdminFetch[]): string | null {
+  return (
+    fetches
+      .map((row) => row.runId)
+      .filter((id): id is string => id?.startsWith("nightly-") === true)
+      .sort()
+      .at(-1) ?? null
+  );
+}
+
+/** Result of one restaurant's stored downloads for last night. None stored for that night means no data. */
+function downloadState(own: readonly AdminFetch[]): AdminRunState {
+  const counted = own.filter((row) => row.status);
+  if (counted.length === 0) return "no_data";
+  const stored = counted.filter((row) => row.status === "stored").length;
+  return stored === counted.length ? "done" : stored === 0 ? "failed" : "partial";
+}
+
+/** Whole minutes from the night's start (the headline's "Started") to the restaurant's last stored download. */
+function downloadMinutes(own: readonly AdminFetch[], nightStart: string | null): number | null {
+  if (nightStart == null || own.length === 0) return null;
+  const last = own
+    .map((row) => row.createdAt)
+    .sort()
+    .at(-1);
+  if (!last) return null;
+  // Whole minutes on the clock the page shows (05:50 to 05:51 is 1 min), not rounded seconds.
+  const minutes =
+    Math.floor(Date.parse(last) / 60_000) - Math.floor(Date.parse(nightStart) / 60_000);
+  return Number.isFinite(minutes) && minutes >= 0 ? minutes : null;
+}
+
+const NIGHTLY_EXPECTED_BY_IST_MINUTES = 7 * 60;
+
+/**
+ * "Didn't start": the nightly job provably did not run today. It fires only when all three hold:
+ * 1. no fetch-job run row exists for today's night, and it is already 07:00 IST or later;
+ * 2. the fetch-job run table has had at least one row ever (so it cannot fire before the job started posting);
+ * 3. no stored download row (stored or failed, any status) belongs to today's night: a failed row still proves it started.
+ * Job runs are not used: they are agent skill runs and say nothing about the nightly job.
+ */
+export function didntStartToday(input: {
+  restaurants: readonly AdminRestaurantInput[];
+  fetches: readonly AdminFetch[];
+  today: string;
+  now: Date;
+  dayOf: (iso: string) => string;
+}): { day: string } | null {
+  const { restaurants, fetches, today, now, dayOf } = input;
+  if (restaurants.every(paused)) return null;
+  if (indiaCivilDate(now) !== today) return null;
+  const ist = new Date(now.getTime() + 5.5 * 60 * 60 * 1000);
+  if (ist.getUTCHours() * 60 + ist.getUTCMinutes() < NIGHTLY_EXPECTED_BY_IST_MINUTES) return null;
+  const everPosted = restaurants.some((restaurant) => (restaurant.fetchRunCount ?? 0) > 0);
+  if (!everPosted) return null;
+  const hasRunToday = restaurants.some((restaurant) =>
+    (restaurant.fetchRunStarts ?? []).some((startedAt) => dayOf(startedAt) === today),
+  );
+  if (hasRunToday) return null;
+  const hasDownloadToday = fetches.some((row) => {
+    const started = row.runId?.startsWith("nightly-") ? nightlyStart(row.runId) : null;
+    return dayOf(started ?? row.createdAt) === today;
+  });
+  if (hasDownloadToday) return null;
+  return { day: today };
+}
+
 function attemptTotal(fetches: readonly AdminFetch[]): number | null {
   const known = fetches.flatMap((row) => (row.attemptCount == null ? [] : [row.attemptCount]));
   if (known.length === 0) return null;
@@ -617,6 +740,26 @@ export function adminFreshness(
     const downloads = counts.get(day) ?? null;
     days.push({ day, downloads, pending: day === pendingDay });
   }
+  return days;
+}
+
+/** The alarm is about a night with no download, so the strip ends on that night and marks it "none". */
+function freshnessEndingOn(
+  fetches: readonly AdminFetch[],
+  day: string,
+): Array<{ day: string; downloads: number | null; pending: boolean; none?: boolean }> {
+  const counts = new Map<string, number>();
+  for (const row of fetches) {
+    const d = indiaCivilDate(new Date(row.createdAt));
+    if (d.length === 10) counts.set(d, (counts.get(d) ?? 0) + 1);
+  }
+  const days: Array<{ day: string; downloads: number | null; pending: boolean; none?: boolean }> =
+    [];
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const d = addIsoDays(day, -offset);
+    days.push({ day: d, downloads: counts.get(d) ?? null, pending: false });
+  }
+  days[6] = { day, downloads: null, pending: false, none: true };
   return days;
 }
 
@@ -733,12 +876,9 @@ export function adminQualityNotes(input: {
   return notes;
 }
 
-function runState(
-  run: AdminRun | null,
-  isPaused: boolean,
-): "in_progress" | "done" | "not_started" | "failed" | "paused" {
+function runState(run: AdminRun | null, isPaused: boolean): AdminRunState {
   if (isPaused) return "paused";
-  if (!run) return "not_started";
+  if (!run) return "no_data";
   if (run.endedAt == null) return "in_progress";
   if (run.status === "failed") return "failed";
   return "done";
