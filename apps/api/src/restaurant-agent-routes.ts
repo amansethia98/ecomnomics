@@ -8,6 +8,7 @@ import {
   CreateJobRunSchema,
   CreateReportSchema,
   FetchPlanQuerySchema,
+  FetchRunRequestSchema,
   IngestMetricReportSchema,
   IngestPayoutReportSchema,
   indiaCivilDate,
@@ -59,6 +60,7 @@ import {
   runAsTenant,
   runDailyOps,
   transitionAction,
+  upsertFetchRun,
   upsertJobRun,
   upsertMetrics,
   upsertOutletDiscoveries,
@@ -122,6 +124,7 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
   app.use("/agent/v1/actions", jsonLimit);
   app.use("/agent/v1/actions/:actionId", jsonLimit);
   app.use("/agent/v1/runs", jsonLimit);
+  app.use("/agent/v1/fetch-runs", jsonLimit);
   app.use("/agent/v1/ops/runs", jsonLimit);
   app.use("/agent/v1/outlet-days", jsonLimit);
   app.use("/agent/v1/outlet-discoveries", jsonLimit);
@@ -433,6 +436,15 @@ export function restaurantAgentRoutes(options: RestaurantAgentRouteOptions) {
       const input = CreateJobRunSchema.parse(await readJson(c));
       const run = await upsertJobRun(options.prisma, scopeOf(c), input);
       return c.json(run);
+    } catch (error) {
+      return agentFailure(c, error);
+    }
+  });
+
+  app.post("/agent/v1/fetch-runs", async (c) => {
+    try {
+      const input = FetchRunRequestSchema.parse(await readJson(c));
+      return c.json(await upsertFetchRun(options.prisma, scopeOf(c), input));
     } catch (error) {
       return agentFailure(c, error);
     }

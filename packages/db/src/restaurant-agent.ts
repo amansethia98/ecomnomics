@@ -4,6 +4,7 @@ import type {
   CreateActionInput,
   CreateJobRunInput,
   CreateReportInput,
+  FetchRunRequest,
   PatchActionInput,
   PutMetricsInput,
 } from "@rakazo/contracts";
@@ -13,6 +14,7 @@ import {
   civilDayBounds,
   indiaCivilDate,
   isValidTimeZone,
+  scrubFetchRun,
   utcMidnight,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
@@ -969,6 +971,84 @@ export async function upsertJobRun(
     },
   });
   return jobRunJson(updated);
+}
+
+/**
+ * Stores one fetch-job run (POST /agent/v1/fetch-runs). A repeat post with the same runId replaces the run's fields and,
+ * when it carries steps, replaces all of its steps (the final post has them all). A post with no steps keeps the stored ones.
+ * The first startedAt is kept.
+ */
+export async function upsertFetchRun(
+  db: PrismaClient,
+  scope: RestaurantScope,
+  rawInput: FetchRunRequest,
+) {
+  // The job scrubs its own text; this runs again before anything is stored (ids, phones, emails, tokens, UTRs).
+  const input = scrubFetchRun(rawInput);
+  const outletIds = [
+    ...new Set(input.steps.map((step) => step.outletId).filter((id): id is string => !!id)),
+  ];
+  for (const outletId of outletIds) await assertOutlet(db, scope, outletId);
+  const fields = {
+    schemaVersion: input.schemaVersion,
+    kind: input.kind,
+    manual: input.manual,
+    machine: input.machine ?? null,
+    scheduledFor: input.scheduledFor ? new Date(input.scheduledFor) : null,
+    endedAt: input.endedAt ? new Date(input.endedAt) : null,
+    status: input.status,
+    error: input.error ?? null,
+  };
+  const stepRows = input.steps.map((step, position) => ({
+    restaurantId: scope.restaurantId,
+    spaceId: scope.spaceId,
+    outletId: step.outletId ?? null,
+    position,
+    platform: step.platform,
+    dataType: step.dataType,
+    periodStart: step.periodStart ? new Date(`${step.periodStart}T00:00:00.000Z`) : null,
+    periodEnd: step.periodEnd ? new Date(`${step.periodEnd}T00:00:00.000Z`) : null,
+    method: step.method,
+    status: step.status,
+    seconds: step.seconds ?? null,
+    attempts: step.attempts,
+    error: step.error ?? null,
+  }));
+  return db.$transaction(async (tx) => {
+    const existing = await tx.fetchRun.findUnique({
+      where: { fetchRunId: { restaurantId: scope.restaurantId, runId: input.runId } },
+      select: { id: true, startedAt: true },
+    });
+    if (existing && fields.endedAt && fields.endedAt.getTime() < existing.startedAt.getTime()) {
+      throw new RestaurantAgentError("invalid_body", 400, "endedAt must be at or after startedAt");
+    }
+    const run = existing
+      ? await tx.fetchRun.update({ where: { id: existing.id }, data: fields })
+      : await tx.fetchRun.create({
+          data: {
+            restaurantId: scope.restaurantId,
+            spaceId: scope.spaceId,
+            runId: input.runId,
+            startedAt: new Date(input.startedAt),
+            ...fields,
+          },
+        });
+    if (stepRows.length > 0) {
+      await tx.fetchRunStep.deleteMany({ where: { fetchRunId: run.id } });
+      await tx.fetchRunStep.createMany({
+        data: stepRows.map((row) => ({ ...row, fetchRunId: run.id })),
+      });
+    }
+    const steps = await tx.fetchRunStep.count({ where: { fetchRunId: run.id } });
+    return {
+      fetchRunId: run.id,
+      runId: run.runId,
+      status: run.status,
+      startedAt: run.startedAt.toISOString(),
+      endedAt: run.endedAt?.toISOString() ?? null,
+      steps,
+    };
+  });
 }
 
 export async function markReportFileUploaded(

@@ -11,6 +11,7 @@ import {
 import { Activity, IndianRupee, Link2, Mail, Moon, Shield, Store } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AdminRunsSection } from "./admin-runs";
 import "./owner.css";
 
 const SECTIONS = [
@@ -57,7 +58,7 @@ export function AdminPanelScreen({
   const labels: Record<AdminSection, string> = {
     health: t`Platform health`,
     restaurants: t`Restaurants`,
-    runs: t`Nightly runs`,
+    runs: t`Runs`,
     connections: t`Logins & connections`,
     messages: t`Messages sent`,
     costs: t`Costs & usage`,
@@ -107,7 +108,9 @@ export function AdminPanelScreen({
         </p>
       </nav>
       <main className="min-w-0 max-w-full flex-1 px-4 py-6 md:px-6">
-        <p className="text-label text-muted-foreground">{labels[section]}</p>
+        {section === "runs" ? null : (
+          <p className="text-label text-muted-foreground">{labels[section]}</p>
+        )}
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
             <h2 className="text-heading1 font-semibold">{panel.health}</h2>
@@ -300,9 +303,16 @@ export function AdminPanelScreen({
             </table>
           </section>
         ) : null}
-        {section === "runs" ? (
-          <section className="mt-4">
-            <h2 className="text-heading1 font-semibold">
+        {section === "runs" ? <AdminRunsSection runs={panel.fetchRuns ?? []} /> : null}
+        {section === "runs" &&
+        (panel.fetchRuns ?? []).length === 0 &&
+        (panel.runs.length > 0 || panel.freshness.length > 0 || panel.nights.length > 0) ? (
+          <section className="mt-6" data-testid="admin-runs-fallback">
+            <p className="text-label text-muted-foreground">{t`Older nightly summary`}</p>
+            <p className="mt-1 text-body-sm text-muted-foreground">
+              {t`No run has been recorded in the new log yet, so this is the older nightly summary. It goes away when the first recorded run arrives.`}
+            </p>
+            <h2 className="mt-3 text-heading1 font-semibold">
               {panel.downloads && panel.downloads.total > 0
                 ? t`${panel.downloads.ok} of ${panel.downloads.total} downloads OK last night`
                 : t`${panel.runs.filter((run) => run.state === "done").length} of ${panel.runs.length} downloads OK last night`}

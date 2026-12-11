@@ -55,6 +55,7 @@ export * from "./restaurant-onboarding.js";
 export * from "./routine-watch.js";
 export * from "./rpc.js";
 export * from "./runs.js";
+export * from "./scrub-text.js";
 export * from "./search.js";
 export * from "./security-events.js";
 export * from "./server-headers.js";

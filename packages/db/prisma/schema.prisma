@@ -2778,6 +2778,8 @@ model Restaurant {
   actions        Action[]
   tokens         AgentToken[]
   jobRuns        JobRun[]
+  fetchRuns      FetchRun[]
+  fetchRunSteps  FetchRunStep[]
   fetchHolds     FetchHold[]
   labelObservations MetricLabelObservation[]
   relabelAttempts MetricRelabelAttempt[]
@@ -2836,6 +2838,7 @@ model Outlet {
   reports             Report[]
   actions             Action[]
   jobRuns             JobRun[]
+  fetchRunSteps       FetchRunStep[]
   fetchHolds          FetchHold[]
   labelObservations   MetricLabelObservation[]
   relabelAttempts     MetricRelabelAttempt[]
@@ -3763,6 +3766,59 @@ model JobRun {
   @@unique([restaurantId, runId], name: "jobRunId")
   @@index([spaceId, startedAt])
   @@map("restaurant_job_runs")
+}
+
+/// One run of the nightly fetch job, as the fetch job itself reports it (POST /agent/v1/fetch-runs).
+/// Times are stored as UTC and shown in IST. "error" is plain words written by the fetch job.
+model FetchRun {
+  id            String         @id @default(cuid())
+  restaurantId  String
+  restaurant    Restaurant     @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId       String
+  runId         String
+  schemaVersion Int            @default(1)
+  kind          String
+  manual        Boolean        @default(false)
+  machine       String?
+  scheduledFor  DateTime?
+  startedAt     DateTime
+  endedAt       DateTime?
+  status        String
+  error         String?        @db.Text
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  steps         FetchRunStep[]
+
+  @@unique([restaurantId, runId], name: "fetchRunId")
+  @@index([spaceId, startedAt])
+  @@map("restaurant_fetch_runs")
+}
+
+/// One outlet x platform x data type inside a fetch run: which way it downloaded
+/// (fast = direct, click, fallback = fast then click), how long, and the result.
+model FetchRunStep {
+  id           String     @id @default(cuid())
+  fetchRunId   String
+  fetchRun     FetchRun   @relation(fields: [fetchRunId], references: [id], onDelete: Cascade)
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  spaceId      String
+  outletId     String?
+  outlet       Outlet?    @relation(fields: [outletId], references: [id], onDelete: SetNull)
+  position     Int
+  platform     String
+  dataType     String
+  periodStart  DateTime?  @db.Date
+  periodEnd    DateTime?  @db.Date
+  method       String
+  status       String
+  seconds      Float?
+  attempts     Int        @default(1)
+  error        String?    @db.Text
+
+  @@index([fetchRunId, position])
+  @@index([spaceId, fetchRunId])
+  @@map("restaurant_fetch_run_steps")
 }
 
 /// Written only by the platform-admin database role. No tenant policy and no
