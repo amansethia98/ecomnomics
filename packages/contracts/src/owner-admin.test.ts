@@ -257,7 +257,7 @@ describe("platform admin panel", () => {
     expect(panel.pendingSwiggy).toBeGreaterThan(0);
     expect(panel.pendingZomato).toBe(panel.pendingSwiggy);
     expect(panel.messageRows).toEqual(["Daily brief · Mon 16 Nov · Sent"]);
-    expect(panel.runs[0]).toMatchObject({ tries: 4, rows: 2, minutes: 60 });
+    expect(panel.runs[0]).toMatchObject({ state: "partial", tries: 4, rows: 2, minutes: 3 });
     expect(
       funnelGapLines([
         {

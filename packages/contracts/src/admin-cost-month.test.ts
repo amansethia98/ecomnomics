@@ -78,10 +78,10 @@ describe("admin figures describe the night or month they claim", () => {
     expect(panel(novRuns, "2026-12-11").runs[0]?.costPaise).toBeNull();
   });
 
-  it("shows no Result and no Time for last night when the only job runs are from an older day", () => {
+  it("builds Result and Time from last night's stored downloads, not from an older job run", () => {
     const row = panel(novRuns, "2026-12-11").runs[0];
-    expect(row?.state).toBe("no_data");
-    expect(row?.minutes).toBeNull();
+    expect(row).toMatchObject({ state: "done", tries: 1, rows: 1, minutes: 1 });
+    expect(row?.costPaise).toBeNull();
   });
 
   it("says '—' instead of '1 restaurant updated' when no run belongs to last night", () => {
@@ -118,7 +118,7 @@ describe("admin figures describe the night or month they claim", () => {
     expect(p.runs[0]?.state).toBe("no_data");
   });
 
-  it("uses a job run that started on last night for Result, Time, cost and health", () => {
+  it("uses a job run that started on last night for cost and health, and the downloads for Result and Time", () => {
     const tonight = [
       ...novRuns,
       {
@@ -129,7 +129,7 @@ describe("admin figures describe the night or month they claim", () => {
       },
     ];
     const p = panel(tonight, "2026-12-11");
-    expect(p.runs[0]).toMatchObject({ state: "done", minutes: 3, costPaise: 29 });
+    expect(p.runs[0]).toMatchObject({ state: "done", minutes: 1, costPaise: 29 });
     expect(p.health).toBe("1 restaurant updated");
     // this month: only the December run counts, never the two November ones
     expect(p.costsPaise).toBe(29);
@@ -142,12 +142,12 @@ describe("admin figures describe the night or month they claim", () => {
     expect(p.restaurants[0]?.costPaise).toBe(22586);
   });
 
-  it("counts a job run that is still going on last night as in progress, not as an older value", () => {
+  it("counts a job run that is still going on last night as in progress in Platform health", () => {
     const open = [
       { status: "running", startedAt: "2026-12-11T00:20:30.000Z", endedAt: null, costPaise: null },
     ];
     const p = panel([...novRuns, ...open], "2026-12-11");
-    expect(p.runs[0]?.state).toBe("in_progress");
+    expect(p.restaurants[0]?.run).toBe("in_progress");
     expect(p.health).toBe("Run in progress, 0 of 1 done");
     expect(p.needsYou).toBe(true);
   });

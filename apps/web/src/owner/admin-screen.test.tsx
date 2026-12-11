@@ -383,6 +383,7 @@ it("styles a denied admin as a closed panel", () => {
 describe("dashes and phone labels", () => {
   const COST_WHY = "AI cost isn't sent to the app yet";
   const NO_RUN_WHY = "No run is recorded for last night";
+  const NO_DOWNLOAD_WHY = "No download is stored for last night";
   const go = (host: HTMLElement, name: string) => {
     const button = [...host.querySelectorAll("button")].find((item) => item.textContent === name);
     act(() => {
@@ -396,8 +397,8 @@ describe("dashes and phone labels", () => {
       {
         restaurant: "Outlet 1 Kitchen",
         state: "no_data",
-        tries: 1,
-        rows: 1,
+        tries: null,
+        rows: null,
         minutes: null,
         costPaise: null,
       },
@@ -438,25 +439,73 @@ describe("dashes and phone labels", () => {
     expect(costCell?.textContent).not.toContain("₹");
   });
 
-  it("shows a dash with its reason for Result, Time and AI cost when no run belongs to last night", () => {
+  it("shows a dash with its reason for Result, Tries, Rows, Time and AI cost when nothing is stored for last night", () => {
     const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
     go(host, "Runs");
     const row = host.querySelector('[data-testid="admin-runs-fallback"] tbody tr');
     for (const [label, why] of [
-      ["Result", NO_RUN_WHY],
-      ["Time", NO_RUN_WHY],
+      ["Result", NO_DOWNLOAD_WHY],
+      ["Tries", NO_DOWNLOAD_WHY],
+      ["Rows", NO_DOWNLOAD_WHY],
+      ["Time", NO_DOWNLOAD_WHY],
       ["AI cost", COST_WHY],
     ] as const) {
       const dash = row?.querySelector(`td[data-label="${label}"] [data-testid="admin-dash"]`);
       expect(dash?.getAttribute("title"), label).toBe(why);
     }
-    expect(row?.querySelector('td[data-label="Tries"]')?.textContent).toBe("1");
     expect(row?.textContent).not.toContain("Done");
     const note = host.querySelector(
       '[data-testid="admin-runs-fallback"] [data-testid="admin-dash-note"]',
     );
     expect(note?.textContent).toContain(COST_WHY);
-    expect(note?.textContent).toContain(NO_RUN_WHY);
+    expect(note?.textContent).toContain(NO_DOWNLOAD_WHY);
+  });
+
+  it("builds the whole fallback row from the same stored downloads as the headline", () => {
+    const consistent: AdminPanel = {
+      ...dashPanel,
+      downloads: { ok: 1, total: 2 },
+      night: { startedAt: "2026-12-11T00:20:00.000Z", endedAt: "2026-12-11T00:21:00.000Z" },
+      runs: [
+        {
+          restaurant: "Outlet 1 Kitchen",
+          state: "partial",
+          tries: 4,
+          rows: 1,
+          minutes: 1,
+          costPaise: null,
+        },
+      ],
+    };
+    const host = render(<AdminPanelScreen panel={consistent} onView={vi.fn()} />);
+    go(host, "Runs");
+    const fallback = host.querySelector('[data-testid="admin-runs-fallback"]');
+    expect(fallback?.querySelector("h2")?.textContent).toBe("1 of 2 downloads OK last night");
+    const row = fallback?.querySelector("tbody tr");
+    expect(row?.querySelector('td[data-label="Result"]')?.textContent).toBe("Some failed");
+    expect(row?.querySelector('td[data-label="Tries"]')?.textContent).toBe("4");
+    expect(row?.querySelector('td[data-label="Rows"]')?.textContent).toBe("1");
+    expect(row?.querySelector('td[data-label="Time"]')?.textContent).toBe("1 min");
+    // nothing in the row is a dash that says "no download" while the headline counts downloads
+    expect(row?.querySelector(`[title="${NO_DOWNLOAD_WHY}"]`)).toBeNull();
+    expect(fallback?.textContent).toContain("05:50");
+    expect(fallback?.textContent).toContain("05:51");
+  });
+
+  it("shows the Didn't start alarm on Platform health and on Runs only when the panel says so", () => {
+    const alarmed: AdminPanel = { ...dashPanel, needsYou: true, didntStart: { day: "2026-12-11" } };
+    const host = render(<AdminPanelScreen panel={alarmed} onView={vi.fn()} />);
+    const alarm = host.querySelector('[data-testid="admin-didnt-start"]');
+    expect(alarm?.getAttribute("role")).toBe("alert");
+    expect(alarm?.textContent).toContain("Didn't start");
+    expect(alarm?.textContent).toContain("Fri 11 Dec");
+    expect(alarm?.textContent).toContain("07:00");
+    go(host, "Runs");
+    expect(host.querySelectorAll('[data-testid="admin-didnt-start"]')).toHaveLength(1);
+    const quiet = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    expect(quiet.querySelector('[data-testid="admin-didnt-start"]')).toBeNull();
+    go(quiet, "Runs");
+    expect(quiet.querySelector('[data-testid="admin-didnt-start"]')).toBeNull();
   });
 
   it("shows '—' with its reason as Platform health and does not list a restaurant with no run as needing a person", () => {

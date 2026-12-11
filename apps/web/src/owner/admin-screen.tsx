@@ -67,6 +67,7 @@ export function AdminPanelScreen({
   const stateLabel = {
     in_progress: t`In progress`,
     done: t`Done`,
+    partial: t`Some failed`,
     no_data: "—",
     failed: t`Failed`,
     paused: t`Paused`,
@@ -75,8 +76,14 @@ export function AdminPanelScreen({
   // A dash is never a zero. It says why there is nothing to show (hover, screen reader, and a visible note on phones).
   const costWhy = t`AI cost isn't sent to the app yet`;
   const noRunWhy = t`No run is recorded for last night`;
+  // The older-summary row and its headline both come from the stored downloads of the same night.
+  const noDownloadWhy = t`No download is stored for last night`;
   const stateNode = (state: AdminPanel["runs"][number]["state"]) =>
-    state === "no_data" ? <Dash why={noRunWhy} /> : stateLabel[state];
+    state === "no_data" ? <Dash why={noDownloadWhy} /> : stateLabel[state];
+  const downloadCell = (
+    value: string | number | null,
+    state: AdminPanel["runs"][number]["state"],
+  ) => (value != null ? value : state === "no_data" ? <Dash why={noDownloadWhy} /> : "—");
   const costNode = (paise: number | null) =>
     paise == null ? <Dash why={costWhy} /> : adminRupees(paise);
   const filters: Array<[AdminRestaurantFilter, string]> = [
@@ -120,6 +127,7 @@ export function AdminPanelScreen({
         )}
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
+            {panel.didntStart ? <DidntStart day={panel.didntStart.day} /> : null}
             <h2 className="text-heading1 font-semibold">
               {panel.health === "—" ? <Dash why={noRunWhy} /> : panel.health}
             </h2>
@@ -176,7 +184,7 @@ export function AdminPanelScreen({
                   ) : panel.runs.some((run) => run.state !== "no_data") ? (
                     `${panel.runs.filter((run) => run.state === "done").length}/${panel.runs.filter((run) => run.state !== "no_data").length}`
                   ) : (
-                    <Dash why={noRunWhy} />
+                    <Dash why={noDownloadWhy} />
                   )
                 }
               />
@@ -227,9 +235,8 @@ export function AdminPanelScreen({
             </ul>
             <DashNote
               items={[
-                ...(panel.health === "—" || panel.runs.some((run) => run.state === "no_data")
-                  ? [noRunWhy]
-                  : []),
+                ...(panel.health === "—" ? [noRunWhy] : []),
+                ...(panel.runs.some((run) => run.state === "no_data") ? [noDownloadWhy] : []),
                 ...(panel.costsPaise == null ? [costWhy] : []),
               ]}
             />
@@ -324,6 +331,11 @@ export function AdminPanelScreen({
             <DashNote items={rows.some((row) => row.costPaise == null) ? [costWhy] : []} />
           </section>
         ) : null}
+        {section === "runs" && panel.didntStart ? (
+          <div className="mt-4">
+            <DidntStart day={panel.didntStart.day} />
+          </div>
+        ) : null}
         {section === "runs" ? <AdminRunsSection runs={panel.fetchRuns ?? []} /> : null}
         {section === "runs" &&
         (panel.fetchRuns ?? []).length === 0 &&
@@ -341,7 +353,7 @@ export function AdminPanelScreen({
               ) : (
                 <>
                   {t`Downloads OK last night: `}
-                  <Dash why={noRunWhy} />
+                  <Dash why={noDownloadWhy} />
                 </>
               )}
             </h2>
@@ -397,25 +409,19 @@ export function AdminPanelScreen({
                     </td>
                     <td className="py-3" data-label={t`Result`}>
                       {run.state === "no_data" ? (
-                        <Dash why={noRunWhy} />
+                        <Dash why={noDownloadWhy} />
                       ) : (
                         <span className={statePill(run.state)}>{stateLabel[run.state]}</span>
                       )}
                     </td>
                     <td className="py-3" data-label={t`Tries`}>
-                      {run.tries ?? "—"}
+                      {downloadCell(run.tries ?? null, run.state)}
                     </td>
                     <td className="py-3" data-label={t`Rows`}>
-                      {run.rows ?? "—"}
+                      {downloadCell(run.rows ?? null, run.state)}
                     </td>
                     <td className="py-3" data-label={t`Time`}>
-                      {run.minutes != null ? (
-                        t`${run.minutes} min`
-                      ) : run.state === "no_data" ? (
-                        <Dash why={noRunWhy} />
-                      ) : (
-                        "—"
-                      )}
+                      {downloadCell(run.minutes == null ? null : t`${run.minutes} min`, run.state)}
                     </td>
                     <td className="py-3" data-label={t`AI cost`}>
                       {costNode(run.costPaise ?? null)}
@@ -426,7 +432,7 @@ export function AdminPanelScreen({
             </table>
             <DashNote
               items={[
-                ...(panel.runs.some((run) => run.state === "no_data") ? [noRunWhy] : []),
+                ...(panel.runs.some((run) => run.state === "no_data") ? [noDownloadWhy] : []),
                 ...(panel.runs.some((run) => run.costPaise == null) ? [costWhy] : []),
               ]}
             />
@@ -594,6 +600,19 @@ function Dash({ why }: { why: string }) {
     >
       —
     </span>
+  );
+}
+
+/** Fires only on proof that the nightly job did not start (see didntStartToday in the contracts). */
+function DidntStart({ day }: { day: string }) {
+  const { t } = useLingui();
+  return (
+    <div role="alert" className="owner-panel border-l-4 p-4" data-testid="admin-didnt-start">
+      <p className="owner-pill owner-pill-act w-fit">{t`Didn't start`}</p>
+      <p className="mt-2 text-body-sm">
+        {t`The nightly download for ${formatCivilDay(day)} did not start. No run was recorded by 07:00 and no download is stored for that night.`}
+      </p>
+    </div>
   );
 }
 
