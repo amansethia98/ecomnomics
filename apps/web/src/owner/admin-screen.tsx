@@ -6,6 +6,7 @@ import {
   formatCivilDay,
   formatIstClock,
   formatRupees,
+  indiaCivilDate,
   panelFromAdminRows,
 } from "@rakazo/contracts";
 import { Activity, IndianRupee, Link2, Mail, Moon, Shield, Store } from "lucide-react";
@@ -128,11 +129,13 @@ export function AdminPanelScreen({
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
             {panel.didntStart ? <DidntStart day={panel.didntStart.day} /> : null}
-            <h2 className="text-heading1 font-semibold">
-              {panel.health === "—" ? <Dash why={noRunWhy} /> : panel.health}
-            </h2>
+            {panel.health !== "" && panel.health !== "—" ? (
+              <h2 className="text-heading1 font-semibold" data-testid="admin-health-headline">
+                {panel.health}
+              </h2>
+            ) : null}
             <p className="text-body-sm text-muted-foreground">
-              {t`Last night's run`}
+              {runLineLabel(panel)}
               {panel.night ? (
                 <>
                   {" · "}
@@ -235,7 +238,6 @@ export function AdminPanelScreen({
             </ul>
             <DashNote
               items={[
-                ...(panel.health === "—" ? [noRunWhy] : []),
                 ...(panel.runs.some((run) => run.state === "no_data") ? [noDownloadWhy] : []),
                 ...(panel.costsPaise == null ? [costWhy] : []),
               ]}
@@ -604,6 +606,18 @@ function Dash({ why }: { why: string }) {
 }
 
 /** Fires only on proof that the nightly job did not start (see didntStartToday in the contracts). */
+/**
+ * "Last night's run" only when the times belong to last night and not to the night the alarm is about.
+ * Otherwise the line names the day of the night it shows, e.g. "Thu 10 Dec run".
+ */
+function runLineLabel(panel: AdminPanel): string {
+  const night = panel.night;
+  if (!night || !panel.didntStart) return "Last night's run";
+  const day = indiaCivilDate(new Date(night.startedAt));
+  if (day === panel.didntStart.day) return "Last night's run";
+  return `${formatCivilDay(day)} run`;
+}
+
 function DidntStart({ day }: { day: string }) {
   const { t } = useLingui();
   return (

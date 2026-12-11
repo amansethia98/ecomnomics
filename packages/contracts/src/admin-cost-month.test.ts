@@ -84,9 +84,9 @@ describe("admin figures describe the night or month they claim", () => {
     expect(row?.costPaise).toBeNull();
   });
 
-  it("says '—' instead of '1 restaurant updated' when no run belongs to last night", () => {
+  it("says '1 restaurant updated' from last night's stored downloads even when no job run belongs to last night", () => {
     const p = panel(novRuns, "2026-12-11");
-    expect(p.health).toBe("—");
+    expect(p.health).toBe("1 restaurant updated");
     expect(p.needsYou).toBe(false);
     expect(p.restaurants[0]?.run).toBe("no_data");
   });
@@ -109,7 +109,7 @@ describe("admin figures describe the night or month they claim", () => {
       minutes: null,
       costPaise: null,
     });
-    expect(p.health).toBe("—");
+    expect(p.health).toBe("");
   });
 
   it("does not take the November job-run night as last night when there are no nightly files", () => {
@@ -142,13 +142,13 @@ describe("admin figures describe the night or month they claim", () => {
     expect(p.restaurants[0]?.costPaise).toBe(22586);
   });
 
-  it("counts a job run that is still going on last night as in progress in Platform health", () => {
+  it("counts a job run that is still going on last night as in progress for the restaurant, while the headline follows the downloads", () => {
     const open = [
       { status: "running", startedAt: "2026-12-11T00:20:30.000Z", endedAt: null, costPaise: null },
     ];
     const p = panel([...novRuns, ...open], "2026-12-11");
     expect(p.restaurants[0]?.run).toBe("in_progress");
-    expect(p.health).toBe("Run in progress, 0 of 1 done");
+    expect(p.health).toBe("1 restaurant updated");
     expect(p.needsYou).toBe(true);
   });
 });

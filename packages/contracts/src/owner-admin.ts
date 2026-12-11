@@ -373,16 +373,18 @@ export function composeAdminPanel(input: {
   const inProgress = active.filter((row) => row.latest != null && row.latest.endedAt == null);
   const finished = active.filter((row) => row.latest != null && row.latest.endedAt != null);
   const failed = active.filter((row) => row.latest?.status === "failed");
+  // The headline comes from the same stored downloads, and the same night, as the fallback row and its headline.
   const health =
-    inProgress.length > 0
-      ? `Run in progress, ${finished.length} of ${active.length} done`
-      : finished.length === 0
-        ? "—"
-        : finished.length < active.length
-          ? `${finished.length} of ${active.length} restaurants updated`
-          : active.length === 1
-            ? "1 restaurant updated"
-            : `All ${active.length} restaurants updated`;
+    nightRunId == null
+      ? ""
+      : updatedHeadline(
+          active.filter((row) =>
+            (row.restaurant.fetches ?? []).some(
+              (fetch) => fetch.runId === nightRunId && fetch.status === "stored",
+            ),
+          ).length,
+          active.length,
+        );
   const costs = active.flatMap((row) =>
     row.restaurant.runs
       .filter(monthOf)
@@ -556,6 +558,14 @@ function nightFetches(fetches: readonly AdminFetch[]): readonly AdminFetch[] {
 }
 
 /** The newest nightly download run id. All the "last night" download figures use this one id. */
+/** "1 restaurant updated", "2 of 3 restaurants updated", "All 3 restaurants updated". */
+function updatedHeadline(updated: number, total: number): string {
+  if (total === 0) return "";
+  if (updated === total)
+    return total === 1 ? "1 restaurant updated" : `All ${total} restaurants updated`;
+  return `${updated} of ${total} restaurants updated`;
+}
+
 function latestNightlyRunId(fetches: readonly AdminFetch[]): string | null {
   return (
     fetches

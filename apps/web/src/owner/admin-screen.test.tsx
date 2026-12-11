@@ -508,18 +508,58 @@ describe("dashes and phone labels", () => {
     expect(quiet.querySelector('[data-testid="admin-didnt-start"]')).toBeNull();
   });
 
-  it("shows '—' with its reason as Platform health and does not list a restaurant with no run as needing a person", () => {
-    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
-    const heading = host.querySelector("main h2");
-    expect(heading?.textContent).toBe("—");
-    expect(heading?.querySelector('[data-testid="admin-dash"]')?.getAttribute("title")).toBe(
-      NO_RUN_WHY,
-    );
+  it("leaves the big headline out when there is nothing to say, and keeps the cost dash with its reason", () => {
+    const host = render(<AdminPanelScreen panel={{ ...dashPanel, health: "" }} onView={vi.fn()} />);
+    expect(host.querySelector('[data-testid="admin-health-headline"]')).toBeNull();
+    expect(host.querySelector("main h2")).toBeNull();
     expect(host.textContent).not.toContain("Needs a person");
     const stat = [...host.querySelectorAll("p")].find(
       (p) => p.textContent === "Cost this month",
     )?.parentElement;
     expect(stat?.querySelector('[data-testid="admin-dash"]')?.getAttribute("title")).toBe(COST_WHY);
+  });
+
+  it("shows the headline from the downloads and no dash under the alarm", () => {
+    const host = render(
+      <AdminPanelScreen
+        panel={{ ...dashPanel, health: "1 restaurant updated", didntStart: { day: "2026-12-11" } }}
+        onView={vi.fn()}
+      />,
+    );
+    expect(host.querySelector('[data-testid="admin-health-headline"]')?.textContent).toBe(
+      "1 restaurant updated",
+    );
+    expect(
+      host.querySelector('[data-testid="admin-dash"][title="No run is recorded for last night"]'),
+    ).toBeNull();
+  });
+
+  it("names the day of the run line when the night it shows is not the night the alarm is about", () => {
+    const alarmOldNight: AdminPanel = {
+      ...dashPanel,
+      didntStart: { day: "2026-12-11" },
+      night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
+    };
+    const host = render(<AdminPanelScreen panel={alarmOldNight} onView={vi.fn()} />);
+    expect(host.textContent).toContain("Thu 10 Dec run");
+    expect(host.textContent).not.toContain("Last night's run");
+    expect(host.textContent).toContain("05:50");
+  });
+
+  it("keeps 'Last night's run' when there is no alarm, and when the alarm's night is the night shown", () => {
+    const noAlarm: AdminPanel = {
+      ...dashPanel,
+      night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
+    };
+    const host = render(<AdminPanelScreen panel={noAlarm} onView={vi.fn()} />);
+    expect(host.textContent).toContain("Last night's run");
+    expect(host.textContent).not.toContain("Thu 10 Dec run");
+    const sameNight: AdminPanel = {
+      ...noAlarm,
+      didntStart: { day: "2026-12-10" },
+    };
+    const host2 = render(<AdminPanelScreen panel={sameNight} onView={vi.fn()} />);
+    expect(host2.textContent).toContain("Last night's run");
   });
 
   it("shows real figures, not dashes, when last night has a run with a cost", () => {

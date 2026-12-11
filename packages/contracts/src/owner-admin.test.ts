@@ -62,19 +62,20 @@ describe("platform admin panel", () => {
         },
       ],
     });
-    expect(panel.health).toBe("Run in progress, 1 of 2 done");
+    // no stored download for last night, so the headline is left out (it no longer follows job runs)
+    expect(panel.health).toBe("");
     expect(panel.runs.find((run) => run.restaurant === "Paused")?.state).toBe("paused");
     expect(panel.connections.map((row) => row.restaurant)).toEqual(["Done", "Live"]);
     expect(panel.costsPaise).toBe(100);
     expect(panel.needsYou).toBe(true);
   });
 
-  it("shows a dash, not a didn't-start alarm, when a restaurant has no run on last night", () => {
+  it("leaves the headline out, and raises no didn't-start alarm, when nothing is stored for last night", () => {
     const panel = composeAdminPanel({
       openFindings: 2,
       restaurants: [{ restaurantId: "r1", name: "Sample", outlets: [outlet], runs: [] }],
     });
-    expect(panel.health).toBe("—");
+    expect(panel.health).toBe("");
     expect(panel.restaurants[0]).toMatchObject({
       zomato: "connected",
       swiggy: "not_connected",
@@ -160,7 +161,8 @@ describe("platform admin panel", () => {
       ],
     });
     expect(panel.restaurants[0]?.lastDownload).toBe("2026-11-22");
-    expect(panel.health).toBe("1 restaurant updated");
+    // the fetch has no nightly run id, so no night is shown and the headline is left out
+    expect(panel.health).toBe("");
     const readings: DashReading[] = [
       {
         from: "2026-11-18",
