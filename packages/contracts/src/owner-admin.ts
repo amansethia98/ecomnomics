@@ -141,6 +141,9 @@ export interface AdminFailedDownload {
   queuedForRetry: boolean;
 }
 
+/** no_data: no job run is stored for the night the page describes. It is never filled with an older run. */
+export type AdminRunState = "in_progress" | "done" | "failed" | "paused" | "no_data";
+
 export interface AdminRestaurantRow {
   restaurantId: string;
   name: string;
@@ -148,7 +151,7 @@ export interface AdminRestaurantRow {
   outlets: number;
   zomato: "connected" | "not_connected";
   swiggy: "connected" | "not_connected";
-  run: "in_progress" | "done" | "not_started" | "failed" | "paused";
+  run: AdminRunState;
   /** Civil date of the latest finished run. Null when none has finished. */
   lastDownload: string | null;
   costPaise: number | null;
@@ -160,7 +163,6 @@ export function restaurantNeedsAttention(row: AdminRestaurantRow): boolean {
   return (
     row.paused ||
     row.run === "failed" ||
-    row.run === "not_started" ||
     row.zomato === "not_connected" ||
     row.swiggy === "not_connected"
   );
@@ -192,7 +194,7 @@ export interface AdminPanel {
   needsYou: boolean;
   runs: Array<{
     restaurant: string;
-    state: "in_progress" | "done" | "not_started" | "failed" | "paused";
+    state: AdminRunState;
     tries?: number | null;
     rows?: number | null;
     minutes?: number | null;
@@ -332,43 +334,57 @@ export function composeAdminPanel(input: {
   }
   const runs = restaurants.flatMap((restaurant) => restaurant.runs);
   const fetches = restaurants.flatMap((restaurant) => restaurant.fetches ?? []);
+  const today = input.today ?? indiaCivilDate(new Date());
+  const dayOf = (iso: string) => indiaCivilDate(new Date(iso));
+  // Every figure below says "last night" or "this month". A job run only counts toward it when it started on
+  // that night's IST day or in that IST month. Anything older is left out, so the page shows "—", never an older value.
+  const monthOf = (run: AdminRun) => dayOf(run.startedAt).slice(0, 7) === today.slice(0, 7);
+  const newestNight = nightlyWindow(fetches) ?? adminNight(runs);
+  const newestDay = newestNight ? dayOf(newestNight.startedAt) : null;
+  const lastNightDay =
+    newestDay != null && (newestDay === today || newestDay === addIsoDays(today, -1))
+      ? newestDay
+      : null;
+  const night = lastNightDay == null ? null : newestNight;
+  const onNight = (run: AdminRun) => lastNightDay != null && dayOf(run.startedAt) === lastNightDay;
   const rows = restaurants.map((restaurant) => ({
     restaurant,
-    latest: latestRun(restaurant.runs),
+    latest: latestRun(restaurant.runs.filter(onNight)),
   }));
   const active = rows.filter((row) => !paused(row.restaurant));
   const inProgress = active.filter((row) => row.latest != null && row.latest.endedAt == null);
-  const notStarted = active.filter((row) => row.latest == null);
+  const finished = active.filter((row) => row.latest != null && row.latest.endedAt != null);
   const failed = active.filter((row) => row.latest?.status === "failed");
-  const done = active.length - inProgress.length;
   const health =
     inProgress.length > 0
-      ? `Run in progress, ${done} of ${active.length} done`
-      : notStarted.length > 0
-        ? "Last night's run didn't start"
-        : active.length === 1
-          ? "1 restaurant updated"
-          : `All ${active.length} restaurants updated`;
+      ? `Run in progress, ${finished.length} of ${active.length} done`
+      : finished.length === 0
+        ? "—"
+        : finished.length < active.length
+          ? `${finished.length} of ${active.length} restaurants updated`
+          : active.length === 1
+            ? "1 restaurant updated"
+            : `All ${active.length} restaurants updated`;
   const costs = active.flatMap((row) =>
-    row.restaurant.runs.flatMap((run) => (run.costPaise == null ? [] : [run.costPaise])),
+    row.restaurant.runs
+      .filter(monthOf)
+      .flatMap((run) => (run.costPaise == null ? [] : [run.costPaise])),
   );
-  const today = input.today ?? indiaCivilDate(new Date());
   const failedDownloads = adminFailedDownloads(restaurants);
   return {
     health,
     needsYou:
       inProgress.length > 0 ||
-      notStarted.length > 0 ||
       failed.length > 0 ||
       input.openFindings > 0 ||
       failedDownloads.length > 0,
     runs: rows.map((row) => ({
       restaurant: row.restaurant.name,
       state: runState(row.latest, paused(row.restaurant)),
-      tries: attemptTotal(nightFetches(row.restaurant.fetches ?? [])),
-      rows: storedTotal(nightFetches(row.restaurant.fetches ?? [])),
+      tries: lastNightDay == null ? null : attemptTotal(nightFetches(row.restaurant.fetches ?? [])),
+      rows: lastNightDay == null ? null : storedTotal(nightFetches(row.restaurant.fetches ?? [])),
       minutes: runMinutes(row.latest),
-      costPaise: runCost(row.restaurant.runs),
+      costPaise: runCost(row.restaurant.runs.filter(onNight)),
     })),
     restaurants: rows.map((row) => ({
       restaurantId: row.restaurant.restaurantId,
@@ -379,7 +395,7 @@ export function composeAdminPanel(input: {
       swiggy: platformState(row.restaurant.outlets, "swiggy"),
       run: runState(row.latest, paused(row.restaurant)),
       lastDownload: lastDownload(row.restaurant.runs, row.restaurant.fetches ?? []),
-      costPaise: runCost(row.restaurant.runs),
+      costPaise: runCost(row.restaurant.runs.filter(monthOf)),
     })),
     connections: rows.flatMap((row) =>
       row.restaurant.outlets
@@ -396,7 +412,7 @@ export function composeAdminPanel(input: {
         ? messageRows(restaurants).join("\n")
         : "Message log isn't readable from admin yet.",
     messageRows: messageRows(restaurants),
-    downloads: downloadTally(fetches),
+    downloads: lastNightDay == null ? undefined : downloadTally(fetches),
     failedDownloads,
     pendingSwiggy: pendingApps(fetches, today).swiggy,
     pendingZomato: pendingApps(fetches, today).zomato,
@@ -404,7 +420,7 @@ export function composeAdminPanel(input: {
     costsPaise: costs.length === 0 ? null : costs.reduce((sum, value) => sum + value, 0),
     rules: rulesLine(input.openFindings),
     quality: [...(input.quality ?? [])],
-    night: nightlyWindow(fetches) ?? adminNight(runs),
+    night,
     freshness: adminFreshness(fetches, today),
     nights: adminNights(runs),
     dailyCosts: adminDailyCosts(runs),
@@ -733,12 +749,9 @@ export function adminQualityNotes(input: {
   return notes;
 }
 
-function runState(
-  run: AdminRun | null,
-  isPaused: boolean,
-): "in_progress" | "done" | "not_started" | "failed" | "paused" {
+function runState(run: AdminRun | null, isPaused: boolean): AdminRunState {
   if (isPaused) return "paused";
-  if (!run) return "not_started";
+  if (!run) return "no_data";
   if (run.endedAt == null) return "in_progress";
   if (run.status === "failed") return "failed";
   return "done";

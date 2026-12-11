@@ -379,3 +379,125 @@ it("styles a denied admin as a closed panel", () => {
   expect(host.querySelector(".owner-panel")).not.toBeNull();
   expect(host.querySelector("input")).toBeNull();
 });
+
+describe("dashes and phone labels", () => {
+  const COST_WHY = "AI cost isn't sent to the app yet";
+  const NO_RUN_WHY = "No run is recorded for last night";
+  const go = (host: HTMLElement, name: string) => {
+    const button = [...host.querySelectorAll("button")].find((item) => item.textContent === name);
+    act(() => {
+      button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  };
+  const dashPanel: AdminPanel = {
+    ...panel,
+    health: "—",
+    runs: [
+      {
+        restaurant: "Outlet 1 Kitchen",
+        state: "no_data",
+        tries: 1,
+        rows: 1,
+        minutes: null,
+        costPaise: null,
+      },
+    ],
+    restaurants: [{ ...panel.restaurants[0]!, run: "no_data", costPaise: null }],
+  };
+
+  it("gives every value in the Restaurants and the older-summary tables its column name for phones", () => {
+    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    for (const section of ["Restaurants", "Runs"]) {
+      go(host, section);
+      const table = host.querySelector("table");
+      expect(table).not.toBeNull();
+      const heads = [...(table?.querySelectorAll("thead th") ?? [])].map(
+        (th) => th.textContent ?? "",
+      );
+      const first = table?.querySelector("tbody tr");
+      const cells = [...(first?.querySelectorAll("td") ?? [])];
+      expect(cells).toHaveLength(heads.length);
+      cells.forEach((cell, index) => {
+        // the last column of the Restaurants table is the button and has no name
+        if (heads[index] === "") expect(cell.getAttribute("data-label")).toBeNull();
+        else expect(cell.getAttribute("data-label")).toBe(heads[index]);
+      });
+      expect(heads.filter(Boolean).length).toBeGreaterThanOrEqual(5);
+    }
+  });
+
+  it("explains a cost dash on hover, to screen readers and as visible text", () => {
+    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    go(host, "Restaurants");
+    const costCell = host.querySelector('td[data-label="Cost"]');
+    const dash = costCell?.querySelector('[data-testid="admin-dash"]');
+    expect(dash?.textContent).toBe("—");
+    expect(dash?.getAttribute("title")).toBe(COST_WHY);
+    expect(dash?.getAttribute("aria-label")).toBe(COST_WHY);
+    expect(host.querySelector('[data-testid="admin-dash-note"]')?.textContent).toContain(COST_WHY);
+    expect(costCell?.textContent).not.toContain("₹");
+  });
+
+  it("shows a dash with its reason for Result, Time and AI cost when no run belongs to last night", () => {
+    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    go(host, "Runs");
+    const row = host.querySelector('[data-testid="admin-runs-fallback"] tbody tr');
+    for (const [label, why] of [
+      ["Result", NO_RUN_WHY],
+      ["Time", NO_RUN_WHY],
+      ["AI cost", COST_WHY],
+    ] as const) {
+      const dash = row?.querySelector(`td[data-label="${label}"] [data-testid="admin-dash"]`);
+      expect(dash?.getAttribute("title"), label).toBe(why);
+    }
+    expect(row?.querySelector('td[data-label="Tries"]')?.textContent).toBe("1");
+    expect(row?.textContent).not.toContain("Done");
+    const note = host.querySelector(
+      '[data-testid="admin-runs-fallback"] [data-testid="admin-dash-note"]',
+    );
+    expect(note?.textContent).toContain(COST_WHY);
+    expect(note?.textContent).toContain(NO_RUN_WHY);
+  });
+
+  it("shows '—' with its reason as Platform health and does not list a restaurant with no run as needing a person", () => {
+    const host = render(<AdminPanelScreen panel={dashPanel} onView={vi.fn()} />);
+    const heading = host.querySelector("main h2");
+    expect(heading?.textContent).toBe("—");
+    expect(heading?.querySelector('[data-testid="admin-dash"]')?.getAttribute("title")).toBe(
+      NO_RUN_WHY,
+    );
+    expect(host.textContent).not.toContain("Needs a person");
+    const stat = [...host.querySelectorAll("p")].find(
+      (p) => p.textContent === "Cost this month",
+    )?.parentElement;
+    expect(stat?.querySelector('[data-testid="admin-dash"]')?.getAttribute("title")).toBe(COST_WHY);
+  });
+
+  it("shows real figures, not dashes, when last night has a run with a cost", () => {
+    const real: AdminPanel = {
+      ...dashPanel,
+      health: "1 restaurant updated",
+      costsPaise: 29,
+      runs: [
+        {
+          restaurant: "Outlet 1 Kitchen",
+          state: "done",
+          tries: 1,
+          rows: 1,
+          minutes: 3,
+          costPaise: 29,
+        },
+      ],
+      restaurants: [{ ...dashPanel.restaurants[0]!, run: "done", costPaise: 29 }],
+    };
+    const host = render(<AdminPanelScreen panel={real} onView={vi.fn()} />);
+    expect(host.textContent).toContain("1 restaurant updated");
+    expect(host.querySelector('[data-testid="admin-dash"]')).toBeNull();
+    go(host, "Runs");
+    const row = host.querySelector('[data-testid="admin-runs-fallback"] tbody tr');
+    expect(row?.querySelector('td[data-label="Time"]')?.textContent).toBe("3 min");
+    expect(row?.querySelector('td[data-label="AI cost"]')?.textContent).toMatch(/₹\s?0\.29/);
+    expect(row?.querySelector('td[data-label="Result"]')?.textContent).toBe("Done");
+    expect(host.querySelector('[data-testid="admin-dash-note"]')).toBeNull();
+  });
+});

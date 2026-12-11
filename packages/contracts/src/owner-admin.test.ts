@@ -31,6 +31,7 @@ describe("platform admin panel", () => {
   it("counts a run that is still going and leaves a paused restaurant out", () => {
     const panel = composeAdminPanel({
       openFindings: 0,
+      today: "2026-11-22",
       restaurants: [
         {
           restaurantId: "r-live",
@@ -68,16 +69,16 @@ describe("platform admin panel", () => {
     expect(panel.needsYou).toBe(true);
   });
 
-  it("says the run did not start when an active restaurant has no run", () => {
+  it("shows a dash, not a didn't-start alarm, when a restaurant has no run on last night", () => {
     const panel = composeAdminPanel({
       openFindings: 2,
       restaurants: [{ restaurantId: "r1", name: "Sample", outlets: [outlet], runs: [] }],
     });
-    expect(panel.health).toBe("Last night's run didn't start");
+    expect(panel.health).toBe("—");
     expect(panel.restaurants[0]).toMatchObject({
       zomato: "connected",
       swiggy: "not_connected",
-      run: "not_started",
+      run: "no_data",
       lastDownload: null,
       costPaise: null,
     });
@@ -139,6 +140,7 @@ describe("platform admin panel", () => {
 
   it("takes the last download from the newest stored fetch, in India time", () => {
     const panel = composeAdminPanel({
+      today: "2026-11-22",
       openFindings: 0,
       restaurants: [
         {
@@ -148,8 +150,8 @@ describe("platform admin panel", () => {
           runs: [
             {
               status: "ok",
-              startedAt: "2026-11-12T00:00:00.000Z",
-              endedAt: "2026-11-12T01:00:00.000Z",
+              startedAt: "2026-11-22T00:00:00.000Z",
+              endedAt: "2026-11-22T01:00:00.000Z",
               costPaise: 0,
             },
           ],
@@ -197,8 +199,8 @@ describe("platform admin panel", () => {
           runs: [
             {
               status: "ok",
-              startedAt: "2026-11-12T01:00:00.000Z",
-              endedAt: "2026-11-12T02:00:00.000Z",
+              startedAt: "2026-11-22T01:00:00.000Z",
+              endedAt: "2026-11-22T02:00:00.000Z",
               costPaise: 10,
             },
           ],
@@ -280,7 +282,7 @@ describe("platform admin panel", () => {
 
   it("builds the night window, a seven-day download grid, and the stored costs", () => {
     const panel = composeAdminPanel({
-      today: "2026-11-11",
+      today: "2026-11-12",
       openFindings: 0,
       restaurants: [
         {

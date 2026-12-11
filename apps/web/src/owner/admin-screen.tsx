@@ -67,11 +67,18 @@ export function AdminPanelScreen({
   const stateLabel = {
     in_progress: t`In progress`,
     done: t`Done`,
-    not_started: t`Didn't start`,
+    no_data: "—",
     failed: t`Failed`,
     paused: t`Paused`,
   };
   const rows = filterAdminRestaurants(panel.restaurants, query, filter);
+  // A dash is never a zero. It says why there is nothing to show (hover, screen reader, and a visible note on phones).
+  const costWhy = t`AI cost isn't sent to the app yet`;
+  const noRunWhy = t`No run is recorded for last night`;
+  const stateNode = (state: AdminPanel["runs"][number]["state"]) =>
+    state === "no_data" ? <Dash why={noRunWhy} /> : stateLabel[state];
+  const costNode = (paise: number | null) =>
+    paise == null ? <Dash why={costWhy} /> : adminRupees(paise);
   const filters: Array<[AdminRestaurantFilter, string]> = [
     ["all", t`All (${panel.restaurants.length})`],
     [
@@ -113,7 +120,9 @@ export function AdminPanelScreen({
         )}
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
-            <h2 className="text-heading1 font-semibold">{panel.health}</h2>
+            <h2 className="text-heading1 font-semibold">
+              {panel.health === "—" ? <Dash why={noRunWhy} /> : panel.health}
+            </h2>
             <p className="text-body-sm text-muted-foreground">
               {t`Last night's run`}
               {panel.night ? (
@@ -162,9 +171,13 @@ export function AdminPanelScreen({
               <Stat
                 label={t`Downloads OK`}
                 value={
-                  panel.downloads && panel.downloads.total > 0
-                    ? `${panel.downloads.ok}/${panel.downloads.total}`
-                    : `${panel.runs.filter((run) => run.state === "done").length}/${panel.runs.length}`
+                  panel.downloads && panel.downloads.total > 0 ? (
+                    `${panel.downloads.ok}/${panel.downloads.total}`
+                  ) : panel.runs.some((run) => run.state !== "no_data") ? (
+                    `${panel.runs.filter((run) => run.state === "done").length}/${panel.runs.filter((run) => run.state !== "no_data").length}`
+                  ) : (
+                    <Dash why={noRunWhy} />
+                  )
                 }
               />
               <Stat label={t`Briefs sent`} value="—" />
@@ -178,10 +191,7 @@ export function AdminPanelScreen({
                   )
                 }
               />
-              <Stat
-                label={t`Cost this month`}
-                value={panel.costsPaise == null ? "—" : formatRupees(panel.costsPaise)}
-              />
+              <Stat label={t`Cost this month`} value={costNode(panel.costsPaise)} />
             </div>
             {panel.needsYou ? (
               <section className="owner-panel p-4">
@@ -193,7 +203,7 @@ export function AdminPanelScreen({
                     </li>
                   ))}
                   {panel.runs
-                    .filter((run) => run.state !== "done")
+                    .filter((run) => run.state !== "done" && run.state !== "no_data")
                     .map((run) => (
                       <li key={run.restaurant} className="border-t border-border py-2">
                         {run.restaurant} · {stateLabel[run.state]}
@@ -211,10 +221,18 @@ export function AdminPanelScreen({
                   className="flex justify-between border-t border-border py-2"
                 >
                   <span>{run.restaurant}</span>
-                  <span>{stateLabel[run.state]}</span>
+                  <span>{stateNode(run.state)}</span>
                 </li>
               ))}
             </ul>
+            <DashNote
+              items={[
+                ...(panel.health === "—" || panel.runs.some((run) => run.state === "no_data")
+                  ? [noRunWhy]
+                  : []),
+                ...(panel.costsPaise == null ? [costWhy] : []),
+              ]}
+            />
           </section>
         ) : null}
         {section === "restaurants" ? (
@@ -269,25 +287,27 @@ export function AdminPanelScreen({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.restaurantId} className="border-t border-border">
-                    <td className="py-3">
+                    <td className="py-3" data-label={t`Restaurant`}>
                       <span className="font-medium">{row.name}</span>
                       <span className="block text-muted-foreground">
                         {row.outlets === 1 ? t`1 outlet` : t`${row.outlets} outlets`}
                         {row.paused ? ` · ${t`Paused`}` : ""}
                       </span>
                     </td>
-                    <td className="py-3">
+                    <td className="py-3" data-label={t`Connections`}>
                       {row.zomato === "connected" ? t`Zomato OK` : "—"}
                       {" · "}
                       {row.swiggy === "connected" ? t`Swiggy OK` : "—"}
                     </td>
-                    <td className="py-3">
+                    <td className="py-3" data-label={t`Last download`}>
                       {row.lastDownload ? formatCivilDay(row.lastDownload) : "—"}
                     </td>
-                    <td className="py-3">
-                      {row.costPaise == null ? "—" : formatRupees(row.costPaise)}
+                    <td className="py-3" data-label={t`Cost`}>
+                      {costNode(row.costPaise)}
                     </td>
-                    <td className="py-3">—</td>
+                    <td className="py-3" data-label={t`Questions`}>
+                      —
+                    </td>
                     <td className="py-3 text-right">
                       <button
                         type="button"
@@ -301,6 +321,7 @@ export function AdminPanelScreen({
                 ))}
               </tbody>
             </table>
+            <DashNote items={rows.some((row) => row.costPaise == null) ? [costWhy] : []} />
           </section>
         ) : null}
         {section === "runs" ? <AdminRunsSection runs={panel.fetchRuns ?? []} /> : null}
@@ -313,9 +334,16 @@ export function AdminPanelScreen({
               {t`No run has been recorded in the new log yet, so this is the older nightly summary. It goes away when the first recorded run arrives.`}
             </p>
             <h2 className="mt-3 text-heading1 font-semibold">
-              {panel.downloads && panel.downloads.total > 0
-                ? t`${panel.downloads.ok} of ${panel.downloads.total} downloads OK last night`
-                : t`${panel.runs.filter((run) => run.state === "done").length} of ${panel.runs.length} downloads OK last night`}
+              {panel.downloads && panel.downloads.total > 0 ? (
+                t`${panel.downloads.ok} of ${panel.downloads.total} downloads OK last night`
+              ) : panel.runs.some((run) => run.state !== "no_data") ? (
+                t`${panel.runs.filter((run) => run.state === "done").length} of ${panel.runs.filter((run) => run.state !== "no_data").length} downloads OK last night`
+              ) : (
+                <>
+                  {t`Downloads OK last night: `}
+                  <Dash why={noRunWhy} />
+                </>
+              )}
             </h2>
             {panel.freshness.length === 0 && panel.nights.length === 0 ? (
               <p className="mt-3 text-body-sm text-muted-foreground">{t`No nights are stored.`}</p>
@@ -364,20 +392,44 @@ export function AdminPanelScreen({
               <tbody>
                 {panel.runs.map((run) => (
                   <tr key={run.restaurant} className="border-t border-border">
-                    <td className="py-3">{run.restaurant}</td>
-                    <td className="py-3">
-                      <span className={statePill(run.state)}>{stateLabel[run.state]}</span>
+                    <td className="py-3" data-label={t`Restaurant`}>
+                      {run.restaurant}
                     </td>
-                    <td className="py-3">{run.tries ?? "—"}</td>
-                    <td className="py-3">{run.rows ?? "—"}</td>
-                    <td className="py-3">{run.minutes == null ? "—" : t`${run.minutes} min`}</td>
-                    <td className="py-3">
-                      {run.costPaise == null ? "—" : formatRupees(run.costPaise)}
+                    <td className="py-3" data-label={t`Result`}>
+                      {run.state === "no_data" ? (
+                        <Dash why={noRunWhy} />
+                      ) : (
+                        <span className={statePill(run.state)}>{stateLabel[run.state]}</span>
+                      )}
+                    </td>
+                    <td className="py-3" data-label={t`Tries`}>
+                      {run.tries ?? "—"}
+                    </td>
+                    <td className="py-3" data-label={t`Rows`}>
+                      {run.rows ?? "—"}
+                    </td>
+                    <td className="py-3" data-label={t`Time`}>
+                      {run.minutes != null ? (
+                        t`${run.minutes} min`
+                      ) : run.state === "no_data" ? (
+                        <Dash why={noRunWhy} />
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="py-3" data-label={t`AI cost`}>
+                      {costNode(run.costPaise ?? null)}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <DashNote
+              items={[
+                ...(panel.runs.some((run) => run.state === "no_data") ? [noRunWhy] : []),
+                ...(panel.runs.some((run) => run.costPaise == null) ? [costWhy] : []),
+              ]}
+            />
           </section>
         ) : null}
         {section === "connections" ? (
@@ -431,9 +483,11 @@ export function AdminPanelScreen({
         {section === "costs" ? (
           <section className="mt-4 flex flex-col gap-4">
             <h2 className="text-heading1 font-semibold">
-              {panel.costsPaise == null
-                ? "—"
-                : t`${formatRupees(panel.costsPaise)} so far this month`}
+              {panel.costsPaise == null ? (
+                <Dash why={costWhy} />
+              ) : (
+                t`${formatRupees(panel.costsPaise)} so far this month`
+              )}
             </h2>
             {panel.dailyCosts.length === 0 ? (
               <p className="text-body-sm text-muted-foreground">{t`No cost is stored for these nights.`}</p>
@@ -452,13 +506,12 @@ export function AdminPanelScreen({
                 {panel.restaurants.map((row) => (
                   <tr key={row.restaurantId} className="border-t border-border">
                     <td className="py-2">{row.name}</td>
-                    <td className="py-2">
-                      {row.costPaise == null ? "—" : formatRupees(row.costPaise)}
-                    </td>
+                    <td className="py-2">{costNode(row.costPaise)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <DashNote items={panel.costsPaise == null ? [costWhy] : []} />
           </section>
         ) : null}
         {section === "rules" ? (
@@ -514,12 +567,48 @@ function Bars({ items }: { items: Array<{ key: string; value: number; title: str
   );
 }
 
-function Stat({ label, value }: { label: string; value: string }) {
+/** Whole rupees, except a small real cost keeps its paise (29 paise reads ₹0.29, never ₹0). */
+function adminRupees(paise: number): string {
+  if (paise > 0 && paise < 100) return `₹${(paise / 100).toFixed(2)}`;
+  return formatRupees(paise);
+}
+
+function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="owner-panel p-3">
       <p className="text-label text-muted-foreground">{label}</p>
       <p className="text-heading3 font-medium">{value}</p>
     </div>
+  );
+}
+
+/** A dash that says why it is a dash: hover (title) and screen readers (aria-label). DashNote repeats it as visible text for phones. */
+function Dash({ why }: { why: string }) {
+  return (
+    <span
+      role="img"
+      aria-label={why}
+      title={why}
+      className="admin-dash cursor-help"
+      data-testid="admin-dash"
+    >
+      —
+    </span>
+  );
+}
+
+function DashNote({ items }: { items: string[] }) {
+  const unique = [...new Set(items)];
+  if (unique.length === 0) return null;
+  return (
+    <p className="mt-2 text-label text-muted-foreground" data-testid="admin-dash-note">
+      {unique.map((why) => (
+        <span key={why} className="mr-3 inline-block">
+          {"— "}
+          {why}
+        </span>
+      ))}
+    </p>
   );
 }
 
