@@ -348,6 +348,27 @@ it("labels the download strip and shows pending days instead of zero", () => {
   expect(host.querySelector('[data-testid="admin-stat-nowrap"]')?.className).toContain(
     "whitespace-nowrap",
   );
+  // At 1280 the Pending panel spans two columns so the nowrap line cannot run into Cost this month.
+  expect(host.querySelector('[data-testid="admin-stat-wide"]')?.className).toContain(
+    "sm:col-span-2",
+  );
+});
+
+it("gives the long Pending line two columns: both apps, long dates, one app only", () => {
+  for (const note of [
+    "Daily reports till Zomato 10 Dec · Swiggy 1 Dec",
+    "Daily reports till Zomato 28 Nov · Swiggy 28 Nov",
+    "Daily reports till Zomato 28 Nov · Swiggy none yet",
+  ]) {
+    const host = render(
+      <AdminPanelScreen panel={{ ...panel, pendingNote: note }} onView={vi.fn()} />,
+    );
+    const wide = host.querySelector('[data-testid="admin-stat-wide"]');
+    expect(wide?.textContent).toContain(note);
+    expect(wide?.className).toContain("sm:col-span-2");
+    // The other stats keep one column each.
+    expect(host.querySelectorAll('[data-testid="admin-stat-wide"]').length).toBe(1);
+  }
 });
 
 it("names a failed download and does not say nothing needs you", () => {
