@@ -2573,7 +2573,22 @@
 .owner-dash.dc-page .ch-row .e .est-tag {
   margin-right: 4px;
 }
+/* Labels flow as text (the (i) and the colour key sit inline), so a long label wraps on the
+   whole column width instead of word by word at 320. */
 .owner-dash.dc-page .ch-row .l {
+  display: block;
   min-width: 0;
   overflow-wrap: anywhere;
+}
+.owner-dash.dc-page .ch-row .l .week-i {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-left: 6px;
+}
+.owner-dash.dc-page .ch-row .l i.sw {
+  display: inline-block;
+  vertical-align: middle;
+  margin-right: 8px;
+  position: relative;
+  top: -1px;
 }
