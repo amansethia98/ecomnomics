@@ -2532,6 +2532,15 @@
     -webkit-box-orient: vertical;
   }
 }
+/* At 360px and under, "Discounts per ₹100 of order value" needs three lines; every card in the
+   row gets the same three-line title so the values still line up. */
+@media (max-width: 360px) {
+  .owner-dash.dc-page .card .t {
+    height: 4.05em;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+  }
+}
 .owner-dash.dc-page .dim {
   color: #47605d;
   font-weight: 500;

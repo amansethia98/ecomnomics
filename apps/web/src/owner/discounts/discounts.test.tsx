@@ -157,7 +157,9 @@ it("picks the chart from the cards: columns for Total Discounts, lines for the o
 it("shows only Zomato when it is the one app, and names Swiggy when its reports stop before the range", () => {
   let host = render(<DiscountsFixtureScreen fixture={{ outlets: 1, platforms: ["zomato"] }} />);
   expect(host.querySelector("[data-plat='swiggy']")).toBeNull();
-  expect(host.querySelector("[data-card='per100'] .sub")?.textContent?.trim()).toBe("");
+  expect(host.querySelector("[data-card='per100'] .sub")?.textContent).toMatch(
+    /^Zomato ₹[0-9]+\.[0-9]{2}$/,
+  );
   act(() => root?.unmount());
   document.body.replaceChildren();
   host = render(<DiscountsFixtureScreen fixture={{ outlets: 1, swiggyLag: 20 }} />);

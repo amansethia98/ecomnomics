@@ -533,7 +533,7 @@ export function DiscountsScreen({
     ]),
   );
   const byApp = (key: "per100" | "avg") =>
-    appsWithDays.length > 1
+    appsWithDays.length > 0
       ? appsWithDays
           .map(
             (app) =>
@@ -583,6 +583,18 @@ export function DiscountsScreen({
 
   // In plain words: the rupee total, and how much of every ₹100 of order value it is.
   const plain: string[] = [];
+  if (linkedApps.length > 1 && appsWithDays.length === 1 && appsWithDays[0]) {
+    const only = appsWithDays[0];
+    const other = linkedApps.find((app) => app !== only);
+    const otherLatest = other ? (latestDaily.get(other) ?? null) : null;
+    if (other) {
+      plain.push(
+        otherLatest
+          ? t`${APP_NAME[only]} only, because ${APP_NAME[other]} has no days after ${day(otherLatest)}.`
+          : t`${APP_NAME[only]} only, because ${APP_NAME[other]} has no daily reports yet.`,
+      );
+    }
+  }
   if (nowCards.discounts != null && nowCards.per100 != null) {
     const now = Math.round(nowCards.per100);
     const before = beforeCards?.per100 != null ? Math.round(beforeCards.per100) : null;
@@ -819,6 +831,7 @@ export function DiscountsScreen({
                     block={moneyBlocks.find((item) => item.platform === app)}
                     compareOn={compareWindow != null}
                     toInclusive={end}
+                    onlyApp={linkedApps.length > 1 && appsWithDays.length === 1}
                   />
                 ))}
               </div>
@@ -859,6 +872,8 @@ export function DiscountsScreen({
                   ) : (
                     <SwiggyOffers
                       key={app}
+                      leftOut={(perApp.get(app)?.used.length ?? 0) === 0}
+                      latest={latestDaily.get(app) ?? null}
                       block={moneyBlocks.find((item) => item.platform === app)}
                       from={cur.from}
                       toInclusive={end}
@@ -996,6 +1011,7 @@ function AppColumn({
   app,
   totals,
   share,
+  onlyApp = false,
   latest,
   outlets,
   block,
@@ -1010,6 +1026,7 @@ function AppColumn({
   block: PlatformBlock | undefined;
   compareOn: boolean;
   toInclusive: string;
+  onlyApp?: boolean;
 }) {
   const { t } = useLingui();
   if (!totals || totals.used.length === 0) {
@@ -1082,7 +1099,12 @@ function AppColumn({
       </div>
       <div className="ch-sub">
         {t`in discounts`}
-        {share != null ? (
+        {onlyApp ? (
+          <>
+            {" · "}
+            {t`Only app with days in this range`}
+          </>
+        ) : share != null ? (
           <>
             {" · "}
             {t`${Math.round(share)}% of all discounts`}{" "}
@@ -1226,7 +1248,7 @@ function ZomatoOffers({
             </div>
             <SplitBar
               parts={[
-                { key: "offers", label: t`Offers`, color: KIND_COLOR.smart, paise: promo },
+                { key: "offers", label: t`Offers (promo)`, color: KIND_COLOR.smart, paise: promo },
                 { key: "other", label: t`Other discounts`, color: KIND_COLOR.other, paise: other },
               ]}
             />
@@ -1234,7 +1256,10 @@ function ZomatoOffers({
               <div className="ch-row" data-kind="offers">
                 <span className="l">
                   <i className="sw" style={{ background: KIND_COLOR.smart }} aria-hidden="true" />
-                  {t`Offers`}
+                  {t`Offers (promo)`}
+                  <InfoTooltip label={t`Offers (promo)`} className="i week-i">
+                    {t`The offer discount column of Zomato's payout files on these days, all offers together.`}
+                  </InfoTooltip>
                 </span>
                 <span className="v">{payoutRupees(promo)}</span>
                 <span className="p">{Math.round((promo / total) * 100)}%</span>
@@ -1426,8 +1451,12 @@ function SwiggyOffers({
   block,
   from,
   toInclusive,
+  leftOut,
+  latest,
 }: {
   block: PlatformBlock | undefined;
+  leftOut: boolean;
+  latest: string | null;
   from: string;
   toInclusive: string;
 }) {
@@ -1438,6 +1467,27 @@ function SwiggyOffers({
   const hi = pe?.confirmedTo && pe.confirmedTo < toInclusive ? pe.confirmedTo : toInclusive;
   const hasConfirmed = Boolean(pe?.confirmedFrom && pe.confirmedTo) && lo <= hi;
   const whole = hasConfirmed && lo === from && hi === toInclusive;
+  if (leftOut) {
+    return (
+      <div className="plat" data-plat="swiggy" data-offers="left-out">
+        <AppTop
+          app="swiggy"
+          note={
+            pe?.lastActual
+              ? t`Payout files · to ${day(pe.lastActual)}`
+              : latest
+                ? t`Daily reports till ${day(latest)}`
+                : t`No daily reports yet`
+          }
+        />
+        <div className="ch-sub" style={{ marginTop: 16 }}>
+          {latest
+            ? t`Nothing in this range yet. Swiggy's newest day is ${day(latest)}, and its offer names are not in its payout files at all.`
+            : t`Nothing in this range yet.`}
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="plat" data-plat="swiggy" data-offers="none">
       <AppTop
