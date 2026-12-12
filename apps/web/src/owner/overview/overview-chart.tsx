@@ -71,7 +71,9 @@ function pctDomain(values: readonly number[]): { min: number; max: number; ticks
   const lo = Math.floor(Math.min(...values) - 0.5);
   const hi = Math.ceil(Math.max(...values) + 0.5);
   const step = hi - lo > 8 ? 2 : 1;
-  const min = Math.floor(lo / step) * step;
+  // Padding below the lowest value never takes the axis under 0 when no value is negative.
+  const lowest = Math.floor(lo / step) * step;
+  const min = Math.min(...values) >= 0 ? Math.max(0, lowest) : lowest;
   const max = Math.max(min + step, Math.ceil(hi / step) * step);
   const ticks: number[] = [];
   for (let at = min; at <= max; at += step) ticks.push(at);
