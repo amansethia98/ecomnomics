@@ -18,13 +18,16 @@ export type OverviewBucket = {
   /** Charges metrics: estimated days and days with figures in the bucket. */
   estimatedDays?: number;
   days?: number;
+  /** Per-app metrics: calendar days the bucket covers in the window (days ≤ slots). */
+  slots?: number;
 };
 
 type ChargePointFlags = { missing?: boolean; estimated?: boolean };
 
-/** A charges bucket's value: ₹ for "charges", else a share of order value; NaN when there is none. */
+/** A per-app bucket's value: ₹ for "charges", a plain sum for "count", else a share; NaN when there is none. */
 function chargeValue(metric: string, num: number, den: number): number {
   if (metric === "charges") return num / 100;
+  if (metric === "count") return num;
   return den > 0 ? (num / den) * 100 : Number.NaN;
 }
 
@@ -272,15 +275,31 @@ export function bucketize(
     | "outlet"
     | "charges"
     | "charges_pct"
-    | "commission_pct",
+    | "commission_pct"
+    | "count"
+    | "complaints_pct",
 ): OverviewBucket[] {
   const present = new Set(daily.map((point) => point.date));
-  if (metric === "charges" || metric === "charges_pct" || metric === "commission_pct") {
+  if (
+    metric === "charges" ||
+    metric === "charges_pct" ||
+    metric === "commission_pct" ||
+    metric === "count" ||
+    metric === "complaints_pct"
+  ) {
     // Charges: salesPaise carries the part, orders the order value (paise). A share is rebuilt
     // from the summed parts of the bucket, never averaged.
     const groups = new Map<
       string,
-      { num: number; den: number; start: string; end: string; days: number; est: number }
+      {
+        num: number;
+        den: number;
+        start: string;
+        end: string;
+        days: number;
+        est: number;
+        slots: number;
+      }
     >();
     for (const point of daily) {
       const flags = point as ChargePointFlags;
@@ -297,8 +316,10 @@ export function bucketize(
         end: point.date,
         days: 0,
         est: 0,
+        slots: 0,
       };
       group.end = point.date;
+      group.slots += 1;
       if (!flags.missing) {
         group.num += point.salesPaise;
         group.den += point.orders;
@@ -328,6 +349,7 @@ export function bucketize(
         estimated: group.est > 0,
         estimatedDays: group.est,
         days: group.days,
+        slots: group.slots,
       };
     });
   }
