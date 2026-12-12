@@ -153,8 +153,9 @@ export function OverviewChart({
   const rupeeShare = metric === "discount_per100";
   const splitLines =
     metric === "sales" || metric === "orders" || metric === "aov" || metric === "charges";
-  // Platform: one line per linked app and no Total line (spec 3.1).
-  const perApp = metric === "platform" || pctMetric || columns;
+  // Platform: one line per linked app and no Total line (spec 3.1). Discounts' average per order
+  // is per app too, like its two shares.
+  const perApp = metric === "platform" || pctMetric || columns || metric === "discount_avg";
   // Outlet: one line per selected outlet (top 5 plotted; Others is a legend row), no Total, no last-period line.
   const perOutlet = metric === "outlet";
   const [off, setOff] = useState<Record<string, boolean>>({});

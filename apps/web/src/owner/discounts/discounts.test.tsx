@@ -151,6 +151,8 @@ it("picks the chart from the cards: columns for Total Discounts, lines for the o
     );
     expect(window.location.search).toContain("card=" + key);
     expect(chart()?.querySelectorAll("[data-col]").length).toBe(0);
+    // One line per app, never a Total line.
+    expect(chart()?.querySelector(".leg")?.textContent ?? "").not.toContain("Total");
   }
 });
 
