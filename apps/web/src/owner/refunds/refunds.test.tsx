@@ -158,3 +158,17 @@ it("writes the partial-week note from the days each app sent", () => {
   );
   expect(note).toMatch(/The week of [0-9]+ [A-Z][a-z]+ is Zomato only, [0-9] days so far\./);
 });
+
+it("reads the % legend from the newest period only: an app with no days there shows —, never 0.00%", () => {
+  const host = render(<RefundsFixtureScreen fixture={{ outlets: 1, swiggyLag: 11 }} />);
+  act(() =>
+    host.querySelector<HTMLButtonElement>("[data-card='complaints_pct'] .card-hit")?.click(),
+  );
+  const legend = host.querySelector("[data-testid='refunds-trend'] .leg")?.textContent ?? "";
+  expect(legend).toMatch(/Swiggy\s*—/);
+  expect(legend).not.toContain("0.00%");
+  expect(host.querySelector("[data-testid='refunds-trend']")?.textContent).toContain(
+    "Complaints % of Orders, newest weekly: Zomato",
+  );
+  expect(host.querySelector("[data-testid='refunds-trend']")?.textContent).toMatch(/Swiggy —/);
+});

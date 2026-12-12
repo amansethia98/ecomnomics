@@ -649,6 +649,8 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   data: OverviewData;
   chartDays: PayoutChartDay[];
   droppedDays: string[];
+  /** Overview's own like-for-like verdict: days every live outlet-app has orders for, and the days that fall short. */
+  likeForLike: { available: string[]; missing: string[]; firstDataDay: string | undefined };
 } {
   const { request } = input;
   const selected = new Set(input.selectedOutletIds);
@@ -976,5 +978,10 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       ? formatOwnerDateRange(allChosen.from, allChosen.toInclusive, "never")
       : "",
   };
-  return { data, chartDays: estimate.chartDays, droppedDays: estimate.droppedDays };
+  return {
+    data,
+    chartDays: estimate.chartDays,
+    droppedDays: estimate.droppedDays,
+    likeForLike: { available, missing, firstDataDay },
+  };
 }

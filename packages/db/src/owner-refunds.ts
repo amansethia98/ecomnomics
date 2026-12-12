@@ -186,6 +186,9 @@ export async function readRefunds(
     assembleOverviewDetailed({ ...input, keepLaggingFeeds: true }),
   );
   const overview = loaded.data;
+  // Overview's own verdict on which days count: a day where some live outlet-app has no order
+  // count is out for every app, on both pages.
+  const missingDays = new Set(loaded.likeForLike.missing);
   const custom =
     query.preset === "custom" && query.from && query.toInclusive
       ? { from: query.from, toInclusive: query.toInclusive }
@@ -195,6 +198,13 @@ export async function readRefunds(
     asOf: overview.asOf,
     compare: "on",
     custom,
+    // Compare on trims the range to like-for-like days, as Overview does.
+    ...(query.compare === "on"
+      ? {
+          availableDays: loaded.likeForLike.available,
+          firstDataDay: loaded.likeForLike.firstDataDay,
+        }
+      : {}),
   });
   const from = range.current.from;
   const toInclusive = addIsoDays(range.current.to, -1);
@@ -293,7 +303,7 @@ export async function readRefunds(
       total: Number(row.total),
       outlets: Number(row.outlets),
     })),
-  ).filter((day) => day.date <= toInclusive);
+  ).filter((day) => day.date <= toInclusive && !missingDays.has(day.date));
   const cancelledBy = new Map<string, RefundsCancelledDay>();
   for (const row of cancelledRows) {
     if (row.platform !== "zomato" && row.platform !== "swiggy") continue;

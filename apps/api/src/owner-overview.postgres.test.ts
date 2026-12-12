@@ -1259,6 +1259,125 @@ describePostgres("live Overview (PostgreSQL)", () => {
     expect(dailyOnly.historyDaily?.[0]?.date).toBe("2026-02-22");
   });
 
+  it("Refunds drops a day that one of 3 outlets has no order count for, exactly as Overview does", async () => {
+    const outlets = (
+      await runAsSystem("refunds partial outlets", () =>
+        ownerDb.outlet.findMany({
+          where: { restaurantId: restaurant.c },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: { id: true },
+          take: 3,
+        }),
+      )
+    ).map((row) => row.id);
+    expect(outlets).toHaveLength(3);
+    const gapDay = addIsoDays(TODAY, -5);
+    const gapOutlet = outlets[1] as string;
+    const row = (
+      outletId: string,
+      platform: string,
+      day: string,
+      key: string,
+      value: number,
+      runId: string,
+    ) => {
+      const start = new Date(day + "T00:00:00.000Z");
+      return {
+        restaurantId: restaurant.c,
+        spaceId: ids.c.space,
+        outletId,
+        platform,
+        granularity: "day",
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + 86_400_000),
+        key,
+        value,
+        runId,
+        source: "fixture",
+        capturedAt: new Date(),
+        rowRole: "fact",
+      };
+    };
+    const complaints = outlets.flatMap((outletId) =>
+      days(addIsoDays(TODAY, -12), addIsoDays(TODAY, -1)).flatMap((day) =>
+        ["zomato", "swiggy"].map((platform) =>
+          row(outletId, platform, day, "complaints", 1, "refunds-partial"),
+        ),
+      ),
+    );
+    const orderWhere = {
+      restaurantId: restaurant.c,
+      outletId: gapOutlet,
+      platform: "zomato",
+      key: "delivered_orders",
+      periodStart: new Date(gapDay + "T00:00:00.000Z"),
+    };
+    await runAsSystem("refunds partial fixture", async () => {
+      await ownerDb.metricValue.createMany({
+        data: complaints as NonNullable<
+          Parameters<typeof ownerDb.metricValue.createMany>[0]
+        >["data"],
+      });
+      // One outlet has no order count for one day (its Zomato report is missing).
+      await ownerDb.metricValue.deleteMany({ where: orderWhere });
+    });
+    try {
+      const query = "preset=last_7&compare=on&outletIds=" + outlets.join(",");
+      const refundsRequest = async (): Promise<RefundsData> => {
+        const response = await routes.request(
+          `/api/v1/restaurants/${restaurant.c}/refunds?${query}`,
+          { headers: { authorization: `Bearer ${ids.c.user}` } },
+        );
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as RefundsData;
+        expect(RefundsDataSchema.parse(body)).toEqual(body);
+        return body;
+      };
+      const [ov, rf] = await Promise.all([
+        overview(query, restaurant.c, ids.c.user),
+        refundsRequest(),
+      ]);
+      // Overview leaves the day out of its range...
+      const overviewDays = new Set(ov.daily.map((point) => point.date));
+      expect(overviewDays.has(gapDay)).toBe(false);
+      expect(overviewDays.size).toBeGreaterThan(0);
+      // ...and Refunds leaves it out for both apps, so the two pages never disagree.
+      const inRange = rf.refunds.days.filter(
+        (item) => item.date >= rf.refunds.from && item.date <= rf.refunds.toInclusive,
+      );
+      expect(rf.refunds.days.some((item) => item.date === gapDay)).toBe(false);
+      for (const app of ["zomato", "swiggy"] as const) {
+        const dates = new Set(inRange.filter((item) => item.app === app).map((item) => item.date));
+        expect([...dates].sort()).toEqual([...overviewDays].sort());
+      }
+      // Orders agree day by day (Zomato + Swiggy), and the neighbouring day sums all 3 outlets.
+      for (const point of ov.daily) {
+        const orders = inRange
+          .filter((item) => item.date === point.date)
+          .reduce((sum, item) => sum + item.orders, 0);
+        expect(orders).toBe(point.orders);
+      }
+      const before = rf.refunds.days.find(
+        (item) => item.app === "zomato" && item.date === addIsoDays(gapDay, -1),
+      );
+      expect(before?.complaints).toBe(3);
+    } finally {
+      await runAsSystem("refunds partial undo", async () => {
+        await ownerDb.metricValue.deleteMany({ where: { runId: "refunds-partial" } });
+        await ownerDb.metricValue.create({
+          data: row(
+            gapOutlet,
+            "zomato",
+            gapDay,
+            "delivered_orders",
+            10,
+            "overview-busy",
+          ) as NonNullable<Parameters<typeof ownerDb.metricValue.create>[0]>["data"],
+        });
+      });
+    }
+  });
+
   it("reads 25 outlets × 90 days quickly", async () => {
     await overview("preset=last_90", restaurant.c, ids.c.user);
     const started = performance.now();

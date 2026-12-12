@@ -385,8 +385,9 @@ export function OverviewChart({
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
   const figureFor = (id: string) => {
-    if (columns) {
-      // The scrubbed column, else the newest one; an app with no days there reads "—".
+    if (columns || metric === "complaints_pct") {
+      // The scrubbed bucket, else the newest one; an app with no days there reads "—", never a
+      // figure from an older bucket and never 0.
       const at = active ?? series.length - 1;
       const bucket = bucketsOf(id)[at];
       return bucket && !bucket.missing ? bucket.value : null;
