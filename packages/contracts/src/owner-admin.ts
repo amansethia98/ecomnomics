@@ -157,6 +157,8 @@ export interface AdminRestaurantInput {
   fetchRuns?: ReadonlyArray<Pick<AdminFetchRun, "startedAt" | "status" | "steps">>;
   /** Each app's newest stored daily-report day (the same days the Overview chip shows). Null when the app has none. */
   dailyThrough?: AdminDailyThrough;
+  /** The newest stored daily-report day per outlet and app. Null day when nothing is stored. */
+  storedDays?: ReadonlyArray<{ outlet: string; platform: string; day: string | null }>;
   reports?: ReadonlyArray<{ kind: string | null; on: string; createdAt?: string | null }>;
 }
 
@@ -172,8 +174,11 @@ export interface AdminBlockedApp {
   platform: string;
   /** The status of the newest bad step. */
   status: "blocked" | "failed";
-  /** The night (IST civil day) the current unbroken run of bad newest runs began. */
-  since: string;
+  /**
+   * The newest stored daily-report day for this outlet and app, or null when nothing is stored.
+   * Not taken from the run log: run rows only start on 12 Dec, so they cannot say how long an app has been blocked.
+   */
+  lastStored: string | null;
 }
 
 export interface AdminFetch {
@@ -337,6 +342,8 @@ export function panelFromAdminRows(
     fetchRunCount?: number;
     /** Each app's newest stored daily-report day. */
     dailyThrough?: AdminDailyThrough;
+    /** The newest stored daily-report day per outlet and app. */
+    storedDays?: ReadonlyArray<{ outlet: string; platform: string; day: string | null }>;
     fetches?: ReadonlyArray<AdminFetch>;
     reports?: ReadonlyArray<{ kind: string | null; on: string; createdAt?: string | null }>;
     quality?: readonly string[];
@@ -360,6 +367,7 @@ export function panelFromAdminRows(
         fetchRunCount: Math.max(row.fetchRunCount ?? 0, (row.fetchRuns ?? []).length),
         fetchRuns: row.fetchRuns ?? [],
         dailyThrough: row.dailyThrough,
+        storedDays: row.storedDays,
         reports: row.reports,
         name: row.name,
         outlets: ownerViewFromRestaurant(row).outlets,
@@ -505,7 +513,10 @@ export function composeAdminPanel(input: {
         ? messageRows(restaurants).join("\n")
         : "Message log isn't readable from admin yet.",
     messageRows: messageRows(restaurants),
-    downloads: lastNightDay == null ? undefined : downloadTally(fetches),
+    downloads:
+      // In the alarm state nothing ran last night, so the figure stays a dash as before (#75).
+      (didntStart == null ? adminStepTally(active.map((row) => row.restaurant)) : null) ??
+      (lastNightDay == null ? undefined : downloadTally(fetches)),
     failedDownloads,
     blockedApps,
     pendingSwiggy: pendingApps(fetches, today, through).swiggy,
@@ -834,11 +845,17 @@ export function describeFailedDownload(row: AdminFailedDownload): string {
   return `${parts.join(" · ")}, ${retry}`;
 }
 
+/** Newest run first. A run counts for a unit when one of its steps is ok, blocked or failed for it; dry runs and runs with only skipped or not-out-yet steps say nothing. */
+function runsNewestFirst(restaurant: AdminRestaurantInput) {
+  return [...(restaurant.fetchRuns ?? [])]
+    .filter((run) => run.status !== "dry_run")
+    .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
+}
+
 /**
- * Outlet × app pairs that need a person. For each pair take its runs newest first (a run counts for a pair when one of its
- * steps is ok, blocked or failed for it; dry runs and runs with only skipped or not-out-yet steps say nothing). If the newest
- * such run has a blocked or failed step the pair is listed, and "since" is the night of the oldest run in the unbroken stretch
- * of bad runs that ends there. Any outlet name works, and paused restaurants are left out, the same as the "Didn't start" alarm.
+ * Outlet × app pairs that need a person: the newest run that says something about the pair has a blocked or failed step.
+ * "lastStored" is the newest stored daily-report day for that outlet and app (null when none is stored or the API sends none).
+ * Any outlet name works, and paused restaurants are left out, the same as the "Didn't start" alarm.
  */
 export function adminBlockedApps(restaurants: readonly AdminRestaurantInput[]): AdminBlockedApp[] {
   const out: AdminBlockedApp[] = [];
@@ -846,9 +863,7 @@ export function adminBlockedApps(restaurants: readonly AdminRestaurantInput[]): 
     (step.outletName ?? "Unnamed outlet") + "|" + step.platform;
   for (const restaurant of restaurants) {
     if (paused(restaurant)) continue;
-    const runs = [...(restaurant.fetchRuns ?? [])]
-      .filter((run) => run.status !== "dry_run")
-      .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
+    const runs = runsNewestFirst(restaurant);
     const pairs = new Map<string, { outlet: string; platform: string }>();
     for (const run of runs) {
       for (const step of run.steps) {
@@ -860,23 +875,24 @@ export function adminBlockedApps(restaurants: readonly AdminRestaurantInput[]): 
     }
     for (const [key, pair] of pairs) {
       let newest: "blocked" | "failed" | null = null;
-      let since: string | null = null;
       for (const run of runs) {
         const steps = run.steps.filter((step) => ownerOf(step) === key);
         const bad = steps.filter((step) => isBrokenStep(step.status));
         if (bad.length === 0 && !steps.some((step) => step.status === "ok")) continue;
-        if (bad.length === 0) break;
-        if (since == null)
+        if (bad.length > 0)
           newest = bad.some((step) => step.status === "failed") ? "failed" : "blocked";
-        since = indiaCivilDate(new Date(run.startedAt));
+        break;
       }
-      if (newest != null && since != null) {
+      if (newest != null) {
+        const stored = (restaurant.storedDays ?? []).find(
+          (row) => row.outlet === pair.outlet && row.platform === pair.platform,
+        );
         out.push({
           restaurant: restaurant.name,
           outlet: pair.outlet,
           platform: pair.platform,
           status: newest,
-          since,
+          lastStored: stored?.day ?? null,
         });
       }
     }
@@ -887,6 +903,36 @@ export function adminBlockedApps(restaurants: readonly AdminRestaurantInput[]): 
       left.outlet.localeCompare(right.outlet) ||
       left.platform.localeCompare(right.platform),
   );
+}
+
+/**
+ * "Downloads OK" counted the way the Runs page counts "N of M OK": one unit per outlet × app × data type, taking each unit's
+ * newest step that says something (ok, blocked, failed or not out yet). A blocked or failed step is not OK, so a blocked app
+ * cannot hide behind stored files. Null when no fetch run is recorded (the older download log then decides).
+ */
+export function adminStepTally(
+  restaurants: readonly AdminRestaurantInput[],
+): { ok: number; total: number } | null {
+  let ok = 0;
+  let total = 0;
+  let any = false;
+  for (const restaurant of restaurants) {
+    if (paused(restaurant)) continue;
+    const runs = runsNewestFirst(restaurant);
+    if (runs.length > 0) any = true;
+    const seen = new Set<string>();
+    for (const run of runs) {
+      for (const step of run.steps) {
+        const unit = [step.outletName ?? "Unnamed outlet", step.platform, step.dataType].join("|");
+        if (seen.has(unit)) continue;
+        if (step.status === "skipped") continue;
+        seen.add(unit);
+        total += 1;
+        if (step.status === "ok") ok += 1;
+      }
+    }
+  }
+  return any ? { ok, total } : null;
 }
 
 /** Seven days ending on the newest stored download, or on today when yesterday is still pending. */

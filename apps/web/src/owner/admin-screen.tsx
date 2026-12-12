@@ -79,12 +79,16 @@ export function AdminPanelScreen({
   const costWhy = t`AI cost isn't sent to the app yet`;
   const appName = (platform: string) =>
     platform === "zomato" ? t`Zomato` : platform === "swiggy" ? t`Swiggy` : platform;
-  // "outlet 1 · Swiggy blocked since 5 Dec": the night the app's newest runs began to be blocked or failed.
+  // "outlet 1 · Swiggy blocked · no new data since 1 Dec", from the newest stored day of that outlet and app.
+  // With no stored day the line is just "outlet 1 · Swiggy blocked".
   const blockedLine = (app: NonNullable<AdminPanel["blockedApps"]>[number]) => {
-    const since = formatCivilDay(app.since).split(" ").slice(1).join(" ");
-    return app.status === "failed"
-      ? t`${app.outlet} · ${appName(app.platform)} failed since ${since}`
-      : t`${app.outlet} · ${appName(app.platform)} blocked since ${since}`;
+    const what =
+      app.status === "failed"
+        ? t`${app.outlet} · ${appName(app.platform)} failed`
+        : t`${app.outlet} · ${appName(app.platform)} blocked`;
+    if (!app.lastStored) return what;
+    const day = formatCivilDay(app.lastStored).split(" ").slice(1).join(" ");
+    return t`${what} · no new data since ${day}`;
   };
   const noRunWhy = t`No run is recorded for last night`;
   // The older-summary row and its headline both come from the stored downloads of the same night.

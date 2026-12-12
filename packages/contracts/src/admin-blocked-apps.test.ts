@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { AdminFetchStep, AdminRestaurantInput } from "./owner-admin.js";
 import {
   adminBlockedApps,
+  adminStepTally,
   composeAdminPanel,
   fetchRunOutcome,
   pendingApps,
@@ -70,34 +71,9 @@ describe("adminBlockedApps: which outlet x app needs a person", () => {
         outlet: "outlet 1",
         platform: "swiggy",
         status: "blocked",
-        since: "2026-12-12",
+        lastStored: null,
       },
     ]);
-  });
-
-  it("counts since the first night of the current unbroken stretch of bad newest runs", () => {
-    const found = adminBlockedApps([
-      restaurant("Restaurant 1", [
-        night(4, [step({ platform: "swiggy", dataType: "all" })]),
-        night(5, [swiggyBlocked]),
-        night(8, [swiggyBlocked]),
-        night(12, [swiggyBlocked]),
-      ]),
-    ]);
-    expect(found).toHaveLength(1);
-    expect(found[0]?.since).toBe("2026-12-05");
-  });
-
-  it("starts the count over after a run where the app was OK", () => {
-    const found = adminBlockedApps([
-      restaurant("Restaurant 1", [
-        night(3, [swiggyBlocked]),
-        night(7, [step({ platform: "swiggy", dataType: "all" })]),
-        night(9, [swiggyBlocked]),
-        night(12, [swiggyBlocked]),
-      ]),
-    ]);
-    expect(found[0]?.since).toBe("2026-12-09");
   });
 
   it("does not list an app whose newest run is OK again", () => {
@@ -111,20 +87,32 @@ describe("adminBlockedApps: which outlet x app needs a person", () => {
     ).toEqual([]);
   });
 
-  it("skips runs with nothing to say about the app (skipped steps, other apps, dry runs) without breaking the stretch", () => {
+  it("skips runs with nothing to say about the app (skipped steps, dry runs)", () => {
     const found = adminBlockedApps([
       restaurant("Restaurant 1", [
-        night(6, [swiggyBlocked]),
         night(8, [
           step({ platform: "swiggy", dataType: "all", status: "skipped", method: "none" }),
         ]),
-        night(9, [step({})]),
         run("2026-12-10T00:20:00.000Z", [step({ platform: "swiggy", status: "ok" })], "dry_run"),
         night(12, [swiggyBlocked]),
       ]),
     ]);
     expect(found).toHaveLength(1);
-    expect(found[0]?.since).toBe("2026-12-06");
+    expect(found[0]?.status).toBe("blocked");
+  });
+
+  it("is not listed when a later run that says nothing is followed by an OK run newer than the block", () => {
+    expect(
+      adminBlockedApps([
+        restaurant("Restaurant 1", [
+          night(6, [swiggyBlocked]),
+          night(9, [step({ platform: "swiggy", dataType: "all" })]),
+          night(12, [
+            step({ platform: "swiggy", dataType: "all", status: "skipped", method: "none" }),
+          ]),
+        ]),
+      ]),
+    ).toEqual([]);
   });
 
   it("reports failed steps as failed, and a failed step wins over a blocked one for the same app", () => {
@@ -137,7 +125,7 @@ describe("adminBlockedApps: which outlet x app needs a person", () => {
       ]),
     ]);
     expect(found).toEqual([
-      expect.objectContaining({ platform: "zomato", status: "failed", since: "2026-12-12" }),
+      expect.objectContaining({ platform: "zomato", status: "failed", lastStored: null }),
     ]);
   });
 
@@ -179,11 +167,11 @@ describe("adminBlockedApps: which outlet x app needs a person", () => {
       restaurant("Restaurant 2", [night(12, [step({ outletName: "outlet 1" })])]),
     ]);
     expect(
-      found.map((row) => [row.restaurant, row.outlet, row.platform, row.status, row.since]),
+      found.map((row) => [row.restaurant, row.outlet, row.platform, row.status, row.lastStored]),
     ).toEqual([
-      ["Restaurant 1", "outlet 1", "swiggy", "blocked", "2026-12-12"],
-      ["Restaurant 1", "outlet 2", "zomato", "failed", "2026-12-12"],
-      ["Restaurant 1", "outlet 3", "swiggy", "blocked", "2026-12-12"],
+      ["Restaurant 1", "outlet 1", "swiggy", "blocked", null],
+      ["Restaurant 1", "outlet 2", "zomato", "failed", null],
+      ["Restaurant 1", "outlet 3", "swiggy", "blocked", null],
     ]);
   });
 
@@ -224,10 +212,11 @@ describe("Platform health needs you when an app is blocked", () => {
         fetches: [storedZomato],
       },
     ]);
-    expect(panel.downloads).toEqual({ ok: 1, total: 1 });
+    // 1 of 2: the blocked Swiggy step counts as not OK (outlet x app x data type).
+    expect(panel.downloads).toEqual({ ok: 1, total: 2 });
     expect(panel.needsYou).toBe(true);
     expect(panel.blockedApps).toEqual([
-      expect.objectContaining({ outlet: "outlet 1", platform: "swiggy", since: "2026-12-12" }),
+      expect.objectContaining({ outlet: "outlet 1", platform: "swiggy", lastStored: null }),
     ]);
     expect(panel.runs[0]).toMatchObject({ state: "partial", blockedApps: 1 });
   });
@@ -348,5 +337,144 @@ describe("Platform health and Overview agree on which day each app has", () => {
     expect(panel.pendingZomato).toBe(1);
     expect(panel.pendingSwiggy).toBe(0);
     expect(panel.pendingNote).toBeNull();
+  });
+});
+
+describe("no new data since: the newest stored day of that outlet and app, not the run log", () => {
+  const swiggyOk = (outletName: string) =>
+    step({ outletName, platform: "swiggy", dataType: "all" });
+
+  it("uses the stored day even when the first recorded run is already blocked", () => {
+    const found = adminBlockedApps([
+      {
+        ...restaurant("Restaurant 1", [night(12, [step({}), swiggyBlocked])]),
+        storedDays: [
+          { outlet: "outlet 1", platform: "zomato", day: "2026-12-10" },
+          { outlet: "outlet 1", platform: "swiggy", day: "2026-12-01" },
+        ],
+      },
+    ]);
+    expect(found).toEqual([
+      {
+        restaurant: "Restaurant 1",
+        outlet: "outlet 1",
+        platform: "swiggy",
+        status: "blocked",
+        lastStored: "2026-12-01",
+      },
+    ]);
+  });
+
+  it("has no stored day when the outlet and app have none stored, or the API sends none", () => {
+    const none = adminBlockedApps([
+      {
+        ...restaurant("Restaurant 1", [night(12, [swiggyBlocked])]),
+        storedDays: [{ outlet: "outlet 1", platform: "zomato", day: "2026-12-10" }],
+      },
+    ]);
+    expect(none[0]?.lastStored).toBeNull();
+    const absent = adminBlockedApps([restaurant("Restaurant 1", [night(12, [swiggyBlocked])])]);
+    expect(absent[0]?.lastStored).toBeNull();
+  });
+
+  it("keeps each outlet's own stored day when there are several outlets", () => {
+    const found = adminBlockedApps([
+      {
+        ...restaurant(
+          "Restaurant 1",
+          [
+            night(12, [
+              step({ outletName: "outlet 1" }),
+              { ...swiggyBlocked, outletName: "outlet 1" },
+              { ...swiggyBlocked, outletName: "outlet 2" },
+              step({ outletName: "outlet 3", status: "failed" }),
+              swiggyOk("outlet 3"),
+            ]),
+          ],
+          { outlets: ["outlet 1", "outlet 2", "outlet 3"].map((name) => outletOf(name)) },
+        ),
+        storedDays: [
+          { outlet: "outlet 1", platform: "swiggy", day: "2026-12-01" },
+          { outlet: "outlet 2", platform: "swiggy", day: "2026-11-28" },
+          { outlet: "outlet 3", platform: "zomato", day: "2026-12-09" },
+        ],
+      },
+    ]);
+    expect(found.map((row) => [row.outlet, row.platform, row.status, row.lastStored])).toEqual([
+      ["outlet 1", "swiggy", "blocked", "2026-12-01"],
+      ["outlet 2", "swiggy", "blocked", "2026-11-28"],
+      ["outlet 3", "zomato", "failed", "2026-12-09"],
+    ]);
+  });
+});
+
+describe("Downloads OK counts outlet x app x data type, blocked and failed included", () => {
+  it("reads 1 of 2 in the live case: Zomato OK at 05:50, Swiggy blocked at 05:50 and again in the 08:20 retry", () => {
+    const tally = adminStepTally([
+      restaurant("Restaurant 1", [
+        run("2026-12-12T02:50:01.000Z", [swiggyBlocked]),
+        night(12, [step({}), swiggyBlocked]),
+      ]),
+    ]);
+    expect(tally).toEqual({ ok: 1, total: 2 });
+  });
+
+  it("counts each outlet x app x data type once, leaves skipped steps out, and counts not-out-yet as not OK", () => {
+    const tally = adminStepTally([
+      restaurant("Restaurant 1", [
+        night(12, [
+          step({ outletName: "outlet 1" }),
+          step({ outletName: "outlet 2", status: "failed" }),
+          step({ outletName: "outlet 1", dataType: "payout", status: "skipped", method: "none" }),
+          step({
+            outletName: "outlet 2",
+            platform: "swiggy",
+            status: "not_in_yet",
+            method: "none",
+          }),
+        ]),
+      ]),
+    ]);
+    expect(tally).toEqual({ ok: 1, total: 3 });
+  });
+
+  it("is null when no fetch run is recorded, and leaves paused restaurants out", () => {
+    expect(adminStepTally([restaurant("Restaurant 1", [])])).toBeNull();
+    expect(
+      adminStepTally([
+        restaurant("Restaurant 1", [night(12, [swiggyBlocked])], {
+          outlets: [outletOf("outlet 1", false)],
+        }),
+      ]),
+    ).toBeNull();
+  });
+
+  it("the panel uses the step tally when runs are recorded", () => {
+    const panel = composeAdminPanel({
+      openFindings: 0,
+      today: "2026-12-12",
+      now: new Date("2026-12-12T04:00:00.000Z"),
+      restaurants: [
+        {
+          ...restaurant("Restaurant 1", [
+            run("2026-12-12T02:50:01.000Z", [swiggyBlocked]),
+            night(12, [step({}), swiggyBlocked]),
+          ]),
+          fetches: [
+            {
+              createdAt: "2026-12-12T00:21:16.000Z",
+              platform: "zomato",
+              status: "stored",
+              runId: "nightly-20261212-0550",
+              attemptCount: 1,
+              periodStart: "2026-12-05",
+              outletName: "outlet 1",
+              reportKind: "daily",
+            },
+          ],
+        },
+      ],
+    });
+    expect(panel.downloads).toEqual({ ok: 1, total: 2 });
   });
 });

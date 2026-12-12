@@ -764,27 +764,27 @@ describe("Platform health names a blocked app", () => {
         outlet: "outlet 1",
         platform: "swiggy",
         status: "blocked",
-        since: "2026-12-05",
+        lastStored: "2026-12-01",
       },
       {
         restaurant: "Sample",
         outlet: "outlet 2",
         platform: "zomato",
         status: "failed",
-        since: "2026-12-11",
+        lastStored: null,
       },
     ],
     downloads: { ok: 1, total: 1 },
   };
 
-  it("says what needs you, with how long, and not 'Nothing needs you', even with Downloads OK 1/1", () => {
+  it("says what needs you and since which stored day, and not 'Nothing needs you'", () => {
     const host = render(<AdminPanelScreen panel={blockedPanel} onView={vi.fn()} />);
     const lines = [...host.querySelectorAll('[data-testid="admin-blocked-app"]')].map(
       (item) => item.textContent,
     );
     expect(lines).toEqual([
-      "outlet 1 · Swiggy blocked since 5 Dec",
-      "outlet 2 · Zomato failed since 11 Dec",
+      "outlet 1 · Swiggy blocked · no new data since 1 Dec",
+      "outlet 2 · Zomato failed",
     ]);
     expect(host.textContent).toContain("Needs a person");
     // the headline says so too, instead of "All 1 restaurants updated"
