@@ -64,4 +64,14 @@ describe("assembleDiscountsDays", () => {
       orderValue: null,
     });
   });
+
+  it("adds rows of one civil day stored on India midnight and on UTC midnight", () => {
+    const days = assembleDiscountsDays([
+      row("swiggy", OVERVIEW_ORDERS_KEY, 3, 1),
+      row("swiggy", OVERVIEW_ORDERS_KEY, 4, 1),
+      row("swiggy", "discount_paise", 100, 1),
+      row("swiggy", "discount_paise", 200, 1),
+    ]);
+    expect(days[0]).toMatchObject({ orders: 7, discount: 300 });
+  });
 });

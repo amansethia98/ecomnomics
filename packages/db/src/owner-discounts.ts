@@ -81,7 +81,13 @@ export function assembleDiscountsDays(rows: readonly DiscountsKeySum[]): Discoun
     if (row.platform !== "zomato" && row.platform !== "swiggy") continue;
     const id = row.platform + "|" + row.date;
     const map = byDay.get(id) ?? new Map<string, DiscountsKeySum>();
-    map.set(row.key, row);
+    // Rows stored on India midnight (the older form) and on UTC midnight land on the same civil
+    // day: add them up instead of letting one replace the other.
+    const seen = map.get(row.key);
+    map.set(
+      row.key,
+      seen ? { ...seen, total: seen.total + row.total, outlets: seen.outlets + row.outlets } : row,
+    );
     byDay.set(id, map);
   }
   const out: DiscountsDay[] = [];

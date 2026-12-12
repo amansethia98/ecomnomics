@@ -1,7 +1,14 @@
-import type { ChargesData, OverviewData, PayoutsData, RefundsData } from "@rakazo/contracts";
+import type {
+  ChargesData,
+  DiscountsData,
+  OverviewData,
+  PayoutsData,
+  RefundsData,
+} from "@rakazo/contracts";
 import {
   addIsoDays,
   ChargesDataSchema,
+  DiscountsDataSchema,
   formatOwnerDateRange,
   OverviewDataSchema,
   PayoutsDataSchema,
@@ -1364,6 +1371,316 @@ describePostgres("live Overview (PostgreSQL)", () => {
     } finally {
       await runAsSystem("refunds partial undo", async () => {
         await ownerDb.metricValue.deleteMany({ where: { runId: "refunds-partial" } });
+        await ownerDb.metricValue.create({
+          data: row(
+            gapOutlet,
+            "zomato",
+            gapDay,
+            "delivered_orders",
+            10,
+            "overview-busy",
+          ) as NonNullable<Parameters<typeof ownerDb.metricValue.create>[0]>["data"],
+        });
+      });
+    }
+  });
+
+  it("Discounts checks membership before the live switch, sums discount keys per app day, and reads offer rows by payout week", async () => {
+    const get = async (path: string, user: string, query = "", route = routes) =>
+      route.request(
+        "/api/v1/restaurants/" + restaurant.a + "/" + path + (query ? "?" + query : ""),
+        { headers: { authorization: "Bearer " + user } },
+      );
+    const off = restaurantOwnerRoutes({ ...options, overviewLiveRestaurants: undefined });
+    expect((await get("discounts", ids.b.user)).status).toBe(404);
+    expect((await get("discounts", ids.b.user, "", off)).status).toBe(404);
+    const offResponse = await get("discounts", ids.a.user, "", off);
+    expect(offResponse.status).toBe(409);
+    expect(await offResponse.json()).toMatchObject({ code: "discounts_live_off" });
+    expect((await get("discounts", ids.a.user, "preset=custom")).status).toBe(400);
+    expect(
+      (await routes.request("/api/v1/restaurants/" + restaurant.a + "/discounts")).status,
+    ).toBe(401);
+
+    // Made-up rows on both outlets on top of the shared fixture's sales and discount. Outlet
+    // "one" sent no Zomato discount on 4 Mar (its row is taken out for this test).
+    const rows: unknown[] = [];
+    const add = (outletId: string, platform: string, day: string, key: string, value: number) => {
+      const start = new Date(day + "T00:00:00.000Z");
+      rows.push({
+        restaurantId: restaurant.a,
+        spaceId: ids.a.space,
+        outletId,
+        platform,
+        granularity: "day",
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + 86_400_000),
+        key,
+        value,
+        runId: "discounts-fixture",
+        source: "fixture",
+        capturedAt: new Date(),
+        rowRole: "fact",
+        supersededAt: null,
+      });
+    };
+    for (const name of ["one", "two"] as const) {
+      for (const day of days("2026-03-01", "2026-03-07")) {
+        add(outlet[name], "zomato", day, "offer_orders", 3);
+        add(outlet[name], "zomato", day, "offer_gross_sales_paise", 700);
+        add(outlet[name], "swiggy", day, "swiggy_gmv_paise", 1_000);
+        add(outlet[name], "swiggy", day, "discounted_orders", 4);
+      }
+    }
+    const gapWhere = {
+      restaurantId: restaurant.a,
+      outletId: outlet.one,
+      platform: "zomato",
+      key: "discount_paise",
+      periodStart: new Date("2026-03-04T00:00:00.000Z"),
+    };
+    const gapRows = await runAsSystem("discounts gap rows", () =>
+      ownerDb.metricValue.findMany({ where: gapWhere }),
+    );
+    expect(gapRows.length).toBeGreaterThan(0);
+    const week = (from: string) => ({
+      restaurantId: restaurant.a,
+      spaceId: ids.a.space,
+      outletId: outlet.one,
+      platform: "zomato",
+      periodStart: new Date(from + "T00:00:00.000Z"),
+      periodEnd: new Date(addIsoDays(from, 7) + "T00:00:00.000Z"),
+      source: "fixture",
+    });
+    await runAsSystem("discounts fixture", async () => {
+      await ownerDb.metricValue.deleteMany({ where: gapWhere });
+      await ownerDb.metricValue.createMany({
+        data: rows as NonNullable<Parameters<typeof ownerDb.metricValue.createMany>[0]>["data"],
+      });
+      await ownerDb.offerCampaignRow.createMany({
+        data: [
+          {
+            ...week("2026-02-23"),
+            offerName: "SmartPromos Offer A",
+            ordersDelivered: 2,
+            promoDiscountPaise: 100,
+            otherDiscountPaise: 50,
+            subtotalDeliveredPaise: 400,
+          },
+          {
+            ...week("2026-02-23"),
+            offerName: "No offer",
+            isNoOffer: true,
+            instance: 2,
+            ordersDelivered: 1,
+            promoDiscountPaise: 0,
+            otherDiscountPaise: 20,
+            subtotalDeliveredPaise: 300,
+          },
+          {
+            ...week("2026-02-23"),
+            offerName: "SmartPromos Offer A",
+            instance: 3,
+            ordersDelivered: 9,
+            promoDiscountPaise: 999,
+            supersededAt: new Date(),
+          },
+        ],
+      });
+      await ownerDb.offerDailyRow.create({
+        data: {
+          restaurantId: restaurant.a,
+          spaceId: ids.a.space,
+          outletId: outlet.one,
+          platform: "zomato",
+          date: new Date("2026-02-24T00:00:00.000Z"),
+          cycleStart: new Date("2026-02-23T00:00:00.000Z"),
+          cycleEnd: new Date("2026-03-02T00:00:00.000Z"),
+          offerKey: "fixture",
+          ordersDelivered: 2,
+          promoDiscountPaise: 10,
+          otherDiscountPaise: 5,
+          source: "fixture",
+        },
+      });
+    });
+    try {
+      const response = await get("discounts", ids.a.user, "preset=last_30&compare=off");
+      expect(response.status).toBe(200);
+      const data = (await response.json()) as DiscountsData;
+      expect(DiscountsDataSchema.parse(data)).toEqual(data);
+      const day = (app: "zomato" | "swiggy", date: string) =>
+        data.discounts.days.find((row) => row.app === app && row.date === date);
+      // Both outlets add up; Zomato's order value is its sales plus its discount.
+      expect(day("zomato", "2026-03-02")).toMatchObject({
+        discount: 900,
+        sales: 30_000,
+        orderValue: 30_900,
+        discountedOrders: 6,
+        offerSales: 1_400,
+      });
+      // One outlet has no discount that day: no figure (and no order value), never a half sum.
+      expect(day("zomato", "2026-03-04")).toMatchObject({ discount: null, orderValue: null });
+      expect(day("swiggy", "2026-03-02")).toMatchObject({
+        discount: 900,
+        sales: 24_000,
+        orderValue: 2_000,
+        discountedOrders: 8,
+        offerSales: null,
+      });
+      // A day with orders but no offer-order rows has no figure, not zero.
+      expect(day("zomato", "2026-02-20")?.discountedOrders).toBeNull();
+      // Offer rows: the payout week Monday to Sunday, superseded rows left out.
+      const offers = data.discounts.offers.filter((row) => row.from === "2026-02-23");
+      expect(offers).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            app: "zomato",
+            toInclusive: "2026-03-01",
+            name: "SmartPromos Offer A",
+            noOffer: false,
+            orders: 2,
+            promoPaise: 100,
+            otherPaise: 50,
+            subtotalPaise: 400,
+          }),
+          expect.objectContaining({ name: "No offer", noOffer: true, otherPaise: 20 }),
+        ]),
+      );
+      expect(offers).toHaveLength(2);
+      expect(data.discounts.offerDays).toEqual(
+        expect.arrayContaining([
+          { app: "zomato", date: "2026-02-24", orders: 2, promoPaise: 10, otherPaise: 5 },
+        ]),
+      );
+      expect(data.discounts.offerOutlets).toEqual([{ app: "zomato", outletId: outlet.one }]);
+      expect(data.discounts.latestDaily).toEqual(
+        expect.arrayContaining([
+          { app: "zomato", date: ZOMATO_LAST },
+          { app: "swiggy", date: SWIGGY_LAST },
+        ]),
+      );
+      expect(JSON.stringify(data.discounts)).not.toMatch(/ord-/);
+      // Same payout estimate as Charges on the same query.
+      for (const query of ["preset=last_30&compare=off", "preset=last_7&platform=zomato"]) {
+        const discounts = (await (
+          await get("discounts", ids.a.user, query)
+        ).json()) as DiscountsData;
+        const charges = (await (await get("charges", ids.a.user, query)).json()) as ChargesData;
+        const pick = (blocks: OverviewData["platforms"]) =>
+          blocks.map((block) => ({
+            app: block.platform,
+            lastActual: block.payoutEstimate?.lastActual ?? null,
+            estimatedTo: block.payoutEstimate?.estimatedTo ?? null,
+            discounts: block.payoutEstimate?.current.discounts ?? null,
+            orderValue: block.payoutEstimate?.current.order_value ?? null,
+            passes: block.payoutEstimate?.passes.discounts ?? null,
+          }));
+        expect(pick(discounts.platforms)).toEqual(pick(charges.platforms));
+      }
+    } finally {
+      await runAsSystem("discounts fixture undo", async () => {
+        await ownerDb.metricValue.deleteMany({ where: { runId: "discounts-fixture" } });
+        await ownerDb.metricValue.createMany({ data: gapRows });
+        await ownerDb.offerCampaignRow.deleteMany({
+          where: { source: "fixture", restaurantId: restaurant.a },
+        });
+        await ownerDb.offerDailyRow.deleteMany({
+          where: { source: "fixture", restaurantId: restaurant.a },
+        });
+      });
+    }
+  });
+
+  it("Discounts drops a day that one of 3 outlets has no order count for, exactly as Overview does", async () => {
+    const outlets = (
+      await runAsSystem("discounts partial outlets", () =>
+        ownerDb.outlet.findMany({
+          where: { restaurantId: restaurant.c },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: { id: true },
+          take: 3,
+        }),
+      )
+    ).map((row) => row.id);
+    expect(outlets).toHaveLength(3);
+    const gapDay = addIsoDays(TODAY, -5);
+    const gapOutlet = outlets[1] as string;
+    const row = (
+      outletId: string,
+      platform: string,
+      day: string,
+      key: string,
+      value: number,
+      runId: string,
+    ) => {
+      const start = new Date(day + "T00:00:00.000Z");
+      return {
+        restaurantId: restaurant.c,
+        spaceId: ids.c.space,
+        outletId,
+        platform,
+        granularity: "day",
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + 86_400_000),
+        key,
+        value,
+        runId,
+        source: "fixture",
+        capturedAt: new Date(),
+        rowRole: "fact",
+      };
+    };
+    const orderWhere = {
+      restaurantId: restaurant.c,
+      outletId: gapOutlet,
+      platform: "zomato",
+      key: "delivered_orders",
+      periodStart: new Date(gapDay + "T00:00:00.000Z"),
+    };
+    // The shared busy fixture already has a discount on every outlet day.
+    await runAsSystem("discounts partial fixture", () =>
+      ownerDb.metricValue.deleteMany({ where: orderWhere }),
+    );
+    try {
+      const query = "preset=last_7&compare=on&outletIds=" + outlets.join(",");
+      const discountsRequest = async (): Promise<DiscountsData> => {
+        const response = await routes.request(
+          `/api/v1/restaurants/${restaurant.c}/discounts?${query}`,
+          { headers: { authorization: `Bearer ${ids.c.user}` } },
+        );
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as DiscountsData;
+        expect(DiscountsDataSchema.parse(body)).toEqual(body);
+        return body;
+      };
+      const [ov, dc] = await Promise.all([
+        overview(query, restaurant.c, ids.c.user),
+        discountsRequest(),
+      ]);
+      const overviewDays = new Set(ov.daily.map((point) => point.date));
+      expect(overviewDays.has(gapDay)).toBe(false);
+      expect(overviewDays.size).toBeGreaterThan(0);
+      const inRange = dc.discounts.days.filter(
+        (item) => item.date >= dc.discounts.from && item.date <= dc.discounts.toInclusive,
+      );
+      expect(dc.discounts.days.some((item) => item.date === gapDay)).toBe(false);
+      for (const app of ["zomato", "swiggy"] as const) {
+        const dates = new Set(inRange.filter((item) => item.app === app).map((item) => item.date));
+        expect([...dates].sort()).toEqual([...overviewDays].sort());
+      }
+      for (const point of ov.daily) {
+        const orders = inRange
+          .filter((item) => item.date === point.date)
+          .reduce((sum, item) => sum + item.orders, 0);
+        expect(orders).toBe(point.orders);
+      }
+      const before = dc.discounts.days.find(
+        (item) => item.app === "zomato" && item.date === addIsoDays(gapDay, -1),
+      );
+      expect(before?.discount).toBe(3 * 10_000);
+    } finally {
+      await runAsSystem("discounts partial undo", async () => {
         await ownerDb.metricValue.create({
           data: row(
             gapOutlet,
