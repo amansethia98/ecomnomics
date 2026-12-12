@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AdminPanel, AdminRestaurantFilter } from "@rakazo/contracts";
 import {
@@ -76,6 +77,15 @@ export function AdminPanelScreen({
   const rows = filterAdminRestaurants(panel.restaurants, query, filter);
   // A dash is never a zero. It says why there is nothing to show (hover, screen reader, and a visible note on phones).
   const costWhy = t`AI cost isn't sent to the app yet`;
+  const appName = (platform: string) =>
+    platform === "zomato" ? t`Zomato` : platform === "swiggy" ? t`Swiggy` : platform;
+  // "outlet 1 · Swiggy blocked since 5 Dec": the night the app's newest runs began to be blocked or failed.
+  const blockedLine = (app: NonNullable<AdminPanel["blockedApps"]>[number]) => {
+    const since = formatCivilDay(app.since).split(" ").slice(1).join(" ");
+    return app.status === "failed"
+      ? t`${app.outlet} · ${appName(app.platform)} failed since ${since}`
+      : t`${app.outlet} · ${appName(app.platform)} blocked since ${since}`;
+  };
   const noRunWhy = t`No run is recorded for last night`;
   // The older-summary row and its headline both come from the stored downloads of the same night.
   const noDownloadWhy = t`No download is stored for last night`;
@@ -129,7 +139,15 @@ export function AdminPanelScreen({
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
             {panel.didntStart ? <DidntStart day={panel.didntStart.day} /> : null}
-            {!panel.didntStart && panel.health !== "" && panel.health !== "—" ? (
+            {!panel.didntStart && (panel.blockedApps ?? []).length > 0 ? (
+              <h2 className="text-heading1 font-semibold" data-testid="admin-health-headline">
+                {t`${plural((panel.blockedApps ?? []).length, { one: "# app needs you", other: "# apps need you" })}`}
+              </h2>
+            ) : null}
+            {!panel.didntStart &&
+            (panel.blockedApps ?? []).length === 0 &&
+            panel.health !== "" &&
+            panel.health !== "—" ? (
               <h2 className="text-heading1 font-semibold" data-testid="admin-health-headline">
                 {panel.health}
               </h2>
@@ -209,13 +227,24 @@ export function AdminPanelScreen({
               <section className="owner-panel p-4">
                 <h3 className="text-label text-muted-foreground">{t`Needs a person`}</h3>
                 <ul>
+                  {(panel.blockedApps ?? []).map((app) => (
+                    <li
+                      key={`${app.restaurant}|${app.outlet}|${app.platform}`}
+                      className="border-t border-border py-2"
+                      data-testid="admin-blocked-app"
+                    >
+                      {blockedLine(app)}
+                    </li>
+                  ))}
                   {panel.failedDownloads.map((row) => (
                     <li key={describeFailedDownload(row)} className="border-t border-border py-2">
                       {describeFailedDownload(row)}
                     </li>
                   ))}
                   {panel.runs
-                    .filter((run) => run.state !== "done" && run.state !== "no_data")
+                    .filter(
+                      (run) => run.state !== "done" && run.state !== "no_data" && !run.blockedApps,
+                    )
                     .map((run) => (
                       <li key={run.restaurant} className="border-t border-border py-2">
                         {run.restaurant} · {stateLabel[run.state]}

@@ -63,6 +63,30 @@ export interface AdminFetchRunSummary {
   fallback: number;
   /** Steps that did not end ok or skipped. */
   problems: number;
+  /** Steps that ended blocked or failed. These are the ones that need a person. */
+  broken: number;
+  /** Steps whose report is not out yet. Not an error, but not OK either. */
+  notYet: number;
+}
+
+/**
+ * How a finished run reads next to its "n of m OK" figure:
+ * ok = every step that was not skipped is OK (green "Done");
+ * problems = some step is blocked or failed (amber, or red when every counted step is);
+ * waiting = nothing is broken but some report is not out yet.
+ */
+export type AdminRunOutcome =
+  | { kind: "ok" }
+  | { kind: "problems"; count: number; allFailed: boolean }
+  | { kind: "waiting"; count: number };
+
+export function fetchRunOutcome(summary: AdminFetchRunSummary): AdminRunOutcome {
+  const counted = summary.total - summary.skipped;
+  if (summary.broken > 0) {
+    return { kind: "problems", count: summary.broken, allFailed: summary.broken === counted };
+  }
+  if (summary.notYet > 0) return { kind: "waiting", count: summary.notYet };
+  return { kind: "ok" };
 }
 
 export function summarizeFetchRun(
@@ -83,7 +107,13 @@ export function summarizeFetchRun(
     click: count("click"),
     fallback: count("fallback"),
     problems: run.steps.filter((step) => step.status !== "ok" && step.status !== "skipped").length,
+    broken: run.steps.filter((step) => isBrokenStep(step.status)).length,
+    notYet: run.steps.filter((step) => step.status === "not_in_yet").length,
   };
+}
+
+function isBrokenStep(status: string): boolean {
+  return status === "blocked" || status === "failed";
 }
 
 /** A run that still says "running" this long after it started did not finish (crashed or was stopped): the page marks it stale. */
@@ -123,7 +153,27 @@ export interface AdminRestaurantInput {
   fetchRunStarts?: readonly string[];
   /** How many fetch-job runs this restaurant has ever had. Zero until the fetch job posts its first. */
   fetchRunCount?: number;
+  /** The newest fetch-job runs with their steps. Platform health reads blocked and failed steps from these. */
+  fetchRuns?: ReadonlyArray<Pick<AdminFetchRun, "startedAt" | "status" | "steps">>;
+  /** Each app's newest stored daily-report day (the same days the Overview chip shows). Null when the app has none. */
+  dailyThrough?: AdminDailyThrough;
   reports?: ReadonlyArray<{ kind: string | null; on: string; createdAt?: string | null }>;
+}
+
+export interface AdminDailyThrough {
+  zomato: string | null;
+  swiggy: string | null;
+}
+
+/** One outlet on one app whose newest run has a blocked or failed step. */
+export interface AdminBlockedApp {
+  restaurant: string;
+  outlet: string;
+  platform: string;
+  /** The status of the newest bad step. */
+  status: "blocked" | "failed";
+  /** The night (IST civil day) the current unbroken run of bad newest runs began. */
+  since: string;
 }
 
 export interface AdminFetch {
@@ -203,7 +253,11 @@ export interface AdminPanel {
     rows?: number | null;
     minutes?: number | null;
     costPaise?: number | null;
+    /** How many outlet × app pairs of this restaurant are blocked or failed in their newest run. */
+    blockedApps?: number;
   }>;
+  /** Outlet × app pairs whose newest run has a blocked or failed step. Paused restaurants are left out. */
+  blockedApps?: AdminBlockedApp[];
   restaurants: AdminRestaurantRow[];
   connections: Array<{
     restaurant: string;
@@ -281,6 +335,8 @@ export function panelFromAdminRows(
     fetchRuns?: ReadonlyArray<Omit<AdminFetchRun, "restaurant">>;
     /** Every fetch-job run this restaurant has ever had. Newer API only; absent counts as 0. */
     fetchRunCount?: number;
+    /** Each app's newest stored daily-report day. */
+    dailyThrough?: AdminDailyThrough;
     fetches?: ReadonlyArray<AdminFetch>;
     reports?: ReadonlyArray<{ kind: string | null; on: string; createdAt?: string | null }>;
     quality?: readonly string[];
@@ -302,6 +358,8 @@ export function panelFromAdminRows(
         fetches: row.fetches,
         fetchRunStarts: (row.fetchRuns ?? []).map((run) => run.startedAt),
         fetchRunCount: Math.max(row.fetchRunCount ?? 0, (row.fetchRuns ?? []).length),
+        fetchRuns: row.fetchRuns ?? [],
+        dailyThrough: row.dailyThrough,
         reports: row.reports,
         name: row.name,
         outlets: ownerViewFromRestaurant(row).outlets,
@@ -391,10 +449,14 @@ export function composeAdminPanel(input: {
       .flatMap((run) => (run.costPaise == null ? [] : [run.costPaise])),
   );
   const failedDownloads = adminFailedDownloads(restaurants);
+  // Health follows the newest run per outlet and app, not the download count: a blocked step needs a person.
+  const blockedApps = adminBlockedApps(restaurants);
+  const through = dailyThroughByApp(active.map((row) => row.restaurant));
   return {
     health,
     needsYou:
       didntStart != null ||
+      blockedApps.length > 0 ||
       inProgress.length > 0 ||
       failed.length > 0 ||
       input.openFindings > 0 ||
@@ -404,9 +466,13 @@ export function composeAdminPanel(input: {
         nightRunId == null
           ? []
           : (row.restaurant.fetches ?? []).filter((fetch) => fetch.runId === nightRunId);
+      const blocked = blockedApps.filter((app) => app.restaurant === row.restaurant.name).length;
+      const stored = paused(row.restaurant) ? ("paused" as const) : downloadState(own);
       return {
         restaurant: row.restaurant.name,
-        state: paused(row.restaurant) ? ("paused" as const) : downloadState(own),
+        // Some files stored but an app is blocked: the restaurant is not "Done".
+        state: stored === "done" && blocked > 0 ? ("partial" as const) : stored,
+        blockedApps: blocked,
         tries: attemptTotal(own),
         rows: storedTotal(own),
         minutes: downloadMinutes(own, night?.startedAt ?? null),
@@ -441,9 +507,10 @@ export function composeAdminPanel(input: {
     messageRows: messageRows(restaurants),
     downloads: lastNightDay == null ? undefined : downloadTally(fetches),
     failedDownloads,
-    pendingSwiggy: pendingApps(fetches, today).swiggy,
-    pendingZomato: pendingApps(fetches, today).zomato,
-    pendingNote: pendingSentence(fetches, today),
+    blockedApps,
+    pendingSwiggy: pendingApps(fetches, today, through).swiggy,
+    pendingZomato: pendingApps(fetches, today, through).zomato,
+    pendingNote: pendingSentence(fetches, today, through),
     costsPaise: costs.length === 0 ? null : costs.reduce((sum, value) => sum + value, 0),
     rules: rulesLine(input.openFindings),
     quality: [...(input.quality ?? [])],
@@ -451,7 +518,7 @@ export function composeAdminPanel(input: {
     didntStart,
     freshness:
       didntStart == null
-        ? adminFreshness(fetches, today)
+        ? adminFreshness(fetches, today, through)
         : freshnessEndingOn(fetches, didntStart.day),
     nights: adminNights(runs),
     dailyCosts: adminDailyCosts(runs),
@@ -509,20 +576,72 @@ export function downloadTally(fetches: readonly AdminFetch[]): { ok: number; tot
   };
 }
 
-/** Yesterday is missing on both apps, named as "Sat 21 is pending on both apps". */
-export function pendingSentence(fetches: readonly AdminFetch[], today: string): string | null {
-  const pending = pendingApps(fetches, today);
+/**
+ * Yesterday is missing on both apps. With the stored daily reports known (the same days the Overview chip shows) it reads like
+ * the chip: "Daily reports till Zomato 10 Dec · Swiggy 1 Dec". Without them it names the missing day: "Sat 21 is pending on both apps".
+ */
+export function pendingSentence(
+  fetches: readonly AdminFetch[],
+  today: string,
+  through?: AdminDailyThrough,
+): string | null {
+  const pending = pendingApps(fetches, today, through);
   if (pending.zomato === 0 || pending.swiggy === 0) return null;
+  if (through) {
+    const part = (name: string, day: string | null) =>
+      day ? name + " " + shortCivilDay(day) : name + " none yet";
+    return (
+      "Daily reports till " +
+      part("Zomato", through.zomato) +
+      " · " +
+      part("Swiggy", through.swiggy)
+    );
+  }
   const day = addIsoDays(today, -1);
   return `${formatWeekdayShort(day)} ${Number(day.slice(8, 10))} is pending on both apps`;
 }
 
-/** Yesterday, when that civil day has no stored file for the app. */
+/** "10 Dec", the way the Overview chip writes a day. */
+function shortCivilDay(day: string): string {
+  return formatCivilDay(day).split(" ").slice(1).join(" ");
+}
+
+/**
+ * The newest stored daily-report day per app across the active restaurants. A restaurant that lags holds the app back, the same
+ * way the Overview chip takes its oldest outlet. Undefined when no restaurant reported its stored days (older API).
+ */
+function dailyThroughByApp(
+  restaurants: readonly AdminRestaurantInput[],
+): AdminDailyThrough | undefined {
+  const known = restaurants.flatMap((restaurant) =>
+    restaurant.dailyThrough ? [restaurant.dailyThrough] : [],
+  );
+  if (known.length === 0) return undefined;
+  const oldest = (app: "zomato" | "swiggy") => {
+    const days = known.flatMap((row) => (row[app] ? [row[app] as string] : []));
+    return days.length === 0 ? null : days.sort()[0]!;
+  };
+  return { zomato: oldest("zomato"), swiggy: oldest("swiggy") };
+}
+
+/**
+ * Yesterday, when the app has no stored daily report for that civil day.
+ * With "through" (the newest stored daily-report day per app, what the Overview chip reads) that is the answer: a window
+ * that merely started or ended on that day does not count when the report had no row for it. Without it the download log decides.
+ */
 export function pendingApps(
   fetches: readonly AdminFetch[],
   today: string,
+  through?: AdminDailyThrough,
 ): { zomato: number; swiggy: number } {
   const day = addIsoDays(today, -1);
+  if (through) {
+    const behind = (app: "zomato" | "swiggy") => {
+      const latest = through[app];
+      return latest != null && latest >= day ? 0 : 1;
+    };
+    return { zomato: behind("zomato"), swiggy: behind("swiggy") };
+  }
   const missing = (platform: "zomato" | "swiggy") => {
     const stored = fetches.some((row) => {
       if (row.platform !== platform) return false;
@@ -715,10 +834,66 @@ export function describeFailedDownload(row: AdminFailedDownload): string {
   return `${parts.join(" · ")}, ${retry}`;
 }
 
+/**
+ * Outlet × app pairs that need a person. For each pair take its runs newest first (a run counts for a pair when one of its
+ * steps is ok, blocked or failed for it; dry runs and runs with only skipped or not-out-yet steps say nothing). If the newest
+ * such run has a blocked or failed step the pair is listed, and "since" is the night of the oldest run in the unbroken stretch
+ * of bad runs that ends there. Any outlet name works, and paused restaurants are left out, the same as the "Didn't start" alarm.
+ */
+export function adminBlockedApps(restaurants: readonly AdminRestaurantInput[]): AdminBlockedApp[] {
+  const out: AdminBlockedApp[] = [];
+  const ownerOf = (step: AdminFetchStep) =>
+    (step.outletName ?? "Unnamed outlet") + "|" + step.platform;
+  for (const restaurant of restaurants) {
+    if (paused(restaurant)) continue;
+    const runs = [...(restaurant.fetchRuns ?? [])]
+      .filter((run) => run.status !== "dry_run")
+      .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
+    const pairs = new Map<string, { outlet: string; platform: string }>();
+    for (const run of runs) {
+      for (const step of run.steps) {
+        pairs.set(ownerOf(step), {
+          outlet: step.outletName ?? "Unnamed outlet",
+          platform: step.platform,
+        });
+      }
+    }
+    for (const [key, pair] of pairs) {
+      let newest: "blocked" | "failed" | null = null;
+      let since: string | null = null;
+      for (const run of runs) {
+        const steps = run.steps.filter((step) => ownerOf(step) === key);
+        const bad = steps.filter((step) => isBrokenStep(step.status));
+        if (bad.length === 0 && !steps.some((step) => step.status === "ok")) continue;
+        if (bad.length === 0) break;
+        if (since == null)
+          newest = bad.some((step) => step.status === "failed") ? "failed" : "blocked";
+        since = indiaCivilDate(new Date(run.startedAt));
+      }
+      if (newest != null && since != null) {
+        out.push({
+          restaurant: restaurant.name,
+          outlet: pair.outlet,
+          platform: pair.platform,
+          status: newest,
+          since,
+        });
+      }
+    }
+  }
+  return out.sort(
+    (left, right) =>
+      left.restaurant.localeCompare(right.restaurant) ||
+      left.outlet.localeCompare(right.outlet) ||
+      left.platform.localeCompare(right.platform),
+  );
+}
+
 /** Seven days ending on the newest stored download, or on today when yesterday is still pending. */
 export function adminFreshness(
   fetches: readonly AdminFetch[],
   today: string,
+  through?: AdminDailyThrough,
 ): Array<{ day: string; downloads: number | null; pending: boolean }> {
   const counts = new Map<string, number>();
   for (const row of fetches) {
@@ -726,7 +901,7 @@ export function adminFreshness(
     if (day.length !== 10) continue;
     counts.set(day, (counts.get(day) ?? 0) + 1);
   }
-  const pending = pendingApps(fetches, today);
+  const pending = pendingApps(fetches, today, through);
   const pendingDay = pending.zomato > 0 || pending.swiggy > 0 ? addIsoDays(today, -1) : null;
   const newest = [...counts.keys()].sort().at(-1);
   const end = [newest, pendingDay]

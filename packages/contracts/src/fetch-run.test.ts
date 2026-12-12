@@ -99,6 +99,8 @@ describe("fetch runs on the admin panel", () => {
       click: 2,
       fallback: 1,
       problems: 2,
+      broken: 1,
+      notYet: 1,
     });
     expect(
       summarizeFetchRun({ startedAt: "2026-12-09T00:20:01Z", endedAt: null, steps: [] })

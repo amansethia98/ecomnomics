@@ -1,6 +1,8 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AdminFetchRun, AdminFetchStep } from "@rakazo/contracts";
 import {
+  fetchRunOutcome,
   fetchStepKeys,
   formatCivilDay,
   formatIstClock,
@@ -58,9 +60,9 @@ export function AdminRunsSection({
     failed: t`Failed`,
   };
   const methodLabel: Record<string, string> = {
-    fast: t`Fast`,
-    click: t`Clicked`,
-    fallback: t`Fast, then clicked`,
+    fast: t`Quick download`,
+    click: t`Clicked through the site`,
+    fallback: t`Quick download, then clicked`,
     none: t`No download`,
   };
   const platformLabel = (platform: string) =>
@@ -80,6 +82,24 @@ export function AdminRunsSection({
             const stale = isStaleRun(run, now);
             const counted = sum.total - sum.skipped;
             const keys = fetchStepKeys(run.steps);
+            // A finished run is green "Done" only when every step that ran is OK. Otherwise it says what is wrong.
+            const outcome = run.status === "done" && !stale ? fetchRunOutcome(sum) : null;
+            const stateText =
+              outcome?.kind === "problems"
+                ? t`${plural(outcome.count, { one: "Finished · # problem", other: "Finished · # problems" })}`
+                : outcome?.kind === "waiting"
+                  ? t`Finished · ${outcome.count} not out yet`
+                  : stale
+                    ? t`Stale`
+                    : (runLabel[run.status] ?? run.status);
+            const stateClass =
+              stale || outcome?.kind === "waiting"
+                ? "owner-pill owner-pill-watch"
+                : outcome?.kind === "problems"
+                  ? outcome.allFailed
+                    ? "owner-pill owner-pill-act"
+                    : "owner-pill owner-pill-watch"
+                  : pill(run.status);
             return (
               <li
                 key={`${run.restaurant}-${run.runId}`}
@@ -94,14 +114,8 @@ export function AdminRunsSection({
                       className="runs-chevron size-4 shrink-0 text-muted-foreground"
                     />
                     <span className="runs-sum-time font-medium">{istStamp(run.startedAt)}</span>
-                    <span
-                      className={
-                        stale
-                          ? "owner-pill owner-pill-watch runs-sum-state"
-                          : `${pill(run.status)} runs-sum-state`
-                      }
-                    >
-                      {stale ? t`Stale` : (runLabel[run.status] ?? run.status)}
+                    <span className={`${stateClass} runs-sum-state`} data-testid="admin-run-state">
+                      {stateText}
                     </span>
                     <span className="runs-sum-who text-muted-foreground">{run.restaurant}</span>
                     <span className="runs-sum-kind text-muted-foreground">
@@ -124,9 +138,6 @@ export function AdminRunsSection({
                       {sum.skipped > 0 ? (
                         <span className="text-muted-foreground">{t` · ${sum.skipped} skipped`}</span>
                       ) : null}
-                    </span>
-                    <span className="runs-sum-ways text-muted-foreground">
-                      {t`Fast ${sum.fast} · Clicked ${sum.click} · Fast then clicked ${sum.fallback}`}
                     </span>
                   </summary>
                   {stale ? (
@@ -152,17 +163,23 @@ export function AdminRunsSection({
                             <span>{platformLabel(step.platform)}</span>
                             <span>{step.dataType}</span>
                           </span>
-                          <span className="rs-days text-muted-foreground">{days(step)}</span>
-                          <span className="rs-method">
+                          <span className="rs-days text-muted-foreground" data-label={t`Days`}>
+                            {days(step)}
+                          </span>
+                          <span className="rs-method" data-label={t`Method`}>
                             {methodLabel[step.method] ?? step.method}
                           </span>
-                          <span className="rs-time text-muted-foreground" data-col="seconds">
+                          <span
+                            className="rs-time text-muted-foreground"
+                            data-col="seconds"
+                            data-label={t`Time`}
+                          >
                             {step.seconds == null ? "—" : t`${Math.round(step.seconds)} s`}
                             {step.attempts > 1 ? (
                               <span className="block">{t`${step.attempts} tries`}</span>
                             ) : null}
                           </span>
-                          <span className="rs-status">
+                          <span className="rs-status" data-label={t`Result`}>
                             <span className={pill(step.status)}>
                               {stepLabel[step.status] ?? step.status}
                             </span>

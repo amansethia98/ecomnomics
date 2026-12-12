@@ -513,11 +513,6 @@
 .admin-runs .runs-sum-ok {
   font-variant-numeric: tabular-nums;
 }
-@media (min-width: 768px) {
-  .admin-runs .runs-sum-ways {
-    white-space: nowrap;
-  }
-}
 .admin-runs .runs-sum > .runs-sum-time {
   grid-column: 2;
 }
@@ -528,8 +523,7 @@
 .admin-runs .runs-sum > .runs-sum-who,
 .admin-runs .runs-sum > .runs-sum-kind,
 .admin-runs .runs-sum > .runs-sum-end,
-.admin-runs .runs-sum > .runs-sum-ok,
-.admin-runs .runs-sum > .runs-sum-ways {
+.admin-runs .runs-sum > .runs-sum-ok {
   grid-column: 2 / -1;
   min-width: 0;
 }
@@ -538,7 +532,15 @@
   align-items: start;
   column-gap: 8px;
   row-gap: 2px;
-  grid-template-columns: minmax(0, 1fr) 4rem 6.5rem;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+/* Phones: each value says what it is (Days, Method, Time, Result) and the four sit in a clean 2 x 2 grid under the title. */
+.admin-runs .runs-step [data-label]::before {
+  content: attr(data-label);
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.1rem;
+  color: var(--muted-foreground);
 }
 .admin-runs .runs-step-title {
   grid-column: 1 / -1;
@@ -551,19 +553,19 @@
   grid-row: 2;
   min-width: 0;
 }
-.admin-runs .rs-time {
+.admin-runs .rs-method {
   grid-column: 2;
   grid-row: 2;
-  text-align: right;
+  min-width: 0;
+}
+.admin-runs .rs-time {
+  grid-column: 1;
+  grid-row: 3;
+  min-width: 0;
   font-variant-numeric: tabular-nums;
 }
 .admin-runs .rs-status {
-  grid-column: 3;
-  grid-row: 2;
-  justify-self: end;
-}
-.admin-runs .rs-method {
-  grid-column: 1 / 3;
+  grid-column: 2;
   grid-row: 3;
   min-width: 0;
 }
@@ -575,15 +577,14 @@
 @media (min-width: 768px) {
   .admin-runs .runs-sum {
     column-gap: 6px;
-    grid-template-columns: 16px 7.5rem 4.5rem 6.5rem 8.75rem 8.5rem 8rem minmax(14.25rem, 1fr);
+    grid-template-columns: 16px 7.5rem 10rem 6.5rem 8.75rem 8.5rem minmax(6rem, 1fr);
   }
   .admin-runs .runs-sum > .runs-sum-time,
   .admin-runs .runs-sum > .runs-sum-state,
   .admin-runs .runs-sum > .runs-sum-who,
   .admin-runs .runs-sum > .runs-sum-kind,
   .admin-runs .runs-sum > .runs-sum-end,
-  .admin-runs .runs-sum > .runs-sum-ok,
-  .admin-runs .runs-sum > .runs-sum-ways {
+  .admin-runs .runs-sum > .runs-sum-ok {
     grid-column: auto;
     justify-self: start;
   }
@@ -608,6 +609,10 @@
   }
   .admin-runs .rs-status {
     justify-self: start;
+  }
+  /* The desktop rows sit under column headings of their own, so the phone labels are off. */
+  .admin-runs .runs-step [data-label]::before {
+    display: none;
   }
   .admin-runs .rs-error {
     grid-column: 1 / -1;

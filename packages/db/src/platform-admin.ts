@@ -61,6 +61,8 @@ export interface PlatformAdminRestaurant {
   }>;
   /** Every fetch-job run this restaurant has ever had, not just the newest few. */
   fetchRunCount?: number;
+  /** Each app's newest stored daily-report day (the days the Overview chip reads). Null when an app has none. */
+  dailyThrough?: { zomato: string | null; swiggy: string | null };
   fetchRuns: Array<{
     runId: string;
     kind: string;
@@ -160,6 +162,7 @@ function present(row: {
   }>;
   reports: Array<{ kind: string | null; businessDate: Date | null; createdAt: Date }>;
   quality?: string[];
+  dailyThrough?: { zomato: string | null; swiggy: string | null };
 }): PlatformAdminRestaurant {
   return {
     restaurantId: row.id,
@@ -207,6 +210,7 @@ function present(row: {
       model: job.model,
     })),
     fetchRunCount: row._count?.fetchRuns ?? row.fetchRuns.length,
+    ...(row.dailyThrough ? { dailyThrough: row.dailyThrough } : {}),
     fetchRuns: row.fetchRuns.map((run) => ({
       runId: run.runId,
       kind: run.kind,
@@ -291,7 +295,8 @@ const restaurantSelect = {
   },
   fetchRuns: {
     orderBy: { startedAt: "desc" as const },
-    take: 14,
+    // Platform health counts how long an app has been blocked from these, so keep about two weeks of nights.
+    take: 30,
     select: {
       runId: true,
       kind: true,
@@ -370,6 +375,40 @@ async function qualityByRestaurant(
   return new Map([...grouped].map(([id, readings]) => [id, funnelGapLines(readings)]));
 }
 
+/**
+ * Each app's newest stored daily-report day per restaurant: the same rows (delivered orders, one day, current fact) the Overview
+ * chip's "Daily reports till" reads. Platform health compares this to yesterday instead of guessing from the download log.
+ */
+async function dailyThroughByRestaurant(
+  db: PrismaClient,
+  restaurantIds: string[],
+): Promise<Map<string, { zomato: string | null; swiggy: string | null }>> {
+  const result = new Map<string, { zomato: string | null; swiggy: string | null }>();
+  if (restaurantIds.length === 0) return result;
+  const groups = await db.metricValue.groupBy({
+    by: ["restaurantId", "platform"],
+    where: {
+      restaurantId: { in: restaurantIds },
+      platform: { in: ["zomato", "swiggy"] },
+      key: "delivered_orders",
+      granularity: "day",
+      rowRole: "fact",
+      supersededAt: null,
+      value: { not: null },
+    },
+    _max: { periodStart: true },
+  });
+  for (const id of restaurantIds) result.set(id, { zomato: null, swiggy: null });
+  for (const group of groups) {
+    const latest = group._max.periodStart;
+    const entry = result.get(group.restaurantId);
+    if (!latest || !entry) continue;
+    if (group.platform === "zomato") entry.zomato = indiaCivilDate(latest);
+    if (group.platform === "swiggy") entry.swiggy = indiaCivilDate(latest);
+  }
+  return result;
+}
+
 export function createPlatformAdminStore(db: PrismaClient) {
   return {
     async listRestaurants(audit: PlatformAdminAudit): Promise<PlatformAdminRestaurant[]> {
@@ -379,11 +418,16 @@ export function createPlatformAdminStore(db: PrismaClient) {
           orderBy: { name: "asc" },
           select: restaurantSelect,
         });
-        const quality = await qualityByRestaurant(
-          db,
-          rows.map((row) => row.id),
+        const ids = rows.map((row) => row.id);
+        const quality = await qualityByRestaurant(db, ids);
+        const dailyThrough = await dailyThroughByRestaurant(db, ids);
+        return rows.map((row) =>
+          present({
+            ...row,
+            quality: quality.get(row.id) ?? [],
+            dailyThrough: dailyThrough.get(row.id),
+          }),
         );
-        return rows.map((row) => present({ ...row, quality: quality.get(row.id) ?? [] }));
       });
     },
     async viewAsOwner(restaurantId: string, audit: PlatformAdminAudit) {
