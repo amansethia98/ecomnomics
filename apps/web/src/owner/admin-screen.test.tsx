@@ -346,8 +346,12 @@ it("labels the download strip and shows pending days instead of zero", () => {
   expect(cells.some((text) => text?.includes("—"))).toBe(true);
   // The Pending date stays on one line at 1280.
   expect(host.querySelector('[data-testid="admin-stat-nowrap"]')?.className).toContain(
-    "whitespace-nowrap",
+    "sm:whitespace-nowrap",
   );
+  // Below sm (phones, 390 and 320) the line wraps instead of running to the screen edge.
+  expect(
+    " " + (host.querySelector('[data-testid="admin-stat-nowrap"]')?.className ?? ""),
+  ).not.toContain(" whitespace-nowrap");
   // At 1280 the Pending panel spans two columns so the nowrap line cannot run into Cost this month.
   expect(host.querySelector('[data-testid="admin-stat-wide"]')?.className).toContain(
     "sm:col-span-2",

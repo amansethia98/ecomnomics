@@ -658,7 +658,8 @@ function Stat({
       <p className="text-label text-muted-foreground">{label}</p>
       <p
         className={
-          nowrap ? "text-heading3 font-medium whitespace-nowrap" : "text-heading3 font-medium"
+          // nowrap only from sm up, where Pending spans two columns; below sm the line wraps inside its panel.
+          nowrap ? "text-heading3 font-medium sm:whitespace-nowrap" : "text-heading3 font-medium"
         }
         data-testid={nowrap ? "admin-stat-nowrap" : undefined}
       >
