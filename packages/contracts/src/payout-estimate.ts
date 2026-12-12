@@ -26,9 +26,19 @@ export const PAYOUT_ESTIMATE_PARTS = [
 ] as const;
 export type PayoutEstimatePart = (typeof PAYOUT_ESTIMATE_PARTS)[number];
 
+/**
+ * The four parts Platform Charges is made of. They add up to platform_charges to the paisa on
+ * every day. Only the Charges answer carries them, so the Overview and Payouts answers keep their size.
+ */
+export const PAYOUT_CHARGE_PARTS = ["commission", "fees", "taxes", "tds_tcs"] as const;
+export type PayoutChargePart = (typeof PAYOUT_CHARGE_PARTS)[number];
+export type PayoutAnyPart = PayoutEstimatePart | PayoutChargePart;
+
 /** Metrics with a backtest verdict: every additive part plus Payout %. */
 export const PAYOUT_PASS_METRICS = [...PAYOUT_ESTIMATE_PARTS, "payout_pct"] as const;
-export type PayoutPassMetric = (typeof PAYOUT_PASS_METRICS)[number];
+/** The charge parts' verdicts (sent on the Charges answer only). */
+export const PAYOUT_CHARGE_PASS_METRICS = PAYOUT_CHARGE_PARTS;
+export type PayoutPassMetric = (typeof PAYOUT_PASS_METRICS)[number] | PayoutChargePart;
 
 /**
  * Starting verdicts from the 9 Dec backtest (METRIC-MAP §3). Zomato passes everything;
@@ -36,6 +46,7 @@ export type PayoutPassMetric = (typeof PAYOUT_PASS_METRICS)[number];
  * owner's budget, so Net Payout and Payout % miss; Refund and Cancelled Payout are near misses).
  * Discounts are estimated on the daily report's discount (the "daily-discount base" row of
  * backtest-final.json): Zomato passes, Swiggy fails.
+ * Charge parts (9 Dec backtest): Zomato passes all four; Swiggy passes Tax on Fees only.
  */
 export const STARTING_PASS_TABLE: Readonly<
   Record<PayoutEstimateApp, Readonly<Record<PayoutPassMetric, boolean>>>
@@ -49,6 +60,10 @@ export const STARTING_PASS_TABLE: Readonly<
     ads: true,
     payout_pct: true,
     discounts: true,
+    commission: true,
+    fees: true,
+    taxes: true,
+    tds_tcs: true,
   },
   swiggy: {
     net_payout: false,
@@ -59,6 +74,10 @@ export const STARTING_PASS_TABLE: Readonly<
     ads: false,
     payout_pct: false,
     discounts: false,
+    commission: false,
+    fees: false,
+    taxes: true,
+    tds_tcs: false,
   },
 };
 
@@ -100,6 +119,10 @@ const PartsSchema = z.object({
   order_value: SplitSchema,
   ads: SplitSchema,
   discounts: SplitSchema,
+  commission: SplitSchema.optional(),
+  fees: SplitSchema.optional(),
+  taxes: SplitSchema.optional(),
+  tds_tcs: SplitSchema.optional(),
 });
 export type PayoutParts = z.infer<typeof PartsSchema>;
 
@@ -145,6 +168,10 @@ export const PayoutEstimateBlockSchema = z.object({
     ads: z.boolean(),
     payout_pct: z.boolean(),
     discounts: z.boolean(),
+    commission: z.boolean().optional(),
+    fees: z.boolean().optional(),
+    taxes: z.boolean().optional(),
+    tds_tcs: z.boolean().optional(),
   }),
   current: PartsSchema,
   /** Comparison days (same count, paired like-for-like). Null when comparison is off or empty. */
@@ -163,7 +190,27 @@ export type PayoutCardMetric =
   | "payout_pct"
   | "ads"
   | "order_value"
-  | "discounts";
+  | "discounts"
+  | PayoutChargePart
+  | "charges_pct"
+  | "commission_pct";
+
+/** Percent cards: the part over Order Value, rebuilt from summed parts (never averaged). */
+const PCT_PART: Record<string, PayoutAnyPart> = {
+  payout_pct: "net_payout",
+  charges_pct: "platform_charges",
+  commission_pct: "commission",
+};
+/** Which verdict a card follows: a percent card follows its part (Payout % has its own). */
+function passKey(metric: PayoutCardMetric): PayoutPassMetric {
+  if (metric === "charges_pct") return "platform_charges";
+  if (metric === "commission_pct") return "commission";
+  return metric;
+}
+/** A part's split, zero when the answer does not carry it. */
+export function partSplit(parts: PayoutParts, part: PayoutAnyPart): PayoutSplit {
+  return parts[part] ?? zeroSplit();
+}
 
 /** What a payout card shows. */
 export const PayoutCardEstimateSchema = z.object({
@@ -193,15 +240,9 @@ export const PayoutCardEstimateSchema = z.object({
 });
 export type PayoutCardEstimate = z.infer<typeof PayoutCardEstimateSchema>;
 
-const PART_OF: Record<Exclude<PayoutCardMetric, "payout_pct">, PayoutEstimatePart> = {
-  net_payout: "net_payout",
-  platform_charges: "platform_charges",
-  refunds: "refunds",
-  cancelled_payout: "cancelled_payout",
-  ads: "ads",
-  order_value: "order_value",
-  discounts: "discounts",
-};
+function partOf(metric: PayoutCardMetric): PayoutAnyPart {
+  return PCT_PART[metric] ?? (metric as PayoutAnyPart);
+}
 
 function total(split: PayoutSplit): number {
   return split.confirmed + split.estimated;
@@ -239,13 +280,14 @@ export function payoutCard(
       Boolean(block.payoutEstimate),
   );
   const shown = withParts.filter((block) => block.payoutEstimate.days > 0);
-  const part: PayoutEstimatePart = metric === "payout_pct" ? "net_payout" : PART_OF[metric];
+  const part = partOf(metric);
+  const isPct = metric in PCT_PART;
   // Shown figures (pages): each app's figure is rounded to the rupee first, then added, so Both is
   // exactly the sum of the Zomato and Swiggy figures as read. The confirmed part takes the rounding,
   // the estimate the rest. Server answers keep the exact paise.
   const round = options?.shown ? shownPaise : (paise: number) => paise;
   const shownSplit = shown.map((b) => {
-    const split = b.payoutEstimate.current[part];
+    const split = partSplit(b.payoutEstimate.current, part);
     const whole = round(total(split));
     const confirmedShown = round(split.confirmed);
     return { whole, confirmed: confirmedShown, estimated: whole - confirmedShown };
@@ -253,13 +295,16 @@ export function payoutCard(
   const confirmed = shownSplit.reduce((sum, item) => sum + item.confirmed, 0);
   const estimated = shownSplit.reduce((sum, item) => sum + item.estimated, 0);
   const prevBlocks = shown.filter((block) => block.payoutEstimate.previous);
-  const prevTotal = (key: PayoutEstimatePart) =>
+  const prevTotal = (key: PayoutAnyPart) =>
     prevBlocks.reduce(
       (sum, b) => sum + round(total(b.payoutEstimate.previous?.[key] ?? zeroSplit())),
       0,
     );
   const failing = shown
-    .filter((b) => b.payoutEstimate.estimatedDays > 0 && !b.payoutEstimate.passes[metric])
+    .filter(
+      (b) =>
+        b.payoutEstimate.estimatedDays > 0 && !(b.payoutEstimate.passes[passKey(metric)] ?? false),
+    )
     .map((b) => b.platform);
   const anyEstimated = shown.some((b) => b.payoutEstimate.estimatedDays > 0);
   const state: PayoutCardEstimate["state"] =
@@ -273,14 +318,13 @@ export function payoutCard(
   let value: number | null = null;
   let previous: number | null = null;
   if (shown.length > 0) {
-    if (metric === "payout_pct") {
+    if (isPct) {
       const orderValue = shown.reduce(
         (sum, b) => sum + round(total(b.payoutEstimate.current.order_value)),
         0,
       );
       value = pct(confirmed + estimated, orderValue);
-      previous =
-        prevBlocks.length > 0 ? pct(prevTotal("net_payout"), prevTotal("order_value")) : null;
+      previous = prevBlocks.length > 0 ? pct(prevTotal(part), prevTotal("order_value")) : null;
     } else {
       value = shownSplit.reduce((sum, item) => sum + item.whole, 0);
       previous = prevBlocks.length > 0 ? prevTotal(part) : null;

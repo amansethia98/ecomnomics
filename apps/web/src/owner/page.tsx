@@ -9,6 +9,7 @@ import type { OwnerScreenId } from "./frame";
 import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
+import { LiveCharges } from "./charges/charges-live";
 import { overviewFixture } from "./overview/overview-fixture";
 import { LiveOverview } from "./overview/overview-live";
 import { OverviewChrome, OverviewScreen } from "./overview/overview-screen";
@@ -128,6 +129,7 @@ export function OwnerPage() {
     Overview: `${base}/overview${keep}`,
     Topline: `${base}/topline${keep}`,
     Payouts: `${base}/payouts${keep}`,
+    Charges: `${base}/charges${keep}`,
     Settings: `${base}/settings${keep}`,
   };
   const view = effectiveView(parseOwnerView(params, today), profile);
@@ -181,7 +183,12 @@ export function OwnerPage() {
       onView={setView}
       readOnly={readOnly}
       confirmLeave={confirmLeave}
-      bare={screen === "overview" || screen === "topline" || screen === "payouts"}
+      bare={
+        screen === "overview" ||
+        screen === "topline" ||
+        screen === "payouts" ||
+        screen === "charges"
+      }
     >
       {screen === "settings" ? (
         readOnly ? (
@@ -245,6 +252,17 @@ export function OwnerPage() {
           fallback={
             <OverviewChrome links={sidebarLinks} current="Payouts">
               <p className="p-8 text-body">{t`Payouts figures will appear here once this restaurant's payout reports are connected.`}</p>
+            </OverviewChrome>
+          }
+        />
+      ) : screen === "charges" && restaurantId ? (
+        <LiveCharges
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          fallback={
+            <OverviewChrome links={sidebarLinks} current="Charges">
+              <p className="p-8 text-body">{t`Charges figures will appear here once this restaurant's payout reports are connected.`}</p>
             </OverviewChrome>
           }
         />

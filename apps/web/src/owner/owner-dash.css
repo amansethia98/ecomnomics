@@ -1906,3 +1906,491 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/*
+ * Charges page (stage 6): "Where the charges go" columns (SplitBar + PartRows), the payout
+ * cycles list (CycleTable) and the cycle detail (CycleDetail: side panel on desktop, bottom
+ * sheet on a phone). Colours, glass and type follow the live tokens.
+ */
+.owner-dash .ch-top {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin-top: 16px;
+  flex-wrap: wrap;
+}
+.owner-dash .ch-big {
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+.owner-dash .ch-big.nyi {
+  color: #47605d;
+  font-size: 22px;
+}
+.owner-dash .ch-sub {
+  font-size: 12.5px;
+  color: #47605d;
+  margin-top: 3px;
+}
+.owner-dash .ch-bar {
+  display: flex;
+  height: 12px;
+  border-radius: 99px;
+  overflow: hidden;
+  background: rgb(11 27 26 / 0.07);
+  margin-top: 14px;
+  gap: 2px;
+}
+.owner-dash .ch-bar i {
+  display: block;
+  height: 100%;
+  min-width: 3px;
+  transition: opacity 0.15s;
+}
+.owner-dash .ch-bar.lit i {
+  opacity: 0.35;
+}
+.owner-dash .ch-bar.lit i.on {
+  opacity: 1;
+}
+.owner-dash .ch-bar.none {
+  background: repeating-linear-gradient(
+    135deg,
+    rgb(11 27 26 / 0.06) 0 6px,
+    rgb(11 27 26 / 0.025) 6px 12px
+  );
+}
+.owner-dash .ch-split-nyi {
+  font-size: 12px;
+  color: #47605d;
+  margin-top: 7px;
+  font-weight: 600;
+  line-height: 15px;
+}
+.owner-dash .ch-rows {
+  margin-top: 10px;
+}
+.owner-dash .ch-row {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 4px 14px;
+  align-items: start;
+  padding: 10px 0;
+  border-top: 1px solid rgb(11 27 26 / 0.07);
+}
+.owner-dash .ch-row:first-child {
+  border-top: 0;
+}
+.owner-dash .ch-row .l {
+  font-size: 13.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 20px;
+  min-width: 0;
+}
+.owner-dash .ch-row-hit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.owner-dash .ch-row-hit:focus-visible {
+  outline: 2px solid var(--owner-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.owner-dash .ch-row.on .ch-row-hit {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.owner-dash .ch-row .l i.sw {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex: none;
+}
+.owner-dash .ch-row .v {
+  font-size: 14px;
+  font-weight: 700;
+  text-align: right;
+  min-width: 78px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.owner-dash .ch-row .v.nyi {
+  color: #47605d;
+}
+.owner-dash .ch-row .p {
+  font-size: 12.5px;
+  color: #47605d;
+  font-weight: 600;
+  text-align: right;
+  min-width: 44px;
+  line-height: 20px;
+}
+.owner-dash .ch-row .e {
+  grid-column: 2 / 4;
+  text-align: right;
+  min-height: 17px;
+  font-size: 11px;
+  color: #47605d;
+  font-weight: 600;
+}
+.owner-dash .ch-note {
+  font-size: 12.5px;
+  color: #47605d;
+  margin-top: 12px;
+  line-height: 1.5;
+}
+.owner-dash .ch-note b {
+  color: #0b1b1a;
+  font-weight: 600;
+}
+.owner-dash .ch-more {
+  display: block;
+  margin: 12px auto 0;
+  font:
+    600 13px Figtree,
+    system-ui,
+    sans-serif;
+  color: #0a7a72;
+  background: none;
+  border: 0;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+.owner-dash .leg .key {
+  margin-left: auto;
+  color: #47605d;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+}
+.owner-dash .leg .key i {
+  width: 18px;
+  height: 0;
+  border-top: 2px dashed #47605d;
+  border-radius: 0;
+  background: transparent;
+  display: inline-block;
+}
+.owner-dash .tbl.cyt tbody tr {
+  cursor: pointer;
+}
+.owner-dash .tbl.cyt tbody tr:hover td {
+  background: rgb(10 122 114 / 0.04);
+}
+.owner-dash .cyt-hit {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.owner-dash .cyt-hit:focus-visible {
+  outline: 2px solid var(--owner-accent);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.owner-dash .tbl .dim {
+  color: #47605d;
+}
+.owner-dash .cyl {
+  margin-top: 8px;
+}
+.owner-dash .cyl .cy {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  padding: 12px 0;
+  border-top: 1px solid rgb(11 27 26 / 0.07);
+}
+.owner-dash .cyl .cy:first-child {
+  border-top: 0;
+}
+.owner-dash .cyl .cy:focus-visible {
+  outline: 2px solid var(--owner-accent);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+.owner-dash .cyl .cy .a {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.owner-dash .cyl .cy .cy-id {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.owner-dash .cyl .cy .a b {
+  font-size: 14px;
+  font-weight: 700;
+}
+.owner-dash .cyl .cy .cy-outlet {
+  display: block;
+  font-size: 12px;
+  color: #47605d;
+  margin-top: 4px;
+}
+.owner-dash .cyl .cy .b {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: #47605d;
+  flex-wrap: wrap;
+}
+.owner-dash .cyl .cy .b span b {
+  color: #0b1b1a;
+  font-weight: 700;
+  margin-left: 4px;
+}
+.owner-dash .cyd-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+}
+.owner-dash .cyd-back {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: rgb(11 27 26 / 0.18);
+  cursor: default;
+}
+.owner-dash .cyd {
+  position: absolute;
+  background: rgb(255 255 255 / 0.92);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 18px 50px rgb(11 27 26 / 0.18);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 20px 20px 24px;
+}
+.owner-dash .cyd.side {
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  width: 380px;
+  border-radius: 20px;
+  animation: cyd-in 0.18s ease-out;
+}
+.owner-dash .cyd.sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 85vh;
+  border-radius: 20px 20px 0 0;
+  animation: cyd-up 0.2s ease-out;
+}
+@keyframes cyd-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@keyframes cyd-up {
+  from {
+    transform: translateY(32px);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .owner-dash .cyd.side,
+  .owner-dash .cyd.sheet {
+    animation: none;
+  }
+}
+.owner-dash .cyd-hd {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+.owner-dash .cyd-app {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.owner-dash .cyd-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin: 10px 0 0;
+  letter-spacing: -0.01em;
+}
+.owner-dash .cyd-outlet {
+  font-size: 12.5px;
+  color: #47605d;
+  margin-top: 2px;
+}
+.owner-dash .cyd-x {
+  border: 0;
+  background: rgb(11 27 26 / 0.06);
+  width: 32px;
+  height: 32px;
+  border-radius: 99px;
+  font-size: 14px;
+  cursor: pointer;
+  flex: none;
+  color: #0b1b1a;
+}
+.owner-dash .cyd-x:focus-visible {
+  outline: 2px solid var(--owner-accent);
+  outline-offset: 2px;
+}
+.owner-dash .cyd-lines {
+  margin: 16px 0 0;
+}
+.owner-dash .cyd-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 0;
+  border-top: 1px solid rgb(11 27 26 / 0.07);
+  font-size: 13.5px;
+}
+.owner-dash .cyd-line:first-child {
+  border-top: 0;
+}
+.owner-dash .cyd-line dt {
+  color: #2d4543;
+}
+.owner-dash .cyd-line dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.owner-dash .cyd-line.sum {
+  font-weight: 700;
+  border-top: 1px solid rgb(11 27 26 / 0.14);
+}
+.owner-dash .cyd-line.sum dt,
+.owner-dash .cyd-line.sum dd {
+  font-weight: 700;
+  color: #0b1b1a;
+}
+.owner-dash .cyd-line.info dt,
+.owner-dash .cyd-line.info dd,
+.owner-dash .cyd-line.dim dd {
+  color: #47605d;
+  font-weight: 500;
+}
+/* Charges: one-row legend as in the design; the buttons still hide and show lines. */
+.owner-dash .leg.leg-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  align-items: center;
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: #2d4543;
+}
+.owner-dash .leg.leg-inline button {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  min-height: 24px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #2d4543;
+}
+.owner-dash .leg.leg-inline .owner-scrub-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.owner-dash .leg.leg-inline .owner-scrub-name i {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+}
+.owner-dash .leg.leg-inline .owner-scrub-value {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0b1b1a;
+  margin-left: 4px;
+}
+.owner-dash .leg.leg-inline .owner-scrub-hint {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+  padding: 0;
+}
+.owner-dash .leg.leg-inline {
+  min-height: 0;
+  height: auto;
+}
+.owner-dash .leg.leg-inline + .plot {
+  margin-top: 6px;
+}
+.owner-dash .cyt td,
+.owner-dash .cyl .cy {
+  line-height: normal;
+}
+/* Charges keeps the design's tighter line heights in its own panels. */
+.owner-dash.ch-page .ph .pt,
+.owner-dash.ch-page .ph .ps,
+.owner-dash.ch-page .plat .top,
+.owner-dash.ch-page .ch-top,
+.owner-dash.ch-page .ch-sub,
+.owner-dash.ch-page .ch-split-nyi {
+  line-height: normal;
+}
+.owner-dash .leg.leg-inline button {
+  min-height: 0;
+}
+.owner-dash .leg.leg-inline {
+  justify-content: flex-start;
+}
+@media (max-width: 700px) {
+  .owner-dash .leg.leg-inline .key {
+    flex-basis: 100%;
+    margin-left: 0;
+    justify-content: flex-end;
+  }
+}
+.owner-dash {
+  --ch-commission: #0a7a72;
+  --ch-fees: #6fc9bb;
+  --ch-taxes: #e0a458;
+  --ch-tds: #9aa9a6;
+}

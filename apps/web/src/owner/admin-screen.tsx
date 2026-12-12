@@ -234,6 +234,7 @@ export function AdminPanelScreen({
               />
               <Stat label={t`Briefs sent`} value="—" />
               <Stat
+                nowrap
                 label={panel.pendingNote ? t`Pending` : t`Swiggy pending`}
                 value={
                   panel.pendingNote ??
@@ -633,11 +634,27 @@ function adminRupees(paise: number): string {
   return formatRupees(paise);
 }
 
-function Stat({ label, value }: { label: string; value: React.ReactNode }) {
+function Stat({
+  label,
+  value,
+  nowrap = false,
+}: {
+  label: string;
+  value: React.ReactNode;
+  /** Keep a date on one line (the Pending date wrapped at 1280). */
+  nowrap?: boolean;
+}) {
   return (
     <div className="owner-panel p-3">
       <p className="text-label text-muted-foreground">{label}</p>
-      <p className="text-heading3 font-medium">{value}</p>
+      <p
+        className={
+          nowrap ? "text-heading3 font-medium whitespace-nowrap" : "text-heading3 font-medium"
+        }
+        data-testid={nowrap ? "admin-stat-nowrap" : undefined}
+      >
+        {value}
+      </p>
     </div>
   );
 }

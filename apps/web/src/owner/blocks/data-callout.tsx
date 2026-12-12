@@ -6,6 +6,8 @@ import { payoutCalloutLine } from "./payout-estimate";
 export type AppDataSpan = {
   name: string;
   latestDaily?: string | null;
+  /** Newest stored daily day even when the app has no days in the shown range. */
+  lastDaily?: string | null;
   latestPaidWeek?: { from: string; toInclusive: string } | null;
   /** A newer payout week that is out but not paid yet. Named, never summed. */
   pendingWeek?: { from: string; toInclusive: string } | null;
@@ -23,7 +25,7 @@ function yearsForDaily(apps: readonly AppDataSpan[]): number[] {
   return [
     ...new Set(
       apps
-        .map((app) => app.latestDaily)
+        .map((app) => app.latestDaily ?? app.lastDaily)
         .filter((day): day is string => Boolean(day))
         .map(yearOf),
     ),
@@ -42,8 +44,10 @@ function yearsForPayout(apps: readonly AppDataSpan[]): number[] {
 }
 
 function dailyPart(app: AppDataSpan, withYear: boolean): string {
-  if (!app.latestDaily) return `${app.name} not in yet`;
-  return `${app.name} ${formatOwnerDateRange(app.latestDaily, app.latestDaily, withYear ? "always" : "never")}`;
+  // An app with no days in the range still names the last day it sent ("Swiggy 1 Dec").
+  const day = app.latestDaily ?? app.lastDaily;
+  if (!day) return `${app.name} not in yet`;
+  return `${app.name} ${formatOwnerDateRange(day, day, withYear ? "always" : "never")}`;
 }
 
 function payoutPart(app: AppDataSpan, withYear: boolean): string {

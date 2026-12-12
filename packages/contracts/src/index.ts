@@ -44,6 +44,7 @@ export * from "./ops/index.js";
 export * from "./outlet-discovery.js";
 export * from "./owner-admin.js";
 export * from "./owner-app.js";
+export * from "./owner-charges.js";
 export * from "./owner-desk.js";
 export * from "./pages.js";
 export * from "./payments.js";

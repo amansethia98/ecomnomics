@@ -47,7 +47,24 @@ export type {
 } from "@rakazo/contracts";
 
 export const TOP_ROW: OverviewCardKey[] = ["sales", "orders", "aov", "net_payout"];
-export const TREND_METRICS = ["sales", "orders", "aov", "platform", "outlet"] as const;
+export const TREND_METRICS = [
+  "sales",
+  "orders",
+  "aov",
+  "platform",
+  "outlet",
+  "charges",
+  "charges_pct",
+  "commission_pct",
+] as const;
+
+/** Charges page metrics: ₹ (Order Value or Platform Charges) and the two shares of Order Value. */
+export function isChargeMetric(metric: TrendMetric): boolean {
+  return metric === "charges" || metric === "charges_pct" || metric === "commission_pct";
+}
+export function isPctChargeMetric(metric: TrendMetric): boolean {
+  return metric === "charges_pct" || metric === "commission_pct";
+}
 export type TrendMetric = (typeof TREND_METRICS)[number];
 export type TrendGrain = "day" | "week" | "month";
 

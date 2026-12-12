@@ -344,6 +344,10 @@ it("labels the download strip and shows pending days instead of zero", () => {
   expect(cells.at(-1)).toContain("pending");
   expect(cells.at(-1)).not.toContain("0");
   expect(cells.some((text) => text?.includes("—"))).toBe(true);
+  // The Pending date stays on one line at 1280.
+  expect(host.querySelector('[data-testid="admin-stat-nowrap"]')?.className).toContain(
+    "whitespace-nowrap",
+  );
 });
 
 it("names a failed download and does not say nothing needs you", () => {

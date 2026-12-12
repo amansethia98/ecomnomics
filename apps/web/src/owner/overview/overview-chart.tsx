@@ -1,3 +1,4 @@
+import { formatOwnerDateRange } from "@rakazo/contracts";
 import { useId, useMemo, useState } from "react";
 import { fittedDomain, rupeeTick, zeroBasedNiceDomain } from "../blocks/axis";
 import { legendIndex, legendValue, scrubLabelAnchor } from "../blocks/scrub";
@@ -21,6 +22,7 @@ import {
   weeklyAxisLabel,
 } from "./overview-labels";
 import type { OverviewOutlet, OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
+import { isChargeMetric, isPctChargeMetric } from "./overview-model";
 import { groupOutletLines, outletDaily } from "./overview-outlet-lines";
 import type { TrendSeriesId } from "./overview-readout";
 import { bucketTitle, formatChartValue, readoutText } from "./overview-readout";
@@ -37,8 +39,14 @@ function asSeries(
 ): OverviewPoint[] {
   return daily.map((point) => {
     if (id === "total") return point;
-    const part = point[id];
-    return { ...point, salesPaise: part.salesPaise, orders: part.orders };
+    const part = point[id] as OverviewPoint["zomato"] & { missing?: boolean; estimated?: boolean };
+    return {
+      ...point,
+      salesPaise: part.salesPaise,
+      orders: part.orders,
+      missing: part.missing,
+      estimated: part.estimated,
+    };
   });
 }
 
@@ -49,6 +57,19 @@ function valuesOf(
   id: "total" | "zomato" | "swiggy",
 ) {
   return bucketize(asSeries(daily, id), grain, metric);
+}
+
+/** A share's axis: whole-percent ticks around the drawn values (2% when the spread is wide). */
+function pctDomain(values: readonly number[]): { min: number; max: number; ticks: number[] } {
+  if (values.length === 0) return { min: 0, max: 1, ticks: [0, 1] };
+  const lo = Math.floor(Math.min(...values) - 0.5);
+  const hi = Math.ceil(Math.max(...values) + 0.5);
+  const step = hi - lo > 8 ? 2 : 1;
+  const min = Math.floor(lo / step) * step;
+  const max = Math.max(min + step, Math.ceil(hi / step) * step);
+  const ticks: number[] = [];
+  for (let at = min; at <= max; at += step) ticks.push(at);
+  return { min, max, ticks };
 }
 
 export function OverviewChart({
@@ -65,6 +86,10 @@ export function OverviewChart({
   outlets = [],
   showLegendDay = false,
   evenDayLabels = false,
+  legendKey,
+  inlineLegend = false,
+  summary,
+  estimateNote,
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -86,12 +111,25 @@ export function OverviewChart({
    * and mark days with no stored data "no data" with the line broken there. Off by default.
    */
   evenDayLabels?: boolean;
+  /** Right end of the legend, e.g. "Dashed = estimated" (Charges). */
+  legendKey?: string;
+  /** One-row legend (name, value, key on the right), as the Charges design draws it. */
+  inlineLegend?: boolean;
+  /** A text summary for screen readers (Charges). */
+  summary?: string;
+  /** Charges: what the scrub label adds for a bucket ("≈ estimated, 4 of 7 days" / "all days settled"). */
+  estimateNote?: (estimatedDays: number, days: number) => string;
 }) {
   const gradId = useId();
   const partGradId = `${gradId}-part`;
-  const splitLines = metric === "sales" || metric === "orders" || metric === "aov";
+  // Charges: ₹ draws Total plus per-app lines; the shares draw per-app lines only (a total rate
+  // would jump when an app drops out). Estimated buckets are dashed into, with a hollow dot.
+  const chargeMetric = isChargeMetric(metric);
+  const pctMetric = isPctChargeMetric(metric);
+  const splitLines =
+    metric === "sales" || metric === "orders" || metric === "aov" || metric === "charges";
   // Platform: one line per linked app and no Total line (spec 3.1).
-  const perApp = metric === "platform";
+  const perApp = metric === "platform" || pctMetric;
   // Outlet: one line per selected outlet (top 5 plotted; Others is a legend row), no Total, no last-period line.
   const perOutlet = metric === "outlet";
   const [off, setOff] = useState<Record<string, boolean>>({});
@@ -170,22 +208,33 @@ export function OverviewChart({
     : [];
   const othersLine = perOutlet ? outletLines.find((line) => !line.plotted) : undefined;
   // The y-axis is fitted only to the plotted outlet lines: Others is excluded.
-  const visibleValues = perOutlet
-    ? plottedOutlet.flatMap((line) => (outletBuckets.get(line.id) ?? []).map((item) => item.value))
-    : [
-        ...(show("total") ? total.map((item) => item.value) : []),
-        ...(show("zomato") ? zomato.map((item) => item.value) : []),
-        ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
-        ...(show("compare") ? compare.map((item) => item.value) : []),
-      ];
+  const visibleValues = (
+    perOutlet
+      ? plottedOutlet.flatMap((line) =>
+          (outletBuckets.get(line.id) ?? []).map((item) => item.value),
+        )
+      : [
+          ...(show("total") && !perApp ? total.map((item) => item.value) : []),
+          ...(show("zomato") ? zomato.map((item) => item.value) : []),
+          ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
+          ...(show("compare") ? compare.map((item) => item.value) : []),
+        ]
+  ).filter((value) => Number.isFinite(value));
   // Additive metrics (sales, orders) start at zero. AOV is not additive: fit its own range.
+  // A share fits its own range with 1% ticks, never from zero.
   const fitted = metric === "aov" && visibleValues.length > 0;
-  const domain = fitted
-    ? fittedDomain(visibleValues)
-    : zeroBasedNiceDomain(Math.max(0, ...visibleValues));
+  const domain = pctMetric
+    ? pctDomain(visibleValues)
+    : fitted
+      ? fittedDomain(visibleValues)
+      : zeroBasedNiceDomain(Math.max(0, ...visibleValues));
   const tickStep = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
   const tickLabel = (value: number) =>
-    metric === "orders" ? String(Math.round(value)) : rupeeTick(value, tickStep);
+    pctMetric
+      ? String(Math.round(value)) + "%"
+      : metric === "orders"
+        ? String(Math.round(value))
+        : rupeeTick(value, tickStep);
   const tickLabels = domain.ticks.map(tickLabel);
   // The y-axis gutter grows to its longest label so a label never meets a line or the edge.
   const longestTick = Math.max(
@@ -205,7 +254,11 @@ export function OverviewChart({
   const to = series[series.length - 1]?.end ?? asOf;
   const withYear = rangeCrossesYear(from, to);
 
-  const pointsFor = (buckets: typeof total) => alignedPoints(buckets, xs, yOf);
+  const pointsFor = (buckets: typeof total) =>
+    alignedPoints(buckets, xs, (value) => (Number.isFinite(value) ? yOf(value) : baseline)).map(
+      (point, index) =>
+        chargeMetric ? { ...point, part: buckets[index]?.estimated === true } : point,
+    );
 
   const pathFor = (buckets: typeof total, parts = true) => {
     const pts = pointsFor(buckets);
@@ -213,7 +266,7 @@ export function OverviewChart({
     const runs: (typeof pts)[] = [];
     let run: typeof pts = [];
     pts.forEach((item, index) => {
-      if (evenSteps && buckets[index]?.missing) {
+      if ((evenSteps || chargeMetric) && buckets[index]?.missing) {
         if (run.length > 0) runs.push(run);
         run = [];
         return;
@@ -293,8 +346,17 @@ export function OverviewChart({
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
   const figureFor = (id: string) => {
-    const values = bucketsOf(id).map((item) => item.value);
-    return legendValue(values, active, id === "compare" ? undefined : settled);
+    const values = bucketsOf(id).map((item) => (item.missing && chargeMetric ? null : item.value));
+    // Charges: the newest bucket with a figure (estimated or not), as the legend says.
+    return legendValue(values, active, chargeMetric || id === "compare" ? undefined : settled);
+  };
+  // Charges: how many days of the bucket are estimated, across the drawn lines.
+  const noteAt = (index: number): string | null => {
+    if (!estimateNote) return null;
+    const buckets = drawn.map((item) => bucketsOf(item.id)[index]).filter(Boolean);
+    const days = Math.max(0, ...buckets.map((item) => item?.days ?? 0));
+    const estimated = Math.max(0, ...buckets.map((item) => item?.estimatedDays ?? 0));
+    return days > 0 ? estimateNote(estimated, days) : null;
   };
   const compareBucket = active != null ? compare[active] : undefined;
   const compareName = compareBucket
@@ -312,7 +374,8 @@ export function OverviewChart({
         })
       : "";
   };
-  const label = active != null ? titleAt(active) : null;
+  const activeNote = active != null ? noteAt(active) : null;
+  const label = active != null ? titleAt(active) + (activeNote ? " · " + activeNote : "") : null;
   const labelX = active != null ? scrub.lastAt.current || (xs[active] ?? left) : left;
   const labelAnchor = scrubLabelAnchor(
     labelX,
@@ -322,7 +385,7 @@ export function OverviewChart({
   const heard =
     active != null
       ? readoutText({
-          title: titleAt(active),
+          title: titleAt(active) + (activeNote ? ", " + activeNote : ""),
           rows: [
             ...drawn.map((item) => ({
               name: item.label,
@@ -351,7 +414,7 @@ export function OverviewChart({
         })
       : "";
 
-  const axisLabels = series.map((item) =>
+  const axisLabels = series.map((item, index) =>
     grain === "day"
       ? evenSteps && item.missing
         ? {
@@ -361,13 +424,19 @@ export function OverviewChart({
             secondary: "no data",
           }
         : dailyAxisLabel(item.label, { narrow, withYear })
-      : grain === "week"
-        ? weeklyAxisLabel(mondayOf(item.start), {
-            part: item.part === "week",
-            withYear,
-            toInclusive: item.end,
-          })
-        : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
+      : grain === "week" && chargeMetric
+        ? {
+            primary: formatOwnerDateRange(mondayOf(item.start), mondayOf(item.start), "never"),
+            // Only the newest week can still be filling up; an older cut week is just the window edge.
+            secondary: item.part === "week" && index === series.length - 1 ? "so far" : null,
+          }
+        : grain === "week"
+          ? weeklyAxisLabel(mondayOf(item.start), {
+              part: item.part === "week",
+              withYear,
+              toInclusive: item.end,
+            })
+          : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
   const placedLabels = layoutAxisLabels(axisLabels, xs, evenSteps ? { evenSteps: true } : {});
   const height = 262;
@@ -388,7 +457,7 @@ export function OverviewChart({
   return (
     <div className="trend-block">
       {series.length > 0 ? (
-        <fieldset className="leg" data-testid="chart-legend">
+        <fieldset className={inlineLegend ? "leg leg-inline" : "leg"} data-testid="chart-legend">
           <legend className="sr-only">Trends legend</legend>
           {showLegendDay ? (
             <p className="owner-scrub-day" data-testid="legend-day">
@@ -449,6 +518,12 @@ export function OverviewChart({
                 {formatChartValue(figureFor("compare"), metric)}
               </span>
             </button>
+          ) : null}
+          {legendKey ? (
+            <span className="key" data-testid="legend-key">
+              <i />
+              {legendKey}
+            </span>
           ) : null}
           <p className="owner-scrub-hint" data-testid="legend-hint">
             Tap to hide/show
@@ -520,10 +595,11 @@ export function OverviewChart({
                   d={group.line}
                   fill="none"
                   stroke={item.color}
-                  strokeWidth={item.id === "total" ? 2.4 : 1.8}
+                  strokeWidth={chargeMetric ? 2 : item.id === "total" ? 2.4 : 1.8}
                   strokeLinecap="round"
-                  strokeOpacity={group.part ? 0.4 : 1}
-                  className={group.part ? "part" : undefined}
+                  strokeOpacity={group.part && !chargeMetric ? 0.4 : 1}
+                  strokeDasharray={group.part && chargeMetric ? "5 4" : undefined}
+                  className={group.part ? (chargeMetric ? "est" : "part") : undefined}
                 />
               ) : null,
             ),
@@ -546,7 +622,20 @@ export function OverviewChart({
             : null}
           {drawn.map((item) =>
             pointsFor(bucketsOf(item.id)).map((point, i) =>
-              evenSteps && bucketsOf(item.id)[i]?.missing ? null : (
+              (evenSteps || chargeMetric) &&
+              bucketsOf(item.id)[i]?.missing ? null : chargeMetric ? (
+                <circle
+                  key={item.id + "-dot-" + i}
+                  data-series={item.id}
+                  data-estimated={point.part ? "" : undefined}
+                  cx={point.x}
+                  cy={point.y}
+                  r={point.part ? 3.4 : 2.6}
+                  fill={point.part ? "white" : item.color}
+                  stroke={point.part ? item.color : undefined}
+                  strokeWidth={point.part ? 1.8 : undefined}
+                />
+              ) : (
                 <circle
                   key={`${item.id}-dot-${i}`}
                   data-series={item.id}
@@ -608,6 +697,11 @@ export function OverviewChart({
         <span className="sr-only" aria-live="polite" data-testid="chart-heard">
           {heard}
         </span>
+        {summary ? (
+          <span className="sr-only" data-testid="chart-summary">
+            {summary}
+          </span>
+        ) : null}
       </div>
     </div>
   );

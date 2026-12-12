@@ -13,7 +13,20 @@ export type OverviewBucket = {
   part: false | "week" | "month";
   /** A calendar day with no stored data: the line breaks here and the axis says "no data". */
   missing?: boolean;
+  /** Charges metrics: any day in the bucket is estimated (dashed into it, hollow dot). */
+  estimated?: boolean;
+  /** Charges metrics: estimated days and days with figures in the bucket. */
+  estimatedDays?: number;
+  days?: number;
 };
+
+type ChargePointFlags = { missing?: boolean; estimated?: boolean };
+
+/** A charges bucket's value: ₹ for "charges", else a share of order value; NaN when there is none. */
+function chargeValue(metric: string, num: number, den: number): number {
+  if (metric === "charges") return num / 100;
+  return den > 0 ? (num / den) * 100 : Number.NaN;
+}
 
 function addDays(iso: string, days: number): string {
   const [year = 0, month = 1, day = 1] = iso.split("-").map(Number);
@@ -251,9 +264,73 @@ export function pathsForSegments(
 export function bucketize(
   daily: readonly { date: string; salesPaise: number; orders: number }[],
   grain: "day" | "week" | "month",
-  metric: "sales" | "orders" | "aov" | "platform" | "outlet",
+  metric:
+    | "sales"
+    | "orders"
+    | "aov"
+    | "platform"
+    | "outlet"
+    | "charges"
+    | "charges_pct"
+    | "commission_pct",
 ): OverviewBucket[] {
   const present = new Set(daily.map((point) => point.date));
+  if (metric === "charges" || metric === "charges_pct" || metric === "commission_pct") {
+    // Charges: salesPaise carries the part, orders the order value (paise). A share is rebuilt
+    // from the summed parts of the bucket, never averaged.
+    const groups = new Map<
+      string,
+      { num: number; den: number; start: string; end: string; days: number; est: number }
+    >();
+    for (const point of daily) {
+      const flags = point as ChargePointFlags;
+      const key =
+        grain === "day"
+          ? point.date
+          : grain === "month"
+            ? point.date.slice(0, 7)
+            : mondayOf(point.date);
+      const group = groups.get(key) ?? {
+        num: 0,
+        den: 0,
+        start: point.date,
+        end: point.date,
+        days: 0,
+        est: 0,
+      };
+      group.end = point.date;
+      if (!flags.missing) {
+        group.num += point.salesPaise;
+        group.den += point.orders;
+        group.days += 1;
+        if (flags.estimated) group.est += 1;
+      }
+      groups.set(key, group);
+    }
+    return [...groups.entries()].map(([key, group]) => {
+      const value = group.days > 0 ? chargeValue(metric, group.num, group.den) : Number.NaN;
+      return {
+        label: group.start,
+        value,
+        start: group.start,
+        end: group.end,
+        part:
+          grain === "day"
+            ? (false as const)
+            : grain === "month"
+              ? isPartMonth(key, present)
+                ? ("month" as const)
+                : false
+              : isPartWeek(key, present)
+                ? ("week" as const)
+                : false,
+        missing: !Number.isFinite(value),
+        estimated: group.est > 0,
+        estimatedDays: group.est,
+        days: group.days,
+      };
+    });
+  }
   if (grain === "day") {
     return daily.map((point) => ({
       missing: (point as { missing?: boolean }).missing === true,

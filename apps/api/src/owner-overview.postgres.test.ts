@@ -1,6 +1,7 @@
-import type { OverviewData, PayoutsData } from "@rakazo/contracts";
+import type { ChargesData, OverviewData, PayoutsData } from "@rakazo/contracts";
 import {
   addIsoDays,
+  ChargesDataSchema,
   formatOwnerDateRange,
   OverviewDataSchema,
   PayoutsDataSchema,
@@ -1047,6 +1048,94 @@ describePostgres("live Overview (PostgreSQL)", () => {
     expect((await routes.request("/api/v1/restaurants/" + restaurant.a + "/payouts")).status).toBe(
       401,
     );
+  });
+
+  it("Charges checks membership before the live switch and lists cycles from their order rows", async () => {
+    const charges = async (user: string, query = "", route = routes) =>
+      route.request(
+        "/api/v1/restaurants/" + restaurant.a + "/charges" + (query ? "?" + query : ""),
+        {
+          headers: { authorization: "Bearer " + user },
+        },
+      );
+    const off = restaurantOwnerRoutes({ ...options, overviewLiveRestaurants: undefined });
+    // A stranger learns nothing, switched on or off; a member sees the switch is off.
+    expect((await charges(ids.b.user)).status).toBe(404);
+    expect((await charges(ids.b.user, "", off)).status).toBe(404);
+    const offResponse = await charges(ids.a.user, "", off);
+    expect(offResponse.status).toBe(409);
+    expect(await offResponse.json()).toMatchObject({ code: "charges_live_off" });
+    expect((await charges(ids.a.user, "preset=custom")).status).toBe(400);
+
+    const response = await charges(ids.a.user, "preset=last_30&compare=off");
+    expect(response.status).toBe(200);
+    const data = (await response.json()) as ChargesData;
+    expect(ChargesDataSchema.parse(data)).toEqual(data);
+    // Every cycle's charges are its parts, to the paisa.
+    for (const cycle of data.charges.cycles) {
+      expect(cycle.chargesPaise).toBe(
+        cycle.commissionPaise +
+          cycle.feesPaise +
+          cycle.taxesPaise +
+          cycle.tdsPaise +
+          cycle.tcsPaise,
+      );
+      expect(JSON.stringify(cycle)).not.toMatch(/ord-/);
+    }
+    // Newest first, Zomato before Swiggy.
+    const starts = data.charges.cycles.map((cycle) => cycle.from);
+    expect([...starts].sort().reverse()).toEqual(starts);
+    const alphaNewest = data.charges.cycles.find(
+      (cycle) => cycle.app === "zomato" && cycle.from === "2026-03-02",
+    );
+    expect(alphaNewest).toMatchObject({
+      outletName: "Alpha Road",
+      toInclusive: "2026-03-08",
+      status: "paid",
+      orderValuePaise: 7 * 9_000,
+      chargesPaise: 7 * 1_470,
+      adsPaise: null,
+      netPayoutPaise: 7 * 6_000,
+      delivered: 7,
+      cancelled: 0,
+    });
+    // Swiggy takes its weekly ad charge off and counts the cancelled order apart.
+    const betaSwiggy = data.charges.cycles.find(
+      (cycle) =>
+        cycle.app === "swiggy" && cycle.from === "2026-02-22" && cycle.outletName === "Beta Market",
+    );
+    expect(betaSwiggy).toMatchObject({
+      status: "paid",
+      adsPaise: 6_000,
+      netPayoutPaise: 7 * 10_000 + 300 - 6_000,
+      delivered: 7,
+      cancelled: 1,
+    });
+    // Weeks with no order rows yet are named, not invented.
+    expect(data.charges.notInYet).toEqual(
+      expect.arrayContaining([
+        { app: "zomato", outletName: "Beta Market", from: "2026-03-02", toInclusive: "2026-03-08" },
+        { app: "swiggy", outletName: "Alpha Road", from: "2026-03-01", toInclusive: "2026-03-07" },
+      ]),
+    );
+    expect(
+      data.charges.cycles.some((cycle) => cycle.app === "swiggy" && cycle.from === "2026-03-01"),
+    ).toBe(false);
+    // The four parts add up to Platform Charges on every app, settled and estimated alike.
+    for (const block of data.platforms) {
+      const pe = block.payoutEstimate;
+      if (!pe) continue;
+      const total = (key: "platform_charges" | "commission" | "fees" | "taxes" | "tds_tcs") => {
+        const split = pe.current[key];
+        return split ? split.confirmed + split.estimated : 0;
+      };
+      expect(total("commission") + total("fees") + total("taxes") + total("tds_tcs")).toBe(
+        total("platform_charges"),
+      );
+    }
+    // Chart days carry order value and charges per app, never a customer or order id.
+    expect(data.charges.days.length).toBeGreaterThan(0);
+    expect(data.charges.days.every((day) => day.chargesPaise <= day.orderValuePaise)).toBe(true);
   });
 
   it("loads weekly and monthly history from daily points", async () => {

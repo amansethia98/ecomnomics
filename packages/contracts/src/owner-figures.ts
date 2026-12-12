@@ -7,7 +7,7 @@
  */
 
 export type FigureSource = "daily_report" | "payout_file" | "mixed";
-export type FigurePage = "overview" | "topline" | "payouts";
+export type FigurePage = "overview" | "topline" | "payouts" | "charges";
 
 export type OwnerFigure = {
   label: string;
@@ -16,6 +16,8 @@ export type OwnerFigure = {
   pages: readonly FigurePage[];
   /** The (i) text: what it is, where it comes from, and why it can differ from its look-alike. */
   info: string;
+  /** The face on the Charges page, where every figure is from the payout files. */
+  short?: string;
 };
 
 const FROM_PAYOUT = "From the apps' payout files.";
@@ -89,9 +91,61 @@ export const OWNER_FIGURES = {
   },
   platform_charges: {
     label: "Platform Charges (payout)",
+    short: "Platform Charges",
     source: "payout_file",
-    pages: ["overview", "payouts"],
-    info: "Commission, fees, tax on fees, TDS and TCS taken by the apps. " + FROM_PAYOUT,
+    pages: ["overview", "payouts", "charges"],
+    info:
+      "Commission, fees, tax on fees, TDS and TCS the apps took. Not discounts, not ads, not the GST you collected from customers. " +
+      FROM_PAYOUT,
+  },
+  charges_pct: {
+    label: "Platform Charges % (payout)",
+    short: "Platform Charges %",
+    source: "payout_file",
+    pages: ["charges"],
+    info: "Platform Charges divided by Order Value. 23.3% means the apps kept about ₹23.30 of every ₹100 ordered.",
+  },
+  commission: {
+    label: "Commission (payout)",
+    short: "Commission",
+    source: "payout_file",
+    pages: ["charges"],
+    info: "The app's main cut for each order. " + FROM_PAYOUT,
+  },
+  commission_pct: {
+    label: "Commission % (payout)",
+    short: "Commission %",
+    source: "payout_file",
+    pages: ["charges"],
+    info: "Commission divided by Order Value: the app's main cut out of every ₹100 ordered.",
+  },
+  fees: {
+    label: "Fees (payout)",
+    short: "Fees",
+    source: "payout_file",
+    pages: ["charges"],
+    info: "Other fees on top of commission. The payout files give one fees line, so it can't be split (payment gateway, long distance and so on).",
+  },
+  tax_on_fees: {
+    label: "Tax on Fees (payout)",
+    short: "Tax on Fees",
+    source: "payout_file",
+    pages: ["charges"],
+    info: "GST the apps charge on their own fees. It is not GST on your sales.",
+  },
+  tds_tcs: {
+    label: "TDS + TCS (payout)",
+    short: "TDS + TCS",
+    source: "payout_file",
+    pages: ["charges"],
+    info: "Tax the app holds back for the government. It counts as a charge here, but it is claimable.",
+  },
+  paid_due: {
+    label: "Paid / due (payout)",
+    short: "Paid / due",
+    source: "payout_file",
+    pages: ["charges"],
+    info: "The bank amount. One payment can cover an earlier week, see Payouts for the difference.",
   },
   refunds: {
     label: "Complaint Refunds (payout)",
@@ -179,6 +233,12 @@ export function figureLabel(key: OwnerFigureKey): string {
 
 export function figureInfo(key: OwnerFigureKey): string {
   return OWNER_FIGURES[key].info;
+}
+
+/** The Charges page face: the short label when the figure has one. */
+export function figureShort(key: OwnerFigureKey): string {
+  const figure: OwnerFigure = OWNER_FIGURES[key];
+  return figure.short ?? figure.label;
 }
 
 /** The (i) text for a label, for a row that only knows its label. */

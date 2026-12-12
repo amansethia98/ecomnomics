@@ -10,6 +10,7 @@ import type { PrismaClient } from "./client.js";
 import { Prisma } from "./generated/prisma/client.js";
 import type {
   OverviewApp,
+  OverviewAssembleInput,
   OverviewCancelledRow,
   OverviewCycleRow,
   OverviewDailyFact,
@@ -76,6 +77,10 @@ type PayoutDaySumRow = {
   refunds: number;
   cancelled: number;
   discounts: number;
+  commission: number;
+  fees: number;
+  taxes: number;
+  tds_tcs: number;
 };
 
 function isApp(value: string): value is OverviewApp {
@@ -89,6 +94,17 @@ export async function readOverview(
   query: OwnerOverviewQuery,
   today = indiaCivilDate(new Date()),
 ): Promise<OverviewData> {
+  return loadOverview(db, scope, query, today, assembleOverview);
+}
+
+/** Loads Overview's rows once and hands them to an assembler (Overview, Charges). */
+export async function loadOverview<T>(
+  db: PrismaClient,
+  scope: Pick<RestaurantScope, "restaurantId" | "spaceId">,
+  query: OwnerOverviewQuery,
+  today: string,
+  assemble: (input: OverviewAssembleInput) => T,
+): Promise<T> {
   const outletRows = await db.outlet.findMany({
     where: { restaurantId: scope.restaurantId, spaceId: scope.spaceId, active: true },
     select: {
@@ -128,7 +144,7 @@ export async function readOverview(
   } as const;
 
   if (selectedOutletIds.length === 0) {
-    return assembleOverview({
+    return assemble({
       request,
       today,
       outlets,
@@ -179,7 +195,7 @@ export async function readOverview(
   const cycleFrom = civilDayBounds(cycleDay).start;
 
   if (apps.length === 0) {
-    return assembleOverview({
+    return assemble({
       request,
       today,
       outlets,
@@ -258,7 +274,11 @@ export async function readOverview(
         coalesce(sum("complaints_cancellation_charges_paise"), 0)::float8 AS refunds,
         coalesce(sum("net_payout_paise") FILTER (WHERE upper("orderStatus") <> 'DELIVERED'), 0)::float8
           AS cancelled,
-        coalesce(sum("discount_paise"), 0)::float8 AS discounts
+        coalesce(sum("discount_paise"), 0)::float8 AS discounts,
+        coalesce(sum("commission_paise"), 0)::float8 AS commission,
+        coalesce(sum("platform_fees_paise"), 0)::float8 AS fees,
+        coalesce(sum("taxes_paise"), 0)::float8 AS taxes,
+        coalesce(sum(coalesce("tds_paise", 0) + coalesce("tcs_paise", 0)), 0)::float8 AS tds_tcs
       FROM "payout_orders"
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
@@ -332,6 +352,10 @@ export async function readOverview(
       refundsPaise: Number(row.refunds),
       cancelledPayoutPaise: Number(row.cancelled),
       discountsPaise: Number(row.discounts),
+      commissionPaise: Number(row.commission),
+      feesPaise: Number(row.fees),
+      taxesPaise: Number(row.taxes),
+      tdsTcsPaise: Number(row.tds_tcs),
     }));
   const cycleKey = (row: { outletId: string; platform: string; cycleId: string }) =>
     `${row.outletId}|${row.platform}|${row.cycleId}`;
@@ -358,7 +382,7 @@ export async function readOverview(
     orderNetPaise: orderNetBy.get(cycleKey(cycle)) ?? 0,
   }));
 
-  return assembleOverview({
+  return assemble({
     request,
     today,
     outlets,

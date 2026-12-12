@@ -1,5 +1,6 @@
 import {
   AGENT_TOKEN_PREFIX,
+  CHARGES_LIVE_OFF_CODE,
   isIsoDate,
   LicencePatchSchema,
   OpsDismissSchema,
@@ -22,6 +23,7 @@ import {
   listOwnerRestaurants,
   proposeOpsActionForMember,
   RestaurantAgentError,
+  readChargesForMember,
   readDocumentsForMember,
   readMenuForMember,
   readOpsReportForMember,
@@ -329,6 +331,40 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
       );
       return c.json(result);
     } catch (error) {
+      return ownerFailure(c, error);
+    }
+  });
+  // Charges: same query and live switch as Payouts. Membership is checked before the switch.
+  app.get("/api/v1/restaurants/:restaurantId/charges", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    try {
+      const query = OwnerOverviewQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+        preset: c.req.query("preset"),
+        from: c.req.query("from"),
+        toInclusive: c.req.query("toInclusive"),
+        compare: c.req.query("compare"),
+        grain: c.req.query("grain"),
+      });
+      const today = options.overviewToday?.();
+      const result = await readChargesForMember(
+        options.prisma,
+        session.userId,
+        restaurantId,
+        query,
+        {
+          live: (id) => overviewLiveEnabled(options.overviewLiveRestaurants, id),
+          ...(today ? { today } : {}),
+        },
+      );
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof RestaurantAgentError && error.code === CHARGES_LIVE_OFF_CODE) {
+        return ownerError(c, 409, CHARGES_LIVE_OFF_CODE, error.message);
+      }
       return ownerFailure(c, error);
     }
   });
