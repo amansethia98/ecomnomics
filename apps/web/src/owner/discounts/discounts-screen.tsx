@@ -427,9 +427,23 @@ export function DiscountsScreen({
     offerWeeks.length > 0
       ? span(offerWeeks[0]?.from ?? cur.from, offerWeeks.at(-1)?.toInclusive ?? end)
       : null;
+  // An app has payout files at all when a paid or pending payout week is known, even if this
+  // range (or this app filter) holds none of its payout days.
+  const hasPayoutFiles = (item: PlatformBlock) =>
+    Boolean(item.latestPaidWeek || item.pendingWeek || item.payoutEstimate?.lastActual);
+  const noPayoutDays =
+    moneyBlocks.length > 0 &&
+    moneyBlocks.every((item) => !item.payoutEstimate?.lastActual) &&
+    moneyBlocks.some(hasPayoutFiles);
+  const noPayoutDaysLine = noPayoutDays
+    ? moneyBlocks.length === 1 && moneyBlocks[0]
+      ? t`No ${APP_NAME[moneyBlocks[0].platform]} payout days in this range.`
+      : t`No payout days in this range.`
+    : undefined;
   const moneyLine = (() => {
     const withFile = moneyBlocks.filter((item) => item.payoutEstimate?.lastActual);
     if (moneyBlocks.length === 0) return undefined;
+    if (noPayoutDaysLine) return noPayoutDaysLine;
     if (withFile.length === 0)
       return t`Payout-file figures will appear once the first payout file is in.`;
     const parts = (shownMoney.length > 0 ? shownMoney : moneyBlocks)
@@ -517,7 +531,9 @@ export function DiscountsScreen({
     appsWithDays.length === 1 ? compareSentence : undefined,
     failNote,
     leftOutNote,
-    live ? data.note : undefined,
+    // The shared note repeats "first payout file" when the range holds no payout days; the
+    // line above already says so.
+    live && !(noPayoutDays && /first payout file/.test(data.note ?? "")) ? data.note : undefined,
   ];
 
   const onOpenFilters = useCallback((open: boolean) => {

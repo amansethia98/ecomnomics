@@ -398,7 +398,7 @@ export const OWNER_FIGURES = {
     short: "Per ₹100 of order value (payout files)",
     source: "payout_file",
     pages: ["discounts"],
-    info: "Discount in the payout files divided by the order value in the same files, times 100. Settled days are exact; later days are estimated from the last 4 settled payout weeks when that is reliable, and stop 21 days after the last payout. It differs a little from Discounts per ₹100 of Order Value (daily report).",
+    info: "Discount in the payout files divided by the order value in the same files, times 100. Settled days are exact; later days are estimated from the last 4 settled payout weeks when that is reliable, and stop 21 days after the last payout. It differs a little from Discounts per ₹100 of order value (daily report).",
   },
   offer_breakdown: {
     label: "Where the Discounts Go (payout)",
