@@ -235,6 +235,9 @@ export function AdminPanelScreen({
               <Stat label={t`Briefs sent`} value="—" />
               <Stat
                 nowrap
+                // The nowrap "Daily reports till …" line is wider than one 1280 column, so Pending takes
+                // two columns there and Cost this month moves to the next row. Phone stays one column.
+                wide
                 label={panel.pendingNote ? t`Pending` : t`Swiggy pending`}
                 value={
                   panel.pendingNote ??
@@ -638,18 +641,25 @@ function Stat({
   label,
   value,
   nowrap = false,
+  wide = false,
 }: {
   label: string;
   value: React.ReactNode;
   /** Keep a date on one line (the Pending date wrapped at 1280). */
   nowrap?: boolean;
+  /** Span two columns from the sm breakpoint up. */
+  wide?: boolean;
 }) {
   return (
-    <div className="owner-panel p-3">
+    <div
+      className={wide ? "owner-panel p-3 sm:col-span-2" : "owner-panel p-3"}
+      data-testid={wide ? "admin-stat-wide" : undefined}
+    >
       <p className="text-label text-muted-foreground">{label}</p>
       <p
         className={
-          nowrap ? "text-heading3 font-medium whitespace-nowrap" : "text-heading3 font-medium"
+          // nowrap only from sm up, where Pending spans two columns; below sm the line wraps inside its panel.
+          nowrap ? "text-heading3 font-medium sm:whitespace-nowrap" : "text-heading3 font-medium"
         }
         data-testid={nowrap ? "admin-stat-nowrap" : undefined}
       >
