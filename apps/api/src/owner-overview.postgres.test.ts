@@ -1249,6 +1249,82 @@ describePostgres("live Overview (PostgreSQL)", () => {
     }
   });
 
+  it("Refunds adds up a Swiggy day whose two outlets store it on UTC midnight and on India midnight", async () => {
+    // Made-up complaint rows: outlet "one" on UTC midnight, outlet "two" on India midnight (the
+    // older form). Outlet "two"'s Swiggy order counts are already stored on India midnight.
+    const rows: unknown[] = [];
+    const add = (name: "one" | "two", day: string, key: string, value: number) => {
+      const start =
+        name === "two" ? new Date(day + "T00:00:00.000+05:30") : new Date(day + "T00:00:00.000Z");
+      rows.push({
+        restaurantId: restaurant.a,
+        spaceId: ids.a.space,
+        outletId: outlet[name],
+        platform: "swiggy",
+        granularity: "day",
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + 86_400_000),
+        key,
+        value,
+        runId: "refunds-tz-fixture",
+        source: "fixture",
+        capturedAt: new Date(),
+        rowRole: "fact",
+        supersededAt: null,
+      });
+    };
+    const target = "2026-03-05";
+    const stored = await runAsSystem("refunds tz forms", () =>
+      ownerDb.metricValue.findMany({
+        where: {
+          restaurantId: restaurant.a,
+          platform: "swiggy",
+          key: "delivered_orders",
+          periodStart: {
+            gte: new Date("2026-03-04T00:00:00.000Z"),
+            lt: new Date("2026-03-06T00:00:00.000Z"),
+          },
+        },
+        select: { outletId: true, periodStart: true },
+      }),
+    );
+    const forms = new Set(
+      stored
+        .filter((row) => row.periodStart.toISOString().slice(0, 10) !== "")
+        .map((row) => row.periodStart.toISOString().slice(11, 16)),
+    );
+    // The fixture really has both stored forms of this day.
+    expect(forms.has("00:00")).toBe(true);
+    expect(forms.has("18:30")).toBe(true);
+    for (const day of days("2026-03-01", "2026-03-07")) {
+      for (const name of ["one", "two"] as const) {
+        add(name, day, "complaints", name === "one" ? 3 : 5);
+        add(name, day, "refunded_complaints", name === "one" ? 2 : 4);
+      }
+    }
+    await runAsSystem("refunds tz fixture", () =>
+      ownerDb.metricValue.createMany({
+        data: rows as NonNullable<Parameters<typeof ownerDb.metricValue.createMany>[0]>["data"],
+      }),
+    );
+    try {
+      const response = await routes.request(
+        "/api/v1/restaurants/" + restaurant.a + "/refunds?preset=last_30&compare=off",
+        { headers: { authorization: "Bearer " + ids.a.user } },
+      );
+      expect(response.status).toBe(200);
+      const data = (await response.json()) as RefundsData;
+      expect(RefundsDataSchema.parse(data)).toEqual(data);
+      const day = data.refunds.days.find((row) => row.app === "swiggy" && row.date === target);
+      // Both outlets' orders (2 + 4) and complaints (3 + 5, refunded 2 + 4) add up.
+      expect(day).toMatchObject({ orders: 6, complaints: 8, refunded: 6 });
+    } finally {
+      await runAsSystem("refunds tz fixture undo", () =>
+        ownerDb.metricValue.deleteMany({ where: { runId: "refunds-tz-fixture" } }),
+      );
+    }
+  });
+
   it("loads weekly and monthly history from daily points", async () => {
     // Weekly: the last 8 Monday–Sunday weeks and the part week, from daily points.
     const weekly = await overview("grain=week");
