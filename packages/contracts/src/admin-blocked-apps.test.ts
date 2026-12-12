@@ -33,6 +33,7 @@ const step = (over: Partial<AdminFetchStep>): AdminFetchStep => ({
 });
 const run = (startedAt: string, steps: AdminFetchStep[], status = "done") => ({
   startedAt,
+  endedAt: null as string | null,
   status,
   steps,
 });
@@ -478,3 +479,44 @@ describe("Downloads OK counts outlet x app x data type, blocked and failed inclu
     expect(panel.downloads).toEqual({ ok: 1, total: 2 });
   });
 });
+
+describe("the run the alarm line describes", () => {
+  const compose = (restaurants: ReturnType<typeof restaurant>[], fetches: unknown[] = []) =>
+    composeAdminPanel({
+      openFindings: 0,
+      today: "2026-12-12",
+      now: new Date("2026-12-12T04:00:00.000Z"),
+      restaurants: restaurants.map((r) => ({ ...r, fetches: fetches as never, fetchRunCount: 1 })),
+    });
+
+  it("is the newest recorded run before the alarm's day, with its own start and end", () => {
+    const panel = compose([
+      {
+        ...restaurant("Restaurant 1", [
+          { ...night(10, [step({})]), endedAt: "2026-12-10T00:21:00.000Z" },
+          { ...night(8, [step({})]), endedAt: "2026-12-08T00:22:00.000Z" },
+        ]),
+      },
+    ]);
+    expect(panel.didntStart).toEqual({ day: "2026-12-12" });
+    expect(panel.alarmRun).toEqual({
+      startedAt: "2026-12-10T00:20:00.000Z",
+      endedAt: "2026-12-10T00:21:00.000Z",
+    });
+  });
+
+  it("is null when no run is recorded before the alarm's day", () => {
+    const panel = compose([{ ...restaurant("Restaurant 1", []), fetchRunCount: 1 } as never]);
+    expect(panel.didntStart).toEqual({ day: "2026-12-12" });
+    expect(panel.alarmRun).toBeNull();
+  });
+
+  it("is not set when there is no alarm", () => {
+    const panel = compose([nightless()]);
+    expect(panel.alarmRun ?? null).toBeNull();
+  });
+});
+
+function nightless() {
+  return { ...restaurant("Restaurant 1", [night(12, [step({})])]) };
+}

@@ -81,6 +81,8 @@ export function AdminPanelScreen({
     platform === "zomato" ? t`Zomato` : platform === "swiggy" ? t`Swiggy` : platform;
   // "outlet 1 · Swiggy blocked · no new data since 1 Dec", from the newest stored day of that outlet and app.
   // With no stored day the line is just "outlet 1 · Swiggy blocked".
+  // The run the dated line describes in the alarm state. A panel from an older API has no alarmRun, so it falls back to night.
+  const alarmRun = panel.alarmRun === undefined ? panel.night : panel.alarmRun;
   const blockedLine = (app: NonNullable<AdminPanel["blockedApps"]>[number]) => {
     const what =
       app.status === "failed"
@@ -156,23 +158,39 @@ export function AdminPanelScreen({
                 {panel.health}
               </h2>
             ) : null}
-            <p className="text-body-sm text-muted-foreground">
-              {runLineLabel(panel)}
-              {panel.night ? (
-                <>
+            {panel.didntStart ? (
+              alarmRun ? (
+                <p className="text-body-sm text-muted-foreground" data-testid="admin-run-line">
+                  {`${formatCivilDay(indiaCivilDate(new Date(alarmRun.startedAt)))} run`}
                   {" · "}
-                  {formatIstClock(new Date(panel.night.startedAt))}
+                  {formatIstClock(new Date(alarmRun.startedAt))}
                   {" – "}
-                  {panel.night.endedAt
-                    ? formatIstClock(new Date(panel.night.endedAt))
-                    : t`Still running`}
-                </>
-              ) : null}
-              {" · "}
-              {panel.restaurants.length === 1
-                ? t`1 restaurant`
-                : t`${panel.restaurants.length} restaurants`}
-            </p>
+                  {alarmRun.endedAt ? formatIstClock(new Date(alarmRun.endedAt)) : t`Still running`}
+                  {" · "}
+                  {panel.restaurants.length === 1
+                    ? t`1 restaurant`
+                    : t`${panel.restaurants.length} restaurants`}
+                </p>
+              ) : null
+            ) : (
+              <p className="text-body-sm text-muted-foreground">
+                {runLineLabel(panel)}
+                {panel.night ? (
+                  <>
+                    {" · "}
+                    {formatIstClock(new Date(panel.night.startedAt))}
+                    {" – "}
+                    {panel.night.endedAt
+                      ? formatIstClock(new Date(panel.night.endedAt))
+                      : t`Still running`}
+                  </>
+                ) : null}
+                {" · "}
+                {panel.restaurants.length === 1
+                  ? t`1 restaurant`
+                  : t`${panel.restaurants.length} restaurants`}
+              </p>
+            )}
             {panel.freshness.length === 0 ? (
               <p className="text-body-sm text-muted-foreground">{t`No downloads in this view.`}</p>
             ) : (

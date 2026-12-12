@@ -575,7 +575,7 @@ describe("dashes and phone labels", () => {
     expect(host.textContent).toContain("Thu 10 Dec run");
   });
 
-  it("keeps 'Last night's run' when there is no alarm, and when the alarm's night is the night shown", () => {
+  it("keeps 'Last night's run' when there is no alarm, and dates the line in the alarm state", () => {
     const noAlarm: AdminPanel = {
       ...dashPanel,
       night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
@@ -588,7 +588,9 @@ describe("dashes and phone labels", () => {
       didntStart: { day: "2026-12-10" },
     };
     const host2 = render(<AdminPanelScreen panel={sameNight} onView={vi.fn()} />);
-    expect(host2.textContent).toContain("Last night's run");
+    // In the alarm state the line is always dated with the run it describes, never "Last night's run".
+    expect(host2.textContent).toContain("Thu 10 Dec run");
+    expect(host2.textContent).not.toContain("Last night's run");
   });
 
   it("shows real figures, not dashes, when last night has a run with a cost", () => {
@@ -797,5 +799,39 @@ describe("Platform health names a blocked app", () => {
     // the restaurant row is not "Done", and it is not listed twice in the needs list
     expect(host.textContent).toContain("Some failed");
     expect(host.textContent).not.toContain("Sample · Some failed");
+  });
+});
+
+describe("the line under the Didn't start alarm", () => {
+  const alarmPanel = (alarmRun: AdminPanel["alarmRun"]): AdminPanel => ({
+    ...panel,
+    didntStart: { day: "2026-12-12" },
+    night: null,
+    alarmRun,
+  });
+  const line = (host: HTMLElement) => host.querySelector('[data-testid="admin-run-line"]');
+
+  it("is dated with the date and start-end times of the run it describes, even when that run is older than yesterday", () => {
+    const host = render(
+      <AdminPanelScreen
+        panel={alarmPanel({
+          startedAt: "2026-12-10T00:20:00.000Z",
+          endedAt: "2026-12-10T00:21:00.000Z",
+        })}
+        onView={vi.fn()}
+      />,
+    );
+    expect(line(host)?.textContent?.replace(/\s+/g, " ")).toBe(
+      "Thu 10 Dec run · 05:50 – 05:51 · 2 restaurants",
+    );
+    expect(host.textContent).not.toContain("Last night's run");
+  });
+
+  it("is hidden when there is no run to describe", () => {
+    const host = render(<AdminPanelScreen panel={alarmPanel(null)} onView={vi.fn()} />);
+    expect(line(host)).toBeNull();
+    expect(host.textContent).toContain("Didn't start");
+    expect(host.textContent).not.toContain("Last night's run");
+    expect(host.textContent).not.toContain("1 restaurant");
   });
 });

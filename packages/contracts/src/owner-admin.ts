@@ -154,7 +154,9 @@ export interface AdminRestaurantInput {
   /** How many fetch-job runs this restaurant has ever had. Zero until the fetch job posts its first. */
   fetchRunCount?: number;
   /** The newest fetch-job runs with their steps. Platform health reads blocked and failed steps from these. */
-  fetchRuns?: ReadonlyArray<Pick<AdminFetchRun, "startedAt" | "status" | "steps">>;
+  fetchRuns?: ReadonlyArray<
+    Pick<AdminFetchRun, "startedAt" | "status" | "steps"> & Partial<Pick<AdminFetchRun, "endedAt">>
+  >;
   /** Each app's newest stored daily-report day (the same days the Overview chip shows). Null when the app has none. */
   dailyThrough?: AdminDailyThrough;
   /** The newest stored daily-report day per outlet and app. Null day when nothing is stored. */
@@ -286,6 +288,11 @@ export interface AdminPanel {
   quality: string[];
   /** Earliest start and latest end of the newest night that has a stored run. */
   night: { startedAt: string; endedAt: string | null } | null;
+  /**
+   * The run the Health line under the alarm describes: the newest recorded fetch-job run before the alarm's night, with its own
+   * start and end. Set only in the alarm state; null when there is no such run (the line is then hidden).
+   */
+  alarmRun?: { startedAt: string; endedAt: string | null } | null;
   /** Seven civil days ending on the newest stored download or a pending day. Empty when nothing was stored. */
   freshness: Array<{ day: string; downloads: number | null; pending: boolean; none?: boolean }>;
   /** Failed files from last night, named from stored fetch rows only. */
@@ -430,6 +437,8 @@ export function composeAdminPanel(input: {
   // The fallback row is built from the same stored downloads, and the same night, as the headline.
   const nightRunId = lastNightDay == null ? null : latestNightlyRunId(fetches);
   const didntStart = didntStartToday({ restaurants, fetches, today, now, dayOf });
+  const alarmRun =
+    didntStart == null ? null : newestRunBefore(restaurants, fetches, didntStart.day, dayOf);
   const onNight = (run: AdminRun) => lastNightDay != null && dayOf(run.startedAt) === lastNightDay;
   const rows = restaurants.map((restaurant) => ({
     restaurant,
@@ -527,6 +536,7 @@ export function composeAdminPanel(input: {
     quality: [...(input.quality ?? [])],
     night,
     didntStart,
+    alarmRun,
     freshness:
       didntStart == null
         ? adminFreshness(fetches, today, through)
@@ -933,6 +943,30 @@ export function adminStepTally(
     }
   }
   return any ? { ok, total } : null;
+}
+
+/**
+ * The newest run before the alarm's day: the newest recorded fetch-job run (not a dry run) that started before that day, else the
+ * newest nightly download window before it. Null when nothing ran before.
+ */
+function newestRunBefore(
+  restaurants: readonly AdminRestaurantInput[],
+  fetches: readonly AdminFetch[],
+  day: string,
+  dayOf: (iso: string) => string,
+): { startedAt: string; endedAt: string | null } | null {
+  const runs = restaurants
+    .flatMap((restaurant) => [...(restaurant.fetchRuns ?? [])])
+    .filter((run) => run.status !== "dry_run" && dayOf(run.startedAt) < day)
+    .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt));
+  const newest = runs[0];
+  if (newest) return { startedAt: newest.startedAt, endedAt: newest.endedAt ?? null };
+  const older = fetches.filter((row) => {
+    const started = row.runId?.startsWith("nightly-") ? nightlyStart(row.runId) : null;
+    return dayOf(started ?? row.createdAt) < day;
+  });
+  const window = nightlyWindow(older);
+  return window && dayOf(window.startedAt) < day ? window : null;
 }
 
 /** Seven days ending on the newest stored download, or on today when yesterday is still pending. */
