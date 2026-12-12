@@ -373,11 +373,17 @@ function startParts(chargeParts: boolean): PayoutParts {
   return out;
 }
 
+/**
+ * Estimates stop this many days after an outlet-app's last settled payout day (METRIC-MAP §4).
+ * Every kind-H page (Overview, Payouts, Charges, Refunds) reads it from here.
+ */
+export const PAYOUT_ESTIMATE_MAX_LAG_DAYS = 21;
+
 /** Works out confirmed and estimated payout parts per app for the shown days. */
 export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResult {
   const trailingWeeks = input.trailingWeeks ?? 4;
   const minWeeks = input.minWeeks ?? 2;
-  const maxLagDays = input.maxLagDays ?? 21;
+  const maxLagDays = input.maxLagDays ?? PAYOUT_ESTIMATE_MAX_LAG_DAYS;
   const chargeParts = input.chargeParts ?? false;
   const outParts = chargeParts ? ALL_PARTS : PARTS;
   const outletIds = new Set(input.outlets.map((outlet) => outlet.id));

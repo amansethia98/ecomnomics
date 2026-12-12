@@ -7,7 +7,7 @@
  */
 
 export type FigureSource = "daily_report" | "payout_file" | "mixed";
-export type FigurePage = "overview" | "topline" | "payouts" | "charges";
+export type FigurePage = "overview" | "topline" | "payouts" | "charges" | "refunds";
 
 export type OwnerFigure = {
   label: string;
@@ -16,7 +16,7 @@ export type OwnerFigure = {
   pages: readonly FigurePage[];
   /** The (i) text: what it is, where it comes from, and why it can differ from its look-alike. */
   info: string;
-  /** The face on the Charges page, where every figure is from the payout files. */
+  /** The face on the Charges and Refunds pages, where every figure's source is plain from the panel. */
   short?: string;
 };
 
@@ -31,8 +31,9 @@ export const OWNER_FIGURES = {
   },
   orders: {
     label: "Total Orders (daily report)",
+    short: "Total Orders",
     source: "daily_report",
-    pages: ["overview", "topline"],
+    pages: ["overview", "topline", "refunds"],
     info: "Delivered orders only. From the apps' daily reports.",
   },
   avg_sale: {
@@ -149,14 +150,120 @@ export const OWNER_FIGURES = {
   },
   refunds: {
     label: "Complaint Refunds (payout)",
+    short: "Refund Amount",
     source: "payout_file",
-    pages: ["overview", "payouts"],
+    pages: ["overview", "payouts", "refunds"],
     info: "Money taken back for complaints on delivered orders. " + FROM_PAYOUT,
+  },
+  refund_pct: {
+    label: "Refund % of Order Value (payout)",
+    short: "Refund % of Order Value",
+    source: "payout_file",
+    pages: ["refunds"],
+    info: "Refund Amount divided by Order Value (payout), the same Order Value as Charges.",
+  },
+  cancelled_still_paid: {
+    label: "Cancelled Orders Still Paid (payout)",
+    short: "Cancelled Orders Still Paid",
+    source: "payout_file",
+    pages: ["refunds"],
+    info: "How many cancelled orders the app still paid you for. Not the same as how many orders were cancelled. A count is never estimated: it shows once every day in the range is settled.",
+  },
+  complaints: {
+    label: "Complaints (daily report)",
+    short: "Complaints",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Orders a customer complained about, from the apps' daily reports. Zomato and Swiggy added together.",
+  },
+  complaints_pct: {
+    label: "Complaints % of Orders (daily report)",
+    short: "Complaints % of Orders",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Complaints divided by delivered orders on the same days. Rebuilt from the sums, never averaged.",
+  },
+  refunded_complaints: {
+    label: "Refunded Complaints (daily report)",
+    short: "Refunded Complaints",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Complaints where the app refunded the customer, from the daily reports. It is not the same as the money you were charged (Refund Amount, from the payout files). A Zomato day with no refund split has no figure and is left out of this total.",
+  },
+  prep_time: {
+    label: "Prep Time (daily report)",
+    short: "Prep time",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Average minutes from order to food ready, rebuilt from each day's prep minutes times its orders.",
+  },
+  ready_on_time: {
+    label: "Ready on Time (daily report)",
+    short: "Ready on time",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Orders where food was ready when the app expected it, as a share of delivered orders.",
+  },
+  late_10: {
+    label: "Late by 10+ Min (daily report)",
+    short: "Late by 10+ min",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Orders ready 10 or more minutes after the app expected, and their share of delivered orders.",
+  },
+  poor_rated: {
+    label: "Poor-rated Orders (daily report)",
+    short: "Poor-rated orders",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Orders the customer rated poorly, out of the orders that got a rating. Few orders get a rating, so both counts are shown.",
+  },
+  rating: {
+    label: "Rating (daily report)",
+    short: "Rating",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Zomato: the average of the daily ratings, rebuilt from their sum and days. Swiggy's rating isn't fetched yet.",
+  },
+  bad_orders: {
+    label: "Bad Orders (daily report)",
+    short: "Bad orders",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Orders Zomato's daily report marks as bad orders.",
+  },
+  offline_time: {
+    label: "Offline Time (daily report)",
+    short: "Offline time",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Hours the outlet was offline on Zomato, from its daily report.",
+  },
+  bolt_late_5: {
+    label: "Bolt Orders Late by 5+ Min (daily report)",
+    short: "Bolt orders late by 5+ min",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Swiggy Bolt (fast delivery) orders ready 5 or more minutes late, out of all Bolt orders.",
+  },
+  rejected_by_you: {
+    label: "Rejected by You (daily report)",
+    short: "Rejected by you",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Zomato orders you rejected, as a share of delivered orders.",
+  },
+  cancelled_by_you: {
+    label: "Cancelled by You (daily report)",
+    short: "Cancelled by you",
+    source: "daily_report",
+    pages: ["refunds"],
+    info: "Swiggy orders you cancelled, as a share of delivered orders.",
   },
   cancelled_payout: {
     label: "Cancelled Order Payout",
     source: "payout_file",
-    pages: ["overview"],
+    pages: ["overview", "refunds"],
     info: "What the apps still paid you for orders that were cancelled. " + FROM_PAYOUT,
   },
   net_payout: {

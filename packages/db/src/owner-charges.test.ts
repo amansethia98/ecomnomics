@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ChargesCycleInput } from "./owner-charges.js";
 import { assembleChargeCycles, missingChargeCycles } from "./owner-charges.js";
 import type { PayoutBaseFact, PayoutCycleSpan, PayoutDayRow } from "./payout-day-estimate.js";
-import { estimatePayouts } from "./payout-day-estimate.js";
+import { estimatePayouts, PAYOUT_ESTIMATE_MAX_LAG_DAYS } from "./payout-day-estimate.js";
 
 // Made-up figures only (paise). Weeks start Monday 5 Oct 2026; nothing is paid from 9 Nov.
 const WEEKS = ["2026-10-05", "2026-10-12", "2026-10-19", "2026-10-26", "2026-11-02"];
@@ -110,6 +110,27 @@ describe("Charges parts in the kind H estimate", () => {
     // Last actual is 8 Nov; 30 Nov is past the 21-day limit.
     const result = run("zomato", ["2026-11-29", "2026-11-30"]);
     expect(result.droppedDays).toEqual(["2026-11-30"]);
+  });
+
+  it("gives Refunds (no charge parts) the same money and the same 21-day stop as Charges", () => {
+    expect(PAYOUT_ESTIMATE_MAX_LAG_DAYS).toBe(21);
+    const current = days("2026-11-09", 22);
+    for (const app of ["zomato", "swiggy"] as const) {
+      const charges = run(app, current, true);
+      const refunds = run(app, current, false);
+      expect(refunds.droppedDays).toEqual(charges.droppedDays);
+      // 8 Nov + 21 days = 29 Nov is the last estimated day on both pages (12 Nov has no report).
+      expect(charges.droppedDays).toContain("2026-11-30");
+      expect(charges.droppedDays).not.toContain("2026-11-29");
+      const a = charges.blocks.get(app);
+      const b = refunds.blocks.get(app);
+      for (const key of ["refunds", "cancelled_payout", "order_value", "net_payout"] as const) {
+        expect(b?.current[key]).toEqual(a?.current[key]);
+        expect(b?.passes[key]).toBe(a?.passes[key]);
+      }
+      expect(b?.estimatedTo).toBe(a?.estimatedTo);
+      expect(b?.lastActual).toBe(a?.lastActual);
+    }
   });
 
   it("returns chart days per app, actual then estimate, with a gap where no daily report came in", () => {

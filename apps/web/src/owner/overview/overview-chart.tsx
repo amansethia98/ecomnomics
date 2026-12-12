@@ -1,4 +1,5 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
+import type { ReactNode } from "react";
 import { useId, useMemo, useState } from "react";
 import { fittedDomain, rupeeTick, zeroBasedNiceDomain } from "../blocks/axis";
 import { legendIndex, legendValue, scrubLabelAnchor } from "../blocks/scrub";
@@ -26,6 +27,11 @@ import { isChargeMetric, isPctChargeMetric } from "./overview-model";
 import { groupOutletLines, outletDaily } from "./overview-outlet-lines";
 import type { TrendSeriesId } from "./overview-readout";
 import { bucketTitle, formatChartValue, readoutText } from "./overview-readout";
+
+/** App colours for stacked columns and their hatched caps (the same as the line colours). */
+const APP_COLOR = { zomato: "var(--owner-zomato)", swiggy: "var(--owner-swiggy)" } as const;
+/** Height of the hatched cap on a column with days not in yet. */
+const HATCH_CAP = 14;
 
 const SERIES: { id: Exclude<TrendSeriesId, "compare">; label: string; color: string }[] = [
   { id: "total", label: "Total", color: "var(--owner-accent)" },
@@ -90,6 +96,8 @@ export function OverviewChart({
   inlineLegend = false,
   summary,
   estimateNote,
+  columnNote,
+  legendKeyHatch = false,
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -119,17 +127,30 @@ export function OverviewChart({
   summary?: string;
   /** Charges: what the scrub label adds for a bucket ("≈ estimated, 4 of 7 days" / "all days settled"). */
   estimateNote?: (estimatedDays: number, days: number) => string;
+  /**
+   * Stacked columns ("count"): what the scrub label adds for a column whose apps have days
+   * missing ("4 of 7 days so far", "Swiggy: no days yet"). Null when nothing is missing.
+   */
+  columnNote?: (
+    parts: { app: "zomato" | "swiggy"; days: number; slots: number }[],
+  ) => string | null;
+  /** The legend key shows a hatched swatch (stacked columns: hatched = days not in yet). */
+  legendKeyHatch?: boolean;
 }) {
   const gradId = useId();
+  const hatchId = gradId + "-hz";
   const partGradId = `${gradId}-part`;
   // Charges: ₹ draws Total plus per-app lines; the shares draw per-app lines only (a total rate
   // would jump when an app drops out). Estimated buckets are dashed into, with a hollow dot.
   const chargeMetric = isChargeMetric(metric);
   const pctMetric = isPctChargeMetric(metric);
+  // Refunds: a daily-report count drawn as stacked columns, Zomato at the bottom and Swiggy on
+  // top. A column with days of an app missing gets a hatched cap in that app's colour.
+  const columns = metric === "count";
   const splitLines =
     metric === "sales" || metric === "orders" || metric === "aov" || metric === "charges";
   // Platform: one line per linked app and no Total line (spec 3.1).
-  const perApp = metric === "platform" || pctMetric;
+  const perApp = metric === "platform" || pctMetric || columns;
   // Outlet: one line per selected outlet (top 5 plotted; Others is a legend row), no Total, no last-period line.
   const perOutlet = metric === "outlet";
   const [off, setOff] = useState<Record<string, boolean>>({});
@@ -208,31 +229,44 @@ export function OverviewChart({
     : [];
   const othersLine = perOutlet ? outletLines.find((line) => !line.plotted) : undefined;
   // The y-axis is fitted only to the plotted outlet lines: Others is excluded.
+  const stackApps = (["zomato", "swiggy"] as const).filter((id) => show(id));
+  const stackTotals = columns
+    ? total.map((_, index) =>
+        stackApps.reduce((sum, id) => {
+          const value = bucketsOf(id)[index]?.value;
+          return sum + (value != null && Number.isFinite(value) ? value : 0);
+        }, 0),
+      )
+    : [];
   const visibleValues = (
-    perOutlet
-      ? plottedOutlet.flatMap((line) =>
-          (outletBuckets.get(line.id) ?? []).map((item) => item.value),
-        )
-      : [
-          ...(show("total") && !perApp ? total.map((item) => item.value) : []),
-          ...(show("zomato") ? zomato.map((item) => item.value) : []),
-          ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
-          ...(show("compare") ? compare.map((item) => item.value) : []),
-        ]
+    columns
+      ? stackTotals
+      : perOutlet
+        ? plottedOutlet.flatMap((line) =>
+            (outletBuckets.get(line.id) ?? []).map((item) => item.value),
+          )
+        : [
+            ...(show("total") && !perApp ? total.map((item) => item.value) : []),
+            ...(show("zomato") ? zomato.map((item) => item.value) : []),
+            ...(show("swiggy") ? swiggy.map((item) => item.value) : []),
+            ...(show("compare") ? compare.map((item) => item.value) : []),
+          ]
   ).filter((value) => Number.isFinite(value));
   // Additive metrics (sales, orders) start at zero. AOV is not additive: fit its own range.
   // A share fits its own range with 1% ticks, never from zero.
   const fitted = metric === "aov" && visibleValues.length > 0;
-  const domain = pctMetric
-    ? pctDomain(visibleValues)
-    : fitted
-      ? fittedDomain(visibleValues)
-      : zeroBasedNiceDomain(Math.max(0, ...visibleValues));
+  const domain = columns
+    ? zeroBasedNiceDomain(Math.max(0, ...visibleValues))
+    : pctMetric
+      ? pctDomain(visibleValues)
+      : fitted
+        ? fittedDomain(visibleValues)
+        : zeroBasedNiceDomain(Math.max(0, ...visibleValues));
   const tickStep = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
   const tickLabel = (value: number) =>
     pctMetric
       ? String(Math.round(value)) + "%"
-      : metric === "orders"
+      : metric === "orders" || columns
         ? String(Math.round(value))
         : rupeeTick(value, tickStep);
   const tickLabels = domain.ticks.map(tickLabel);
@@ -243,7 +277,9 @@ export function OverviewChart({
   );
   const left = Math.max(narrow ? 40 : 58, Math.ceil(longestTick) + 18);
   const right = width - (narrow ? 16 : 24);
+  const slot = series.length > 0 ? (right - left) / series.length : 0;
   const xs = series.map((_, i) => {
+    if (columns) return left + slot * (i + 0.5);
     if (series.length === 1) return (left + right) / 2;
     return left + ((right - left) * i) / (series.length - 1);
   });
@@ -287,13 +323,16 @@ export function OverviewChart({
     );
   };
 
-  const drawn = perOutlet
+  const drawnAll = perOutlet
     ? plottedOutlet.map((line) => ({ id: line.id, label: line.name, color: line.color }))
     : SERIES.filter((item) => show(item.id) && (item.id === "total" || drawsLines));
-  const showCompare = show("compare");
+  // Columns name every shown app in the readout, but draw no line or dot.
+  const drawn = drawnAll;
+  const lineItems = columns ? [] : drawnAll;
+  const showCompare = show("compare") && !columns;
   // One dot per drawn line (and the last-period line), riding the painted curve.
   const dotLines = [
-    ...drawn.map((item) => ({ id: item.id as TrendSeriesId, color: item.color })),
+    ...lineItems.map((item) => ({ id: item.id as TrendSeriesId, color: item.color })),
     ...(showCompare ? [{ id: "compare" as TrendSeriesId, color: "var(--owner-accent)" }] : []),
   ];
   const curves = dotLines.map((line) => {
@@ -346,12 +385,28 @@ export function OverviewChart({
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
   const figureFor = (id: string) => {
+    if (columns || metric === "complaints_pct") {
+      // The scrubbed bucket, else the newest one; an app with no days there reads "—", never a
+      // figure from an older bucket and never 0.
+      const at = active ?? series.length - 1;
+      const bucket = bucketsOf(id)[at];
+      return bucket && !bucket.missing ? bucket.value : null;
+    }
     const values = bucketsOf(id).map((item) => (item.missing && chargeMetric ? null : item.value));
     // Charges: the newest bucket with a figure (estimated or not), as the legend says.
     return legendValue(values, active, chargeMetric || id === "compare" ? undefined : settled);
   };
   // Charges: how many days of the bucket are estimated, across the drawn lines.
   const noteAt = (index: number): string | null => {
+    if (columns) {
+      if (!columnNote) return null;
+      const parts = stackApps.map((app) => ({
+        app,
+        days: bucketsOf(app)[index]?.days ?? 0,
+        slots: bucketsOf(app)[index]?.slots ?? 0,
+      }));
+      return parts.some((part) => part.days < part.slots) ? columnNote(parts) : null;
+    }
     if (!estimateNote) return null;
     const buckets = drawn.map((item) => bucketsOf(item.id)[index]).filter(Boolean);
     const days = Math.max(0, ...buckets.map((item) => item?.days ?? 0));
@@ -521,7 +576,7 @@ export function OverviewChart({
           ) : null}
           {legendKey ? (
             <span className="key" data-testid="legend-key">
-              <i />
+              <i className={legendKeyHatch ? "hz" : undefined} />
               {legendKey}
             </span>
           ) : null}
@@ -556,6 +611,29 @@ export function OverviewChart({
               <stop offset="0" stopColor="var(--owner-accent)" stopOpacity="0.08" />
               <stop offset="1" stopColor="var(--owner-accent)" stopOpacity="0" />
             </linearGradient>
+            {columns
+              ? (["zomato", "swiggy"] as const).map((app) => (
+                  <pattern
+                    key={app}
+                    id={hatchId + "-" + app}
+                    width="6"
+                    height="6"
+                    patternUnits="userSpaceOnUse"
+                    patternTransform="rotate(45)"
+                  >
+                    <rect width="6" height="6" fill="white" fillOpacity=".6" />
+                    <line
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="6"
+                      stroke={APP_COLOR[app]}
+                      strokeOpacity=".55"
+                      strokeWidth="2"
+                    />
+                  </pattern>
+                ))
+              : null}
           </defs>
           {domain.ticks.map((tick, i) => {
             const y = yOf(tick);
@@ -575,6 +653,75 @@ export function OverviewChart({
               </g>
             );
           })}
+          {columns
+            ? series.map((bucket, index) => {
+                const x = xs[index] ?? left;
+                const barWidth = Math.max(8, Math.min(46, slot * 0.45));
+                let stackY = baseline;
+                let stacked = 0;
+                const rects: ReactNode[] = [];
+                let anyDays = false;
+                for (const app of stackApps) {
+                  const item = bucketsOf(app)[index];
+                  const value = item && !item.missing ? item.value : 0;
+                  if (item && (item.days ?? 0) > 0) anyDays = true;
+                  if (value <= 0) continue;
+                  const y = yOf(stacked + value);
+                  rects.push(
+                    <rect
+                      key={app}
+                      data-col={app}
+                      x={x - barWidth / 2}
+                      y={y}
+                      width={barWidth}
+                      height={Math.max(0, stackY - y)}
+                      rx="2"
+                      fill={APP_COLOR[app]}
+                    />,
+                  );
+                  stacked += value;
+                  stackY = y;
+                }
+                for (const app of stackApps) {
+                  const item = bucketsOf(app)[index];
+                  if (!item || (item.days ?? 0) >= (item.slots ?? 0)) continue;
+                  // Days of this app not in yet: a hatched cap on top, never drawn as zero.
+                  const capTop = stackY - 2 - HATCH_CAP;
+                  rects.push(
+                    <rect
+                      key={app + "-cap"}
+                      data-cap={app}
+                      x={x - barWidth / 2}
+                      y={capTop}
+                      width={barWidth}
+                      height={HATCH_CAP}
+                      rx="2"
+                      fill={"url(#" + hatchId + "-" + app + ")"}
+                      stroke={APP_COLOR[app]}
+                      strokeOpacity=".6"
+                      strokeDasharray="3 2"
+                    />,
+                  );
+                  stackY = capTop;
+                }
+                return (
+                  <g key={"col-" + bucket.start} data-column={bucket.start}>
+                    {rects}
+                    {anyDays ? (
+                      <text
+                        x={x}
+                        y={stackY - 5}
+                        textAnchor="middle"
+                        className="ax col-total"
+                        data-testid="column-total"
+                      >
+                        {formatChartValue(stackTotals[index] ?? 0, metric)}
+                      </text>
+                    ) : null}
+                  </g>
+                );
+              })
+            : null}
           {show("total") && !perApp && !perOutlet
             ? pathFor(total).map((group, i) =>
                 group.fill ? (
@@ -587,7 +734,7 @@ export function OverviewChart({
                 ) : null,
               )
             : null}
-          {drawn.map((item) =>
+          {lineItems.map((item) =>
             pathFor(bucketsOf(item.id)).map((group, i) =>
               group.line ? (
                 <path
@@ -620,7 +767,7 @@ export function OverviewChart({
                 ) : null,
               )
             : null}
-          {drawn.map((item) =>
+          {lineItems.map((item) =>
             pointsFor(bucketsOf(item.id)).map((point, i) =>
               (evenSteps || chargeMetric) &&
               bucketsOf(item.id)[i]?.missing ? null : chargeMetric ? (
