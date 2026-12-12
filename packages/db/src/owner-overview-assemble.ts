@@ -632,6 +632,11 @@ export type OverviewAssembleInput = {
   passList?: PayoutPassList;
   /** Charges: also work out the four charge parts and every chart day per app. */
   charges?: boolean;
+  /**
+   * Keep a lagging feed that still has days in the shown range (Charges does this too). Refunds
+   * sets it without the charge parts, so both pages read the same payout figures.
+   */
+  keepLaggingFeeds?: boolean;
 };
 
 /** Builds the full `OverviewData` from loaded rows. */
@@ -737,7 +742,8 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   // simply have no figures), as the approved Charges design shows. Overview and Payouts keep
   // the stale-feed rule.
   const rangeFrom = range.current.from;
-  const estimateSpans = input.charges
+  const keepLagging = Boolean(input.charges || input.keepLaggingFeeds);
+  const estimateSpans = keepLagging
     ? [...expected, ...spans.filter((span) => !expected.includes(span) && span.latest >= rangeFrom)]
     : expected;
   const estimate = estimatePayouts({
@@ -944,7 +950,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     input.outlets,
     allApps,
     // A lagging feed Charges still uses only needs its line when it stops inside the range.
-    input.charges
+    keepLagging
       ? new Map(
           estimateSpans
             .filter((span) => !live.includes(span))

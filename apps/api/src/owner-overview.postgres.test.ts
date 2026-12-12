@@ -1,4 +1,4 @@
-import type { ChargesData, OverviewData, PayoutsData } from "@rakazo/contracts";
+import type { ChargesData, OverviewData, PayoutsData, RefundsData } from "@rakazo/contracts";
 import {
   addIsoDays,
   ChargesDataSchema,
@@ -6,6 +6,7 @@ import {
   OverviewDataSchema,
   PayoutsDataSchema,
   payoutsView,
+  RefundsDataSchema,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
 import {
@@ -1136,6 +1137,116 @@ describePostgres("live Overview (PostgreSQL)", () => {
     // Chart days carry order value and charges per app, never a customer or order id.
     expect(data.charges.days.length).toBeGreaterThan(0);
     expect(data.charges.days.every((day) => day.chargesPaise <= day.orderValuePaise)).toBe(true);
+  });
+
+  it("Refunds checks membership before the live switch, sums complaints per app day, and reads the same payout estimate as Charges", async () => {
+    const get = async (path: string, user: string, query = "", route = routes) =>
+      route.request(
+        "/api/v1/restaurants/" + restaurant.a + "/" + path + (query ? "?" + query : ""),
+        { headers: { authorization: "Bearer " + user } },
+      );
+    const off = restaurantOwnerRoutes({ ...options, overviewLiveRestaurants: undefined });
+    expect((await get("refunds", ids.b.user)).status).toBe(404);
+    expect((await get("refunds", ids.b.user, "", off)).status).toBe(404);
+    const offResponse = await get("refunds", ids.a.user, "", off);
+    expect(offResponse.status).toBe(409);
+    expect(await offResponse.json()).toMatchObject({ code: "refunds_live_off" });
+    expect((await get("refunds", ids.a.user, "preset=custom")).status).toBe(400);
+    expect((await routes.request("/api/v1/restaurants/" + restaurant.a + "/refunds")).status).toBe(
+      401,
+    );
+
+    // Made-up complaint rows on both outlets. Alpha has no refund split on 4 Mar.
+    const rows: unknown[] = [];
+    const add = (outletId: string, platform: string, day: string, key: string, value: number) => {
+      const start = new Date(day + "T00:00:00.000Z");
+      rows.push({
+        restaurantId: restaurant.a,
+        spaceId: ids.a.space,
+        outletId,
+        platform,
+        granularity: "day",
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + 86_400_000),
+        key,
+        value,
+        runId: "refunds-fixture",
+        source: "fixture",
+        capturedAt: new Date(),
+        rowRole: "fact",
+        supersededAt: null,
+      });
+    };
+    for (const name of ["one", "two"] as const) {
+      for (const day of days("2026-03-01", "2026-03-07")) {
+        add(outlet[name], "zomato", day, "complaints", 2);
+        add(outlet[name], "zomato", day, "complaints_missing", 1);
+        if (!(name === "one" && day === "2026-03-04")) {
+          add(outlet[name], "zomato", day, "non_refunded_complaints", 1);
+        }
+        add(outlet[name], "swiggy", day, "complaints", 3);
+        add(outlet[name], "swiggy", day, "refunded_complaints", 2);
+      }
+    }
+    await runAsSystem("refunds fixture", () =>
+      ownerDb.metricValue.createMany({
+        data: rows as NonNullable<Parameters<typeof ownerDb.metricValue.createMany>[0]>["data"],
+      }),
+    );
+    try {
+      const response = await get("refunds", ids.a.user, "preset=last_30&compare=off");
+      expect(response.status).toBe(200);
+      const data = (await response.json()) as RefundsData;
+      expect(RefundsDataSchema.parse(data)).toEqual(data);
+      const day = (app: "zomato" | "swiggy", date: string) =>
+        data.refunds.days.find((row) => row.app === app && row.date === date);
+      // Both outlets add up; Zomato refunded is complaints less not refunded.
+      expect(day("zomato", "2026-03-02")).toMatchObject({ complaints: 4, refunded: 2, missing: 2 });
+      // One outlet has no refund split: no figure, never 0.
+      expect(day("zomato", "2026-03-04")?.refunded).toBeNull();
+      expect(day("zomato", "2026-03-04")?.complaints).toBe(4);
+      expect(day("swiggy", "2026-03-02")).toMatchObject({ complaints: 6, refunded: 4 });
+      // A day with orders but no complaint rows has no figure, not zero.
+      expect(day("zomato", "2026-02-20")?.complaints).toBeNull();
+      expect(data.refunds.latestDaily).toEqual(
+        expect.arrayContaining([
+          { app: "zomato", date: ZOMATO_LAST },
+          { app: "swiggy", date: SWIGGY_LAST },
+        ]),
+      );
+      // No order or customer ids ever leave the API.
+      expect(JSON.stringify(data.refunds)).not.toMatch(/ord-/);
+
+      // Same range on Charges: the payout estimate (actual, estimated, the 21-day stop) is the same.
+      for (const query of [
+        "preset=last_30&compare=off",
+        "preset=last_7",
+        "preset=last_7&platform=zomato",
+      ]) {
+        const refunds = (await (await get("refunds", ids.a.user, query)).json()) as RefundsData;
+        const charges = (await (await get("charges", ids.a.user, query)).json()) as ChargesData;
+        const pick = (blocks: OverviewData["platforms"]) =>
+          blocks.map((block) => ({
+            app: block.platform,
+            lastActual: block.payoutEstimate?.lastActual ?? null,
+            days: block.payoutEstimate?.days ?? null,
+            estimatedDays: block.payoutEstimate?.estimatedDays ?? null,
+            estimatedTo: block.payoutEstimate?.estimatedTo ?? null,
+            refunds: block.payoutEstimate?.current.refunds ?? null,
+            orderValue: block.payoutEstimate?.current.order_value ?? null,
+            cancelled: block.payoutEstimate?.current.cancelled_payout ?? null,
+            passes: {
+              refunds: block.payoutEstimate?.passes.refunds ?? null,
+              cancelled_payout: block.payoutEstimate?.passes.cancelled_payout ?? null,
+            },
+          }));
+        expect(pick(refunds.platforms)).toEqual(pick(charges.platforms));
+      }
+    } finally {
+      await runAsSystem("refunds fixture undo", () =>
+        ownerDb.metricValue.deleteMany({ where: { runId: "refunds-fixture" } }),
+      );
+    }
   });
 
   it("loads weekly and monthly history from daily points", async () => {

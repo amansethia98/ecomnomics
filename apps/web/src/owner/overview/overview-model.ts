@@ -56,14 +56,26 @@ export const TREND_METRICS = [
   "charges",
   "charges_pct",
   "commission_pct",
+  "count",
+  "complaints_pct",
 ] as const;
 
-/** Charges page metrics: ₹ (Order Value or Platform Charges) and the two shares of Order Value. */
+/**
+ * Per-app day metrics (Charges and Refunds): ₹ (Order Value or Platform Charges), the two shares
+ * of Order Value, a daily-report count drawn as stacked columns, and complaints as a share of
+ * orders. A day with no figure is a gap, never zero.
+ */
 export function isChargeMetric(metric: TrendMetric): boolean {
-  return metric === "charges" || metric === "charges_pct" || metric === "commission_pct";
+  return (
+    metric === "charges" ||
+    metric === "charges_pct" ||
+    metric === "commission_pct" ||
+    metric === "count" ||
+    metric === "complaints_pct"
+  );
 }
 export function isPctChargeMetric(metric: TrendMetric): boolean {
-  return metric === "charges_pct" || metric === "commission_pct";
+  return metric === "charges_pct" || metric === "commission_pct" || metric === "complaints_pct";
 }
 export type TrendMetric = (typeof TREND_METRICS)[number];
 export type TrendGrain = "day" | "week" | "month";

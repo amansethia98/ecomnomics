@@ -13,6 +13,7 @@ import {
   overviewLiveEnabled,
   ownerMetricsErrorMessage,
   PAYOUTS_LIVE_OFF_CODE,
+  REFUNDS_LIVE_OFF_CODE,
   TOPLINE_LIVE_OFF_CODE,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
@@ -33,6 +34,7 @@ import {
   readPaymentsForMember,
   readPayoutsForMember,
   readRatingsForMember,
+  readRefundsForMember,
   readToplineForMember,
   saveLicenceForMember,
   snoozeOpsAlertForMember,
@@ -364,6 +366,40 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
     } catch (error) {
       if (error instanceof RestaurantAgentError && error.code === CHARGES_LIVE_OFF_CODE) {
         return ownerError(c, 409, CHARGES_LIVE_OFF_CODE, error.message);
+      }
+      return ownerFailure(c, error);
+    }
+  });
+  // Refunds: same query and live switch as Payouts and Charges. Membership before the switch.
+  app.get("/api/v1/restaurants/:restaurantId/refunds", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    try {
+      const query = OwnerOverviewQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+        preset: c.req.query("preset"),
+        from: c.req.query("from"),
+        toInclusive: c.req.query("toInclusive"),
+        compare: c.req.query("compare"),
+        grain: c.req.query("grain"),
+      });
+      const today = options.overviewToday?.();
+      const result = await readRefundsForMember(
+        options.prisma,
+        session.userId,
+        restaurantId,
+        query,
+        {
+          live: (id) => overviewLiveEnabled(options.overviewLiveRestaurants, id),
+          ...(today ? { today } : {}),
+        },
+      );
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof RestaurantAgentError && error.code === REFUNDS_LIVE_OFF_CODE) {
+        return ownerError(c, 409, REFUNDS_LIVE_OFF_CODE, error.message);
       }
       return ownerFailure(c, error);
     }
