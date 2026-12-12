@@ -1,3 +1,4 @@
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { AdminPanel, AdminRestaurantFilter } from "@rakazo/contracts";
 import {
@@ -76,6 +77,21 @@ export function AdminPanelScreen({
   const rows = filterAdminRestaurants(panel.restaurants, query, filter);
   // A dash is never a zero. It says why there is nothing to show (hover, screen reader, and a visible note on phones).
   const costWhy = t`AI cost isn't sent to the app yet`;
+  const appName = (platform: string) =>
+    platform === "zomato" ? t`Zomato` : platform === "swiggy" ? t`Swiggy` : platform;
+  // "outlet 1 · Swiggy blocked · no new data since 1 Dec", from the newest stored day of that outlet and app.
+  // With no stored day the line is just "outlet 1 · Swiggy blocked".
+  // The run the dated line describes in the alarm state. A panel from an older API has no alarmRun, so it falls back to night.
+  const alarmRun = panel.alarmRun === undefined ? panel.night : panel.alarmRun;
+  const blockedLine = (app: NonNullable<AdminPanel["blockedApps"]>[number]) => {
+    const what =
+      app.status === "failed"
+        ? t`${app.outlet} · ${appName(app.platform)} failed`
+        : t`${app.outlet} · ${appName(app.platform)} blocked`;
+    if (!app.lastStored) return what;
+    const day = formatCivilDay(app.lastStored).split(" ").slice(1).join(" ");
+    return t`${what} · no new data since ${day}`;
+  };
   const noRunWhy = t`No run is recorded for last night`;
   // The older-summary row and its headline both come from the stored downloads of the same night.
   const noDownloadWhy = t`No download is stored for last night`;
@@ -129,28 +145,52 @@ export function AdminPanelScreen({
         {section === "health" ? (
           <section className="mt-4 flex flex-col gap-6">
             {panel.didntStart ? <DidntStart day={panel.didntStart.day} /> : null}
-            {!panel.didntStart && panel.health !== "" && panel.health !== "—" ? (
+            {!panel.didntStart && (panel.blockedApps ?? []).length > 0 ? (
+              <h2 className="text-heading1 font-semibold" data-testid="admin-health-headline">
+                {t`${plural((panel.blockedApps ?? []).length, { one: "# app needs you", other: "# apps need you" })}`}
+              </h2>
+            ) : null}
+            {!panel.didntStart &&
+            (panel.blockedApps ?? []).length === 0 &&
+            panel.health !== "" &&
+            panel.health !== "—" ? (
               <h2 className="text-heading1 font-semibold" data-testid="admin-health-headline">
                 {panel.health}
               </h2>
             ) : null}
-            <p className="text-body-sm text-muted-foreground">
-              {runLineLabel(panel)}
-              {panel.night ? (
-                <>
+            {panel.didntStart ? (
+              alarmRun ? (
+                <p className="text-body-sm text-muted-foreground" data-testid="admin-run-line">
+                  {`${formatCivilDay(indiaCivilDate(new Date(alarmRun.startedAt)))} run`}
                   {" · "}
-                  {formatIstClock(new Date(panel.night.startedAt))}
+                  {formatIstClock(new Date(alarmRun.startedAt))}
                   {" – "}
-                  {panel.night.endedAt
-                    ? formatIstClock(new Date(panel.night.endedAt))
-                    : t`Still running`}
-                </>
-              ) : null}
-              {" · "}
-              {panel.restaurants.length === 1
-                ? t`1 restaurant`
-                : t`${panel.restaurants.length} restaurants`}
-            </p>
+                  {alarmRun.endedAt ? formatIstClock(new Date(alarmRun.endedAt)) : t`Still running`}
+                  {" · "}
+                  {panel.restaurants.length === 1
+                    ? t`1 restaurant`
+                    : t`${panel.restaurants.length} restaurants`}
+                </p>
+              ) : null
+            ) : (
+              <p className="text-body-sm text-muted-foreground">
+                {runLineLabel(panel)}
+                {panel.night ? (
+                  <>
+                    {" · "}
+                    {formatIstClock(new Date(panel.night.startedAt))}
+                    {" – "}
+                    {panel.night.endedAt
+                      ? formatIstClock(new Date(panel.night.endedAt))
+                      : t`Still running`}
+                  </>
+                ) : null}
+                {" · "}
+                {panel.restaurants.length === 1
+                  ? t`1 restaurant`
+                  : t`${panel.restaurants.length} restaurants`}
+              </p>
+            )}
             {panel.freshness.length === 0 ? (
               <p className="text-body-sm text-muted-foreground">{t`No downloads in this view.`}</p>
             ) : (
@@ -209,13 +249,24 @@ export function AdminPanelScreen({
               <section className="owner-panel p-4">
                 <h3 className="text-label text-muted-foreground">{t`Needs a person`}</h3>
                 <ul>
+                  {(panel.blockedApps ?? []).map((app) => (
+                    <li
+                      key={`${app.restaurant}|${app.outlet}|${app.platform}`}
+                      className="border-t border-border py-2"
+                      data-testid="admin-blocked-app"
+                    >
+                      {blockedLine(app)}
+                    </li>
+                  ))}
                   {panel.failedDownloads.map((row) => (
                     <li key={describeFailedDownload(row)} className="border-t border-border py-2">
                       {describeFailedDownload(row)}
                     </li>
                   ))}
                   {panel.runs
-                    .filter((run) => run.state !== "done" && run.state !== "no_data")
+                    .filter(
+                      (run) => run.state !== "done" && run.state !== "no_data" && !run.blockedApps,
+                    )
                     .map((run) => (
                       <li key={run.restaurant} className="border-t border-border py-2">
                         {run.restaurant} · {stateLabel[run.state]}

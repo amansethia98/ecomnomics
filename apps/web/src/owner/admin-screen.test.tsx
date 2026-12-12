@@ -206,7 +206,7 @@ it("shows each fetch run with its start, end, how each step downloaded, seconds 
   expect(run?.textContent).toContain("1 of 2 OK");
   const steps = [...host.querySelectorAll('[data-testid="admin-run-step"]')];
   expect(steps).toHaveLength(2);
-  expect(steps[0]?.textContent).toContain("Fast, then clicked");
+  expect(steps[0]?.textContent).toContain("Quick download, then clicked");
   expect(steps[0]?.textContent).toContain("41 s");
   expect(steps[0]?.textContent).toContain("2 tries");
   expect(steps[0]?.textContent).toContain("Zomato took too long");
@@ -575,7 +575,7 @@ describe("dashes and phone labels", () => {
     expect(host.textContent).toContain("Thu 10 Dec run");
   });
 
-  it("keeps 'Last night's run' when there is no alarm, and when the alarm's night is the night shown", () => {
+  it("keeps 'Last night's run' when there is no alarm, and dates the line in the alarm state", () => {
     const noAlarm: AdminPanel = {
       ...dashPanel,
       night: { startedAt: "2026-12-10T00:20:00.000Z", endedAt: "2026-12-10T00:21:00.000Z" },
@@ -588,7 +588,9 @@ describe("dashes and phone labels", () => {
       didntStart: { day: "2026-12-10" },
     };
     const host2 = render(<AdminPanelScreen panel={sameNight} onView={vi.fn()} />);
-    expect(host2.textContent).toContain("Last night's run");
+    // In the alarm state the line is always dated with the run it describes, never "Last night's run".
+    expect(host2.textContent).toContain("Thu 10 Dec run");
+    expect(host2.textContent).not.toContain("Last night's run");
   });
 
   it("shows real figures, not dashes, when last night has a run with a cost", () => {
@@ -617,5 +619,219 @@ describe("dashes and phone labels", () => {
     expect(row?.querySelector('td[data-label="AI cost"]')?.textContent).toMatch(/₹\s?0\.29/);
     expect(row?.querySelector('td[data-label="Result"]')?.textContent).toBe("Done");
     expect(host.querySelector('[data-testid="admin-dash-note"]')).toBeNull();
+  });
+});
+
+describe("Runs step rows and run status (12 Dec live fixes)", () => {
+  const step = (over: Record<string, unknown>) => ({
+    outletName: "outlet 1",
+    platform: "zomato",
+    dataType: "daily",
+    periodStart: "2026-12-05",
+    periodEnd: "2026-12-11",
+    method: "fast",
+    status: "ok",
+    seconds: 15,
+    attempts: 1,
+    error: null,
+    ...over,
+  });
+  const blocked = step({
+    platform: "swiggy",
+    dataType: "all",
+    periodStart: null,
+    periodEnd: null,
+    method: "none",
+    status: "blocked",
+    seconds: null,
+    error: "Swiggy still signs us in, but this login can no longer open its Reports page.",
+  });
+  const run = (over: Record<string, unknown>) => ({
+    restaurant: "Restaurant 1",
+    runId: "nightly-1",
+    kind: "nightly",
+    manual: false,
+    machine: "server",
+    scheduledFor: null,
+    startedAt: "2026-12-12T00:20:01Z",
+    endedAt: "2026-12-12T00:21:59Z",
+    status: "done",
+    error: null,
+    steps: [],
+    ...over,
+  });
+  const open = (runs: unknown[]) =>
+    render(
+      <AdminRunsSection runs={runs as AdminFetchRun[]} now={new Date("2026-12-12T01:00:00Z")} />,
+    );
+  const stateOf = (host: HTMLElement, index: number) =>
+    host.querySelectorAll('[data-testid="admin-run-state"]')[index];
+
+  it("gives every value in a step row its label: Days, Method, Time, Result (no Started or Rows)", () => {
+    const host = open([run({ steps: [step({ attempts: 4 }), blocked] })]);
+    const rows = [...host.querySelectorAll('[data-testid="admin-run-step"]')];
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      const labels = [...row.querySelectorAll("[data-label]")].map((item) =>
+        item.getAttribute("data-label"),
+      );
+      expect(labels).toEqual(["Days", "Method", "Time", "Result"]);
+    }
+    // the dashes carry a label too, so a lone "—" is never unnamed
+    const blockedLabels = Object.fromEntries(
+      [...rows[1]!.querySelectorAll("[data-label]")].map((item) => [
+        item.getAttribute("data-label"),
+        item.textContent,
+      ]),
+    );
+    expect(blockedLabels).toMatchObject({
+      Days: "—",
+      Method: "No download",
+      Time: "—",
+      Result: "Blocked",
+    });
+  });
+
+  it("names the method in plain words and drops the Fast / Clicked / Fast then clicked summary line", () => {
+    const host = open([
+      run({
+        steps: [
+          step({}),
+          step({ dataType: "weekly", method: "click" }),
+          step({ dataType: "payout", method: "fallback" }),
+        ],
+      }),
+    ]);
+    const text = host.textContent ?? "";
+    expect(text).toContain("Quick download");
+    expect(text).toContain("Clicked through the site");
+    expect(text).toContain("Quick download, then clicked");
+    expect(text).not.toMatch(/Fast \d|Clicked \d|Fast then clicked/);
+    expect(text).not.toContain("Fast ·");
+    expect(host.querySelector(".runs-sum-ways")).toBeNull();
+  });
+
+  it("shows green Done only when every step is OK", () => {
+    const host = open([
+      run({ steps: [step({}), step({ dataType: "weekly", status: "skipped", method: "none" })] }),
+    ]);
+    expect(stateOf(host, 0)?.textContent).toBe("Done");
+    expect(stateOf(host, 0)?.className).toContain("owner-pill-good");
+  });
+
+  it("shows amber 'Finished · 1 problem' (singular) when one step is blocked and another is OK", () => {
+    const host = open([run({ steps: [step({}), blocked] })]);
+    expect(stateOf(host, 0)?.textContent).toBe("Finished · 1 problem");
+    expect(stateOf(host, 0)?.className).toContain("owner-pill-watch");
+    expect(host.textContent).toContain("1 of 2 OK");
+    expect(host.textContent).not.toContain("Done");
+  });
+
+  it("shows 'Finished · 2 problems' (plural) and red when every step is blocked or failed", () => {
+    const host = open([
+      run({ steps: [blocked, step({ status: "failed", method: "click" })] }),
+      run({ runId: "retry-1", steps: [blocked] }),
+    ]);
+    expect(stateOf(host, 0)?.textContent).toBe("Finished · 2 problems");
+    expect(stateOf(host, 0)?.className).toContain("owner-pill-act");
+    expect(stateOf(host, 1)?.textContent).toBe("Finished · 1 problem");
+    expect(stateOf(host, 1)?.className).toContain("owner-pill-act");
+    expect(host.textContent).toContain("0 of 1 OK");
+    expect(host.textContent).not.toContain("Done");
+  });
+
+  it("keeps the other run states as they were", () => {
+    const host = open([
+      run({
+        status: "running",
+        endedAt: null,
+        startedAt: "2026-12-12T00:50:00Z",
+        steps: [step({})],
+      }),
+      run({ status: "failed", steps: [step({})] }),
+    ]);
+    expect(stateOf(host, 0)?.textContent).toBe("Running");
+    expect(stateOf(host, 1)?.textContent).toBe("Failed");
+  });
+});
+
+describe("Platform health names a blocked app", () => {
+  const blockedPanel: AdminPanel = {
+    ...panel,
+    needsYou: true,
+    runs: [{ restaurant: "Sample", state: "partial", blockedApps: 1 }],
+    blockedApps: [
+      {
+        restaurant: "Sample",
+        outlet: "outlet 1",
+        platform: "swiggy",
+        status: "blocked",
+        lastStored: "2026-12-01",
+      },
+      {
+        restaurant: "Sample",
+        outlet: "outlet 2",
+        platform: "zomato",
+        status: "failed",
+        lastStored: null,
+      },
+    ],
+    downloads: { ok: 1, total: 1 },
+  };
+
+  it("says what needs you and since which stored day, and not 'Nothing needs you'", () => {
+    const host = render(<AdminPanelScreen panel={blockedPanel} onView={vi.fn()} />);
+    const lines = [...host.querySelectorAll('[data-testid="admin-blocked-app"]')].map(
+      (item) => item.textContent,
+    );
+    expect(lines).toEqual([
+      "outlet 1 · Swiggy blocked · no new data since 1 Dec",
+      "outlet 2 · Zomato failed",
+    ]);
+    expect(host.textContent).toContain("Needs a person");
+    // the headline says so too, instead of "All 1 restaurants updated"
+    expect(host.querySelector('[data-testid="admin-health-headline"]')?.textContent).toBe(
+      "2 apps need you",
+    );
+    expect(host.textContent).not.toContain("All 1 restaurants updated");
+    expect(host.textContent).toContain("Downloads OK");
+    expect(host.textContent).not.toContain("Nothing needs you");
+    // the restaurant row is not "Done", and it is not listed twice in the needs list
+    expect(host.textContent).toContain("Some failed");
+    expect(host.textContent).not.toContain("Sample · Some failed");
+  });
+});
+
+describe("the line under the Didn't start alarm", () => {
+  const alarmPanel = (alarmRun: AdminPanel["alarmRun"]): AdminPanel => ({
+    ...panel,
+    didntStart: { day: "2026-12-12" },
+    night: null,
+    alarmRun,
+  });
+  const line = (host: HTMLElement) => host.querySelector('[data-testid="admin-run-line"]');
+
+  it("is dated with the date and start-end times of the run it describes, even when that run is older than yesterday", () => {
+    const host = render(
+      <AdminPanelScreen
+        panel={alarmPanel({
+          startedAt: "2026-12-10T00:20:00.000Z",
+          endedAt: "2026-12-10T00:21:00.000Z",
+        })}
+        onView={vi.fn()}
+      />,
+    );
+    expect(line(host)?.textContent?.replace(/\s+/g, " ")).toBe(
+      "Thu 10 Dec run · 05:50 – 05:51 · 2 restaurants",
+    );
+    expect(host.textContent).not.toContain("Last night's run");
+  });
+
+  it("is hidden when there is no run to describe", () => {
+    const host = render(<AdminPanelScreen panel={alarmPanel(null)} onView={vi.fn()} />);
+    expect(line(host)).toBeNull();
+    expect(host.textContent).toContain("Didn't start");
+    expect(host.textContent).not.toContain("Last night's run");
+    expect(host.textContent).not.toContain("1 restaurant");
   });
 });
