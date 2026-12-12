@@ -23,7 +23,7 @@ import {
   weeklyAxisLabel,
 } from "./overview-labels";
 import type { OverviewOutlet, OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
-import { isChargeMetric, isPctChargeMetric } from "./overview-model";
+import { isChargeMetric, isDiscountMetric, isPctChargeMetric } from "./overview-model";
 import { groupOutletLines, outletDaily } from "./overview-outlet-lines";
 import type { TrendSeriesId } from "./overview-readout";
 import { bucketTitle, formatChartValue, readoutText } from "./overview-readout";
@@ -148,7 +148,9 @@ export function OverviewChart({
   const pctMetric = isPctChargeMetric(metric);
   // Refunds: a daily-report count drawn as stacked columns, Zomato at the bottom and Swiggy on
   // top. A column with days of an app missing gets a hatched cap in that app's colour.
-  const columns = metric === "count";
+  const columns = metric === "count" || metric === "discounts";
+  // Discounts: ₹ per ₹100 of order value is a share drawn in rupees.
+  const rupeeShare = metric === "discount_per100";
   const splitLines =
     metric === "sales" || metric === "orders" || metric === "aov" || metric === "charges";
   // Platform: one line per linked app and no Total line (spec 3.1).
@@ -256,7 +258,7 @@ export function OverviewChart({
   ).filter((value) => Number.isFinite(value));
   // Additive metrics (sales, orders) start at zero. AOV is not additive: fit its own range.
   // A share fits its own range with 1% ticks, never from zero.
-  const fitted = metric === "aov" && visibleValues.length > 0;
+  const fitted = (metric === "aov" || metric === "discount_avg") && visibleValues.length > 0;
   const domain = columns
     ? zeroBasedNiceDomain(Math.max(0, ...visibleValues))
     : pctMetric
@@ -266,11 +268,15 @@ export function OverviewChart({
         : zeroBasedNiceDomain(Math.max(0, ...visibleValues));
   const tickStep = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
   const tickLabel = (value: number) =>
-    pctMetric
-      ? String(Math.round(value)) + "%"
-      : metric === "orders" || columns
-        ? String(Math.round(value))
-        : rupeeTick(value, tickStep);
+    rupeeShare
+      ? "₹" + String(Math.round(value))
+      : pctMetric
+        ? String(Math.round(value)) + "%"
+        : metric === "discounts"
+          ? rupeeTick(value, tickStep)
+          : metric === "orders" || columns
+            ? String(Math.round(value))
+            : rupeeTick(value, tickStep);
   const tickLabels = domain.ticks.map(tickLabel);
   // The y-axis gutter grows to its longest label so a label never meets a line or the edge.
   const longestTick = Math.max(
@@ -387,7 +393,7 @@ export function OverviewChart({
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
   const figureFor = (id: string) => {
-    if (columns || metric === "complaints_pct") {
+    if (columns || metric === "complaints_pct" || isDiscountMetric(metric)) {
       // The scrubbed bucket, else the newest one; an app with no days there reads "—", never a
       // figure from an older bucket and never 0.
       const at = active ?? series.length - 1;
@@ -717,7 +723,9 @@ export function OverviewChart({
                         className="ax col-total"
                         data-testid="column-total"
                       >
-                        {formatChartValue(stackTotals[index] ?? 0, metric)}
+                        {metric === "discounts"
+                          ? rupeeTick(stackTotals[index] ?? 0, 1000)
+                          : formatChartValue(stackTotals[index] ?? 0, metric)}
                       </text>
                     ) : null}
                   </g>
