@@ -14,6 +14,7 @@ import {
   Home,
   Landmark,
   Megaphone,
+  RotateCcw,
   Settings,
   Store,
   TrendingUp,
@@ -33,6 +34,7 @@ export const OWNER_SCREENS = [
   // stays out of the old owner sidebar, so /home renders as before.
   { id: "payouts", icon: Landmark, group: "metrics", newFrameOnly: true },
   { id: "charges", icon: Landmark, group: "metrics", newFrameOnly: true },
+  { id: "refunds", icon: RotateCcw, group: "metrics", newFrameOnly: true },
   { id: "customers", icon: Users, group: "metrics" },
   { id: "ads-offers", icon: Megaphone, group: "metrics" },
   { id: "kitchen", icon: ChefHat, group: "metrics" },
@@ -70,6 +72,7 @@ export function useScreenLabels(): Record<OwnerScreenId, string> {
     topline: t`Topline`,
     payouts: t`Payouts`,
     charges: t`Charges`,
+    refunds: t`Refunds`,
     customers: t`Customers & funnel`,
     "ads-offers": t`Ads & offers`,
     kitchen: t`Kitchen`,

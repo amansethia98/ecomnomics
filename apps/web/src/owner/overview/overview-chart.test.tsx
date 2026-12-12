@@ -446,3 +446,60 @@ it("fits a ₹2.5L outlet with lakh ticks, and refits when that line is hidden",
     expect(Number(label.getAttribute("x"))).toBeLessThan(refitStart - 8);
   }
 });
+
+/** Made-up days: each app's complaints (salesPaise) over its orders, as a share in %. */
+function shareDays(zomato: number[], swiggy: number[]) {
+  return zomato.map((z, i) => ({
+    date: `2026-11-${String(23 + i).padStart(2, "0")}`,
+    salesPaise: z + (swiggy[i] ?? 0),
+    orders: 200,
+    zomato: { salesPaise: z, orders: 100 },
+    swiggy: { salesPaise: swiggy[i] ?? 0, orders: 100 },
+  }));
+}
+const yTicks = (host: Element) =>
+  [...host.querySelectorAll("[data-testid='y-tick']")].map((item) => item.textContent ?? "");
+
+it("keeps a % chart's axis at 0 or above when every value is 0 or above", () => {
+  // Small shares near 0: the padding below the lowest value used to reach -1%.
+  for (const metric of ["complaints_pct", "charges_pct", "commission_pct"] as const) {
+    const host = chart({
+      daily: shareDays([0.3, 0.6, 0.4, 0.9, 0.5, 0.2, 0.7], [0.1, 0.4, 0.2, 0.3, 0, 0.5, 0.4]),
+      compareDaily: [],
+      metric,
+    });
+    const ticks = yTicks(host);
+    expect(ticks.length).toBeGreaterThan(1);
+    expect(ticks[0]).toBe("0%");
+    for (const tick of ticks) expect(/^[-−]/.test(tick)).toBe(false);
+    act(() => root?.unmount());
+    root = null;
+    document.body.replaceChildren();
+  }
+});
+
+it("keeps rupee and count charts with non-negative data at 0 or above", () => {
+  for (const metric of ["sales", "orders", "aov", "charges", "count"] as const) {
+    const host = chart({
+      daily: shareDays([300, 0, 120, 90, 40, 250, 10], [100, 20, 0, 50, 30, 10, 5]),
+      compareDaily: [],
+      metric,
+    });
+    const ticks = yTicks(host);
+    expect(ticks.length).toBeGreaterThan(1);
+    for (const tick of ticks) expect(/^[-−]/.test(tick)).toBe(false);
+    act(() => root?.unmount());
+    root = null;
+    document.body.replaceChildren();
+  }
+});
+
+it("still lets a % chart's axis go below 0 when a value is genuinely negative", () => {
+  const host = chart({
+    daily: shareDays([-2, -1.5, 0.5, 1, -0.5, 0.2, 0.8], [-1, 0.3, 0.4, -1.8, 0.1, 0.6, 0.2]),
+    compareDaily: [],
+    metric: "charges_pct",
+  });
+  const ticks = yTicks(host);
+  expect(ticks.some((tick) => /^[-−]/.test(tick))).toBe(true);
+});

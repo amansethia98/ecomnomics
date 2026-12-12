@@ -7,7 +7,8 @@ export type TrendSeriesId = "total" | "zomato" | "swiggy" | "compare";
 /** A chart figure as the legend and the screen reader show it. */
 export function formatChartValue(value: number | null, metric: TrendMetric): string {
   if (value == null || !Number.isFinite(value)) return "—";
-  if (metric === "orders") return formatCount(value);
+  if (metric === "orders" || metric === "count") return formatCount(value);
+  if (metric === "complaints_pct") return value.toFixed(2) + "%";
   if (metric === "charges_pct" || metric === "commission_pct") return value.toFixed(1) + "%";
   return formatRupeeCard(Math.round(value * 100));
 }
