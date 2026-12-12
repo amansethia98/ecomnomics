@@ -82,6 +82,10 @@ const OwnerPayoutsPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/payouts/payouts-page").then((module) => module.default))
   : null;
 const OWNER_PAYOUTS_PATH = "/owner-payouts";
+const OwnerChargesPage = PREVIEW_PAGES
+  ? lazyComponent(() => import("./owner/charges/charges-page").then((module) => module.default))
+  : null;
+const OWNER_CHARGES_PATH = "/owner-charges";
 
 const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
@@ -148,6 +152,10 @@ export function App() {
           ) : OwnerPayoutsPage && window.location.pathname === OWNER_PAYOUTS_PATH ? (
             <Suspense fallback={<PageLoading />}>
               <OwnerPayoutsPage />
+            </Suspense>
+          ) : OwnerChargesPage && window.location.pathname === OWNER_CHARGES_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerChargesPage />
             </Suspense>
           ) : (
             <SessionApp />

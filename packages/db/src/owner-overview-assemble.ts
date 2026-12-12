@@ -26,7 +26,12 @@ import {
   payoutCard,
   staticPassList,
 } from "@rakazo/contracts";
-import type { PayoutBaseFact, PayoutCycleSpan, PayoutDayRow } from "./payout-day-estimate.js";
+import type {
+  PayoutBaseFact,
+  PayoutChartDay,
+  PayoutCycleSpan,
+  PayoutDayRow,
+} from "./payout-day-estimate.js";
 import { estimatePayouts } from "./payout-day-estimate.js";
 
 export type OverviewApp = "zomato" | "swiggy";
@@ -193,17 +198,32 @@ export function staleFeedNote(
   spans: readonly OverviewFeedSpan[],
   outlets: readonly { id: string; name: string }[],
   apps: readonly OverviewApp[],
+  /**
+   * Lagging feeds a page still uses (Charges keeps one that has days in the range), each with
+   * whether it stops inside the range and so still needs a "haven't come in yet" line.
+   */
+  kept: ReadonlyMap<OverviewFeedSpan, boolean> = new Map(),
 ): string {
   const live = new Set(liveFeeds(spans));
   const nameOf = new Map(outlets.map((outlet) => [outlet.id, outlet.name]));
   const lines: string[] = [];
   for (const app of apps) {
     const ofApp = spans.filter((span) => span.platform === app);
-    const stale = ofApp.filter((span) => !live.has(span));
-    if (stale.length === 0) continue;
+    const lagging = ofApp.filter((span) => !live.has(span));
+    if (lagging.length === 0) continue;
     const name = APP_NAME[app];
     const lastDay = (list: readonly OverviewFeedSpan[]) =>
       shortDay(maxIso(list.map((span) => span.latest)) ?? "");
+    const still = lagging.filter((span) => kept.get(span) === true);
+    if (still.length > 0) {
+      lines.push(
+        still.length === ofApp.length
+          ? `${name} figures after ${lastDay(still)} haven't come in yet.`
+          : `${name} figures for ${still.map((span) => `${nameOf.get(span.outletId) ?? "One outlet"} (after ${shortDay(span.latest)})`).join(", ")} haven't come in yet.`,
+      );
+    }
+    const stale = lagging.filter((span) => !kept.has(span));
+    if (stale.length === 0) continue;
     if (stale.length === ofApp.length) {
       lines.push(
         `${name} figures after ${lastDay(stale)} haven't come in yet, so ${name} is left out.`,
@@ -610,10 +630,21 @@ export type OverviewAssembleInput = {
   payoutOrders?: readonly PayoutDayRow[];
   /** Which (outlet, app, metric) pass the backtest. Defaults to the 9 Dec starting table. */
   passList?: PayoutPassList;
+  /** Charges: also work out the four charge parts and every chart day per app. */
+  charges?: boolean;
 };
 
 /** Builds the full `OverviewData` from loaded rows. */
 export function assembleOverview(input: OverviewAssembleInput): OverviewData {
+  return assembleOverviewDetailed(input).data;
+}
+
+/** Overview's answer plus the payout estimate behind it (Charges reads its chart days). */
+export function assembleOverviewDetailed(input: OverviewAssembleInput): {
+  data: OverviewData;
+  chartDays: PayoutChartDay[];
+  droppedDays: string[];
+} {
   const { request } = input;
   const selected = new Set(input.selectedOutletIds);
   const {
@@ -702,16 +733,26 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
     else row.discountPaise = fact.value;
     baseByKey.set(id, row);
   }
+  // Charges: a lagging feed that still has days in the shown range keeps them (its later days
+  // simply have no figures), as the approved Charges design shows. Overview and Payouts keep
+  // the stale-feed rule.
+  const rangeFrom = range.current.from;
+  const estimateSpans = input.charges
+    ? [...expected, ...spans.filter((span) => !expected.includes(span) && span.latest >= rangeFrom)]
+    : expected;
   const estimate = estimatePayouts({
     apps: allApps,
     outlets: input.outlets.filter((outlet) => selected.has(outlet.id)),
-    spans: expected,
+    spans: estimateSpans,
     base: [...baseByKey.values()],
     cycles: (input.payoutCycles ?? []).filter((cycle) => selected.has(cycle.outletId)),
     orders: (input.payoutOrders ?? []).filter((row) => selected.has(row.outletId)),
     current: orderedDays(range.current, currentDays),
     compare: compareOn ? orderedDays(range.compare, compareDays) : null,
     passList: input.passList ?? staticPassList(),
+    ...(input.charges
+      ? { chargeParts: true, chartDays: [...new Set(historyDaily.map((point) => point.date))] }
+      : {}),
   });
 
   const cycles = input.cycles.filter((cycle) => selected.has(cycle.outletId));
@@ -739,6 +780,9 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
       payout?.previous ? payout.previous[part].confirmed + payout.previous[part].estimated : 0;
     const appSpans = live.filter((span) => span.platform === app);
     const latestDaily = minIso(appSpans.map((span) => span.latest)) ?? null;
+    // The newest stored daily day even when the feed is too far behind to count (wording only).
+    const lastDaily =
+      minIso(spans.filter((span) => span.platform === app).map((span) => span.latest)) ?? null;
     const previous: PlatformHistory = {
       salesPaise: dBefore.sales ?? 0,
       orders: dBefore.orders ?? 0,
@@ -765,6 +809,7 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
       payoutPct: pct(nowOf("net_payout"), nowOf("order_value")) ?? 0,
       previous,
       latestDaily,
+      lastDaily,
       latestPaidWeek: choice?.chosen
         ? { from: choice.chosen.from, toInclusive: choice.chosen.toInclusive }
         : null,
@@ -894,10 +939,22 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
         }
       : {}),
   });
-  const staleNote = staleFeedNote(spans, input.outlets, allApps);
+  const staleNote = staleFeedNote(
+    spans,
+    input.outlets,
+    allApps,
+    // A lagging feed Charges still uses only needs its line when it stops inside the range.
+    input.charges
+      ? new Map(
+          estimateSpans
+            .filter((span) => !live.includes(span))
+            .map((span) => [span, span.latest < addIsoDays(range.current.to, -1)] as const),
+        )
+      : undefined,
+  );
   if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
 
-  return {
+  const data: OverviewData = {
     asOf,
     lastUpdatedLabel: "",
     outletLabel,
@@ -913,4 +970,5 @@ export function assembleOverview(input: OverviewAssembleInput): OverviewData {
       ? formatOwnerDateRange(allChosen.from, allChosen.toInclusive, "never")
       : "",
   };
+  return { data, chartDays: estimate.chartDays, droppedDays: estimate.droppedDays };
 }

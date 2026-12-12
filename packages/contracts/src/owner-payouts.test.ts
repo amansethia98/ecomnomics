@@ -4,10 +4,10 @@ import type { PayoutEstimateBlock, PayoutParts } from "./payout-estimate.js";
 import { STARTING_PASS_TABLE, zeroParts } from "./payout-estimate.js";
 
 // Made-up figures only (paise).
-function parts(values: Record<keyof PayoutParts, [number, number]>): PayoutParts {
+function parts(values: Partial<Record<keyof PayoutParts, [number, number]>>): PayoutParts {
   const out = zeroParts();
   for (const key of Object.keys(values) as Array<keyof PayoutParts>) {
-    const [confirmed, estimated] = values[key];
+    const [confirmed, estimated] = values[key] ?? [0, 0];
     out[key] = { confirmed, estimated };
   }
   return out;

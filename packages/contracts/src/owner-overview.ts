@@ -164,6 +164,8 @@ export const PlatformBlockSchema = z.object({
   payoutPct: z.number(),
   previous: PlatformHistorySchema,
   latestDaily: IsoDate.nullable(),
+  /** Newest stored daily-report day, even when it is too far behind to count (wording only). */
+  lastDaily: IsoDate.nullable().optional(),
   latestPaidWeek: CivilWeek.nullable(),
   /** The newest payout week that is out but not paid yet. Named in the callout, never summed. */
   pendingWeek: CivilWeek.nullable().optional(),

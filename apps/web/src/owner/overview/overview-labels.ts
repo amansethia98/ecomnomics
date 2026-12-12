@@ -24,6 +24,9 @@ const METRIC_LABELS: Record<TrendMetric, string> = {
   aov: "AOV",
   platform: "Platform",
   outlet: "Outlet",
+  charges: "Platform Charges",
+  charges_pct: "Platform Charges %",
+  commission_pct: "Commission %",
 };
 
 const GRAIN_LABELS: Record<TrendGrain, string> = {

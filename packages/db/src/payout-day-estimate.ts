@@ -5,6 +5,7 @@
  * (Payouts, Charges, Refunds, P&L…) reuse the same function.
  */
 import type {
+  PayoutAnyPart,
   PayoutCarryover,
   PayoutEstimateApp,
   PayoutEstimateBlock,
@@ -16,8 +17,10 @@ import type {
 import {
   addIsoDays,
   PAYOUT_CARRYOVER_MIN_PAISE,
+  PAYOUT_CHARGE_PARTS,
   PAYOUT_PASS_METRICS,
   zeroParts,
+  zeroSplit,
 } from "@rakazo/contracts";
 
 /** Σ of current payout orders for one outlet, app, order day and cycle. */
@@ -34,6 +37,21 @@ export type PayoutDayRow = {
   cancelledPayoutPaise: number;
   /** Discounts on the payout rows (restaurant-funded). */
   discountsPaise?: number;
+  /** The four parts of chargesPaise (commission, fees, tax on fees, TDS + TCS). */
+  commissionPaise?: number;
+  feesPaise?: number;
+  taxesPaise?: number;
+  tdsTcsPaise?: number;
+};
+
+/** One app's day on the Charges chart, summed over the included outlets. */
+export type PayoutChartDay = {
+  app: PayoutEstimateApp;
+  date: string;
+  kind: "actual" | "estimate";
+  orderValuePaise: number;
+  chargesPaise: number;
+  commissionPaise: number;
 };
 
 /** A stored payout cycle. Settled = it has current order rows. Ads are spread evenly over its days. */
@@ -82,6 +100,10 @@ export type PayoutEstimateInput = {
   trailingWeeks?: number;
   minWeeks?: number;
   maxLagDays?: number;
+  /** Also send commission, fees, taxes and TDS + TCS (the Charges answer only). */
+  chargeParts?: boolean;
+  /** Days to work out per app for a chart (each day on its own, no like-for-like trimming). */
+  chartDays?: readonly string[];
 };
 
 export type PayoutEstimateResult = {
@@ -90,9 +112,11 @@ export type PayoutEstimateResult = {
   droppedDays: string[];
   /** The part of droppedDays that falls before an app's first payout file (nothing is pending there). */
   droppedBeforeFirstFile: string[];
+  /** Per app and day for chartDays. A day an included outlet should report but has no value is left out (a gap). */
+  chartDays: PayoutChartDay[];
 };
 
-type DayParts = Record<PayoutEstimatePart, number>;
+type DayParts = Record<PayoutAnyPart, number>;
 type Ratios = {
   netBeforeAds: number;
   order_value: number;
@@ -101,6 +125,10 @@ type Ratios = {
   cancelled_payout: number;
   /** Payout discount per ₹ of daily-report discount. */
   discounts: number;
+  commission: number;
+  fees: number;
+  taxes: number;
+  tds_tcs: number;
   /** Zomato: payout ad charge per ₹ of daily ad spend. Swiggy (or no daily spend): paise per day. */
   ads: { kind: "per_spend" | "per_day"; value: number };
 };
@@ -128,6 +156,7 @@ const PARTS: readonly PayoutEstimatePart[] = [
   "ads",
   "discounts",
 ];
+const ALL_PARTS: readonly PayoutAnyPart[] = [...PARTS, ...PAYOUT_CHARGE_PARTS];
 
 function emptyDay(): DayParts {
   return {
@@ -138,6 +167,10 @@ function emptyDay(): DayParts {
     order_value: 0,
     ads: 0,
     discounts: 0,
+    commission: 0,
+    fees: 0,
+    taxes: 0,
+    tds_tcs: 0,
   };
 }
 
@@ -184,6 +217,10 @@ function buildModel(
     parts.refunds += row.refundsPaise;
     parts.cancelled_payout += row.cancelledPayoutPaise;
     parts.discounts += row.discountsPaise ?? 0;
+    parts.commission += row.commissionPaise ?? 0;
+    parts.fees += row.feesPaise ?? 0;
+    parts.taxes += row.taxesPaise ?? 0;
+    parts.tds_tcs += row.tdsTcsPaise ?? 0;
     settled.set(row.date, parts);
   }
   // A cycle's bank payment should equal its order rows minus its ad invoices. When it doesn't,
@@ -218,7 +255,7 @@ function buildModel(
       }
       if (fact?.salesPaise == null) continue;
       baseSum += fact.salesPaise;
-      for (const part of PARTS)
+      for (const part of ALL_PARTS)
         if (part !== "ads" && part !== "discounts") sums[part] += parts[part];
     }
     if (baseSum > 0) {
@@ -232,6 +269,10 @@ function buildModel(
         refunds: sums.refunds / baseSum,
         cancelled_payout: sums.cancelled_payout / baseSum,
         discounts: dailyDiscountSum > 0 ? payoutDiscountSum / dailyDiscountSum : 0,
+        commission: sums.commission / baseSum,
+        fees: sums.fees / baseSum,
+        taxes: sums.taxes / baseSum,
+        tds_tcs: sums.tds_tcs / baseSum,
         ads: adsByDay
           ? { kind: "per_spend", value: sums.ads / spendSum }
           : { kind: "per_day", value: days.length > 0 ? sums.ads / days.length : 0 },
@@ -282,12 +323,22 @@ function dayValue(
       ? Math.round(ratios.ads.value * (fact.adSpendPaise ?? 0))
       : Math.round(ratios.ads.value);
   const netBeforeAds = Math.round(ratios.netBeforeAds * sales);
+  // The four charge parts add up to Platform Charges to the paisa: commission (the largest)
+  // takes the rounding.
+  const charges = Math.round(ratios.platform_charges * sales);
+  const fees = Math.round(ratios.fees * sales);
+  const taxes = Math.round(ratios.taxes * sales);
+  const tdsTcs = Math.round(ratios.tds_tcs * sales);
   return {
     kind: "estimate",
     parts: {
       net_payout: netBeforeAds - ads,
       order_value: Math.round(ratios.order_value * sales),
-      platform_charges: Math.round(ratios.platform_charges * sales),
+      platform_charges: charges,
+      commission: charges - fees - taxes - tdsTcs,
+      fees,
+      taxes,
+      tds_tcs: tdsTcs,
       refunds: Math.round(ratios.refunds * sales),
       cancelled_payout: Math.round(ratios.cancelled_payout * sales),
       ads,
@@ -303,14 +354,22 @@ function maxIso(values: Iterable<string>): string | null {
   return [...values].sort().at(-1) ?? null;
 }
 
-function roundParts(parts: PayoutParts): PayoutParts {
+function roundParts(parts: PayoutParts, chargeParts: boolean): PayoutParts {
   const out = zeroParts();
-  for (const part of PARTS) {
+  for (const part of chargeParts ? ALL_PARTS : PARTS) {
+    const split = parts[part] ?? zeroSplit();
     out[part] = {
-      confirmed: Math.round(parts[part].confirmed),
-      estimated: Math.round(parts[part].estimated),
+      confirmed: Math.round(split.confirmed),
+      estimated: Math.round(split.estimated),
     };
   }
+  return out;
+}
+
+/** Empty parts, with the charge parts when the answer carries them. */
+function startParts(chargeParts: boolean): PayoutParts {
+  const out = zeroParts();
+  if (chargeParts) for (const part of PAYOUT_CHARGE_PARTS) out[part] = zeroSplit();
   return out;
 }
 
@@ -319,6 +378,8 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
   const trailingWeeks = input.trailingWeeks ?? 4;
   const minWeeks = input.minWeeks ?? 2;
   const maxLagDays = input.maxLagDays ?? 21;
+  const chargeParts = input.chargeParts ?? false;
+  const outParts = chargeParts ? ALL_PARTS : PARTS;
   const outletIds = new Set(input.outlets.map((outlet) => outlet.id));
   const nameOf = new Map(input.outlets.map((outlet) => [outlet.id, outlet.name]));
   const spans = input.spans.filter(
@@ -413,8 +474,8 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
   const blocks = new Map<PayoutEstimateApp, PayoutEstimateBlock>();
   for (const app of input.apps) {
     const appModels = models.filter((model) => model.app === app);
-    const current = zeroParts();
-    const previous = zeroParts();
+    const current = startParts(chargeParts);
+    const previous = startParts(chargeParts);
     const confirmedDays = new Set<string>();
     const estimatedDays = new Set<string>();
     const previousEstimated = new Set<string>();
@@ -430,7 +491,11 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
           const value = cachedValue(model, day);
           if (!value) continue;
           const side = value.kind === "actual" ? "confirmed" : "estimated";
-          for (const part of PARTS) target[part][side] += value.parts[part];
+          for (const part of outParts) {
+            const split = target[part] ?? zeroSplit();
+            split[side] += value.parts[part];
+            target[part] = split;
+          }
           onDay(model, day, value.kind);
         }
       }
@@ -448,10 +513,12 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       });
     }
     const passes = Object.fromEntries(
-      PAYOUT_PASS_METRICS.map((metric: PayoutPassMetric) => [
-        metric,
-        [...estimatingModels].every((model) => input.passList(model.outletId, app, metric)),
-      ]),
+      [...PAYOUT_PASS_METRICS, ...(chargeParts ? PAYOUT_CHARGE_PARTS : [])].map(
+        (metric: PayoutPassMetric) => [
+          metric,
+          [...estimatingModels].every((model) => input.passList(model.outletId, app, metric)),
+        ],
+      ),
     ) as PayoutEstimateBlock["passes"];
     const lastActuals = appModels
       .map((model) => model.lastSettled)
@@ -484,11 +551,44 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       estimatedTo: maxIso(estimatedDays),
       carryovers: [...carryovers.values()].sort((a, b) => a.from.localeCompare(b.from)),
       passes,
-      current: roundParts(current),
-      previous: input.compare && keptCompare.length > 0 && hasFigures ? roundParts(previous) : null,
+      current: roundParts(current, chargeParts),
+      previous:
+        input.compare && keptCompare.length > 0 && hasFigures
+          ? roundParts(previous, chargeParts)
+          : null,
       previousEstimatedDays: previousEstimated.size,
       leftOutOutlets: leftOut.get(app) ?? [],
     });
   }
-  return { blocks, droppedDays, droppedBeforeFirstFile };
+  // Chart days: each app-day on its own. A day where an included outlet should report but
+  // has no actual and no estimate is a gap, never a zero.
+  const chartDays: PayoutChartDay[] = [];
+  for (const day of input.chartDays ?? []) {
+    for (const app of input.apps) {
+      const reporting = models.filter((model) => model.app === app && reportsOn(model, day));
+      if (reporting.length === 0) continue;
+      const found = reporting.map((model) => cachedValue(model, day));
+      if (found.some((value) => value == null)) continue;
+      let orderValue = 0;
+      let charges = 0;
+      let commission = 0;
+      let estimated = false;
+      for (const value of found) {
+        if (!value) continue;
+        orderValue += value.parts.order_value;
+        charges += value.parts.platform_charges;
+        commission += value.parts.commission;
+        if (value.kind === "estimate") estimated = true;
+      }
+      chartDays.push({
+        app,
+        date: day,
+        kind: estimated ? "estimate" : "actual",
+        orderValuePaise: Math.round(orderValue),
+        chargesPaise: Math.round(charges),
+        commissionPaise: Math.round(commission),
+      });
+    }
+  }
+  return { blocks, droppedDays, droppedBeforeFirstFile, chartDays };
 }

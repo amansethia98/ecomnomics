@@ -58,6 +58,13 @@ it("joins two apps on different dates without a year when both are in the same y
   );
 });
 
+it("names a lagging app's last daily day instead of not in yet when it was left out", () => {
+  const lagging = { ...swiggy, latestDaily: null, lastDaily: "2026-12-01" };
+  expect(buildDataCallout([zomato, lagging]).metricsLine).toBe(
+    "All metrics: data till Zomato 3 Dec · Swiggy 1 Dec",
+  );
+});
+
 it("marks a missing app as not in yet for daily data or a paid week", () => {
   const noDaily = { name: "Swiggy", latestDaily: null, latestPaidWeek: swiggy.latestPaidWeek };
   const noWeek = { name: "Swiggy", latestDaily: "2026-12-01", latestPaidWeek: null };

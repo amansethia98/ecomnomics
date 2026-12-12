@@ -333,6 +333,7 @@ export function appsFromPlatforms(platforms: readonly PlatformBlock[]): AppDataS
   return platforms.map((item) => ({
     name: item.name,
     latestDaily: item.latestDaily,
+    ...(item.lastDaily ? { lastDaily: item.lastDaily } : {}),
     latestPaidWeek: item.latestPaidWeek,
     ...(item.pendingWeek ? { pendingWeek: item.pendingWeek } : {}),
     ...(item.payoutEstimate !== undefined
@@ -377,7 +378,9 @@ export function scopeOverview(
     noneSelected || noPayoutScope
       ? picked.map((block) => ({
           ...block,
-          ...(noneSelected ? { latestDaily: null, latestPaidWeek: null, pendingWeek: null } : {}),
+          ...(noneSelected
+            ? { latestDaily: null, lastDaily: null, latestPaidWeek: null, pendingWeek: null }
+            : {}),
           payoutEstimate: null,
         }))
       : picked;
