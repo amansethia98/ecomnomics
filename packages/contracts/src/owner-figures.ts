@@ -7,7 +7,7 @@
  */
 
 export type FigureSource = "daily_report" | "payout_file" | "mixed";
-export type FigurePage = "overview" | "topline" | "payouts" | "charges" | "refunds";
+export type FigurePage = "overview" | "topline" | "payouts" | "charges" | "refunds" | "discounts";
 
 export type OwnerFigure = {
   label: string;
@@ -329,6 +329,83 @@ export const OWNER_FIGURES = {
     info:
       "Packaging charges as a share of the item total (the order value before packaging) on delivered orders. " +
       FROM_PAYOUT,
+  },
+  total_discounts: {
+    label: "Total Discounts (daily report)",
+    short: "Total Discounts",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Discounts you gave on delivered orders, as each app reports them in its daily report. Zomato and Swiggy added together.",
+  },
+  discount_per100: {
+    label: "Discounts per ₹100 of Order Value (daily report)",
+    short: "Discounts per ₹100 of order value",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Discounts divided by the order value before any discount, times 100. Zomato's order value is its sales plus its discount; Swiggy's is its own order value figure. Built from the totals, never averaged.",
+  },
+  discount_orders: {
+    label: "Orders with a Discount (daily report)",
+    short: "Orders with a Discount",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Orders that had any discount, divided by all delivered orders.",
+  },
+  discount_avg: {
+    label: "Avg Discount / Order (daily report)",
+    short: "Avg Discount / Order",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Discounts divided by all delivered orders, including orders with no discount.",
+  },
+  discount_sales: {
+    label: "Sales, after discounts (daily report)",
+    short: "Sales, after discounts",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Sales on delivered orders after the discount.",
+  },
+  offer_order_sales: {
+    label: "Offer Order Sales (daily report)",
+    short: "Offer Order Sales",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Value of the orders that had an offer, before the discount. Zomato only.",
+  },
+  discount_of_offer_sales: {
+    label: "Discount of Offer-Order Sales (daily report)",
+    short: "Discount of offer-order sales",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Discounts divided by Offer Order Sales. Zomato only.",
+  },
+  discount_order_value: {
+    label: "Order Value, before discounts (daily report)",
+    short: "Order value, before discounts",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "What customers' food cost before any discount (Swiggy's own figure).",
+  },
+  discount_of_order_value: {
+    label: "Discount of Order Value (daily report)",
+    short: "Discount of order value",
+    source: "daily_report",
+    pages: ["discounts"],
+    info: "Discounts divided by the order value before discounts, as a share. Swiggy only.",
+  },
+  discount_per100_payout: {
+    label: "Discounts per ₹100 of Order Value (payout)",
+    short: "Per ₹100 of order value (payout files)",
+    source: "payout_file",
+    pages: ["discounts"],
+    info: "Discount in the payout files divided by the order value in the same files, times 100. Settled days are exact; later days are estimated from the last 4 settled payout weeks when that is reliable, and stop 21 days after the last payout. It differs a little from Discounts per ₹100 of order value (daily report).",
+  },
+  offer_breakdown: {
+    label: "Where the Discounts Go (payout)",
+    short: "Where the discounts go",
+    source: "payout_file",
+    pages: ["discounts"],
+    info: "What the app took off your payout as discounts, from its payout files. Offers = the app's offer discount. Other = a second restaurant discount column in the file.",
   },
 } as const satisfies Record<string, OwnerFigure>;
 

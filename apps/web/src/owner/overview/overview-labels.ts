@@ -29,6 +29,10 @@ const METRIC_LABELS: Record<TrendMetric, string> = {
   commission_pct: "Commission %",
   count: "Complaints",
   complaints_pct: "Complaints % of Orders",
+  discounts: "Total Discounts",
+  discount_per100: "Discounts per ₹100 of order value",
+  discount_orders_pct: "Orders with a Discount",
+  discount_avg: "Avg Discount / Order",
 };
 
 const GRAIN_LABELS: Record<TrendGrain, string> = {

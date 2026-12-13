@@ -53,12 +53,24 @@ export function zeroBasedDomain(max: number, intervals = 4): AxisDomain {
   return { min: 0, max, ticks };
 }
 
-/** Headroom so the highest point does not sit on the top gridline. */
-export const ZERO_BASED_HEADROOM = 1.08;
+/** Headroom so the highest point and its label do not sit on the top gridline. */
+export const ZERO_BASED_HEADROOM = 1.1;
 
 /**
- * Zero-based domain for Sales and Orders: Excel-style 1-2-5 steps (`niceStep`),
- * 4–6 gridlines, and a max of at least 1.08 × the data max. Picks the tightest
+ * Step for a zero-based axis: `niceStep`, or 2.5 × a power of ten when that is closer and at
+ * least 25 (so ₹25K steps are allowed, while small count axes keep whole steps of 1, 2 or 5).
+ */
+export function axisStep(raw: number): number {
+  const nice = niceStep(raw);
+  if (!(raw > 0) || !Number.isFinite(raw)) return nice;
+  const quarter = 2.5 * 10 ** Math.floor(Math.log10(raw));
+  if (quarter >= 25 && quarter >= raw * 0.999999 && quarter < nice) return quarter;
+  return nice;
+}
+
+/**
+ * Zero-based domain for Sales, Orders and stacked columns: 1-2-5 steps plus 2.5 (`axisStep`),
+ * 4–6 gridlines, and a max of at least 1.1 × the data max. Picks the tightest
  * such max. The step is at least 1 so count and rupee labels stay exact.
  */
 export function zeroBasedNiceDomain(dataMax: number): AxisDomain {
@@ -68,7 +80,7 @@ export function zeroBasedNiceDomain(dataMax: number): AxisDomain {
   }
   let best: AxisDomain | null = null;
   for (let intervals = 3; intervals <= 5; intervals += 1) {
-    const step = niceStep(Math.max(1, target / intervals));
+    const step = axisStep(Math.max(1, target / intervals));
     const max = clean(step * intervals);
     if (max < target) continue;
     const ticks = Array.from({ length: intervals + 1 }, (_, i) => clean(step * i));
@@ -81,7 +93,7 @@ export function zeroBasedNiceDomain(dataMax: number): AxisDomain {
       best = candidate;
     }
   }
-  return best ?? { min: 0, max: niceStep(target), ticks: [0, niceStep(target)] };
+  return best ?? { min: 0, max: axisStep(target), ticks: [0, axisStep(target)] };
 }
 
 function trim(value: number, decimals: number): string {
