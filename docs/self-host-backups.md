@@ -137,7 +137,7 @@ After each verified local snapshot, the encrypted files are uploaded to `<remote
 checked with `rclone check`, and only then given `SHA256SUMS`, which marks the copy complete. Off-site copies require encryption. The remote
 keeps the newest `RAKAZO_BACKUP_OFFSITE_KEEP` complete snapshots (default `14`), independent of
 `RAKAZO_BACKUP_KEEP`; only stamp-named directories are removed. Set it to `0` to leave deletion to
-the bucket's lifecycle rules, so the credentials need list, read and write but no delete permission. A failed upload keeps the
+the bucket's lifecycle rules, so the credentials need list, read and write but no delete permission. Alternatively set `RAKAZO_BACKUP_OFFSITE_KEEP_DAYS=7` to keep the newest complete snapshot of each of the last 7 calendar days (UTC, counted back from the run's day); it replaces the count above, and older or incomplete snapshots are deleted permanently (`--drive-use-trash=false`, so a Google Drive trash never keeps counting against the quota). Either way pruning runs only after a successful upload and check and never touches the snapshot just uploaded. A failed upload keeps the
 local snapshot (including the last good one) but fails the service, so the backup alert fires.
 See [Restaurant fetch and backup on the production host](./self-host-restaurant-ops.md) for the Drive layout used on the restaurant server.
 

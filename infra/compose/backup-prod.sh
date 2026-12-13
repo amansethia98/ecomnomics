@@ -20,6 +20,10 @@ UPLOAD_HOOK="${RAKAZO_BACKUP_UPLOAD_HOOK:-}"
 # Off-site snapshots to keep; 0 leaves pruning to the destination's own lifecycle rules.
 OFFSITE_KEEP="${RAKAZO_BACKUP_OFFSITE_KEEP:-14}"
 [[ "${OFFSITE_KEEP}" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "RAKAZO_BACKUP_OFFSITE_KEEP must be a whole number" >&2; exit 1; }
+# Off-site calendar days (UTC, counted back from this run's day) to keep, one newest complete snapshot
+# per day, deleted permanently (not to the Drive trash). 0 = off; the count above is used instead.
+OFFSITE_KEEP_DAYS="${RAKAZO_BACKUP_OFFSITE_KEEP_DAYS:-0}"
+[[ "${OFFSITE_KEEP_DAYS}" =~ ^(0|[1-9][0-9]*)$ ]] || { echo "RAKAZO_BACKUP_OFFSITE_KEEP_DAYS must be a whole number" >&2; exit 1; }
 
 MIN_FREE_GB="${RAKAZO_BACKUP_MIN_FREE_GB:-5}"
 MAX_GB="${RAKAZO_BACKUP_MAX_GB:-50}"
@@ -270,11 +274,22 @@ rclone copyto -- "${SNAPSHOT_DIR}/SHA256SUMS" "${remote}${STAMP}/SHA256SUMS" || 
 echo "Copied to ${remote}${STAMP}"
 
 # Keep the newest OFFSITE_KEEP complete remote snapshots; remove other stamp-named directories.
-((OFFSITE_KEEP > 0)) || exit 0
+# With OFFSITE_KEEP_DAYS set, keep instead the newest complete snapshot of each of the last
+# OFFSITE_KEEP_DAYS calendar days and delete everything else permanently. Both only run here, after
+# a successful upload and check, and never remove the snapshot just uploaded.
+((OFFSITE_KEEP > 0 || OFFSITE_KEEP_DAYS > 0)) || exit 0
 listing="$(rclone lsf -R --max-depth 2 -- "${remote}")" || offsite_failed "listing for retention"
 stamp='^[0-9]{8}T[0-9]{6}Z/'
-mapfile -t kept_remote < <(grep -E "${stamp}SHA256SUMS\$" <<<"${listing}" | cut -d/ -f1 | sort -r | head -n "${OFFSITE_KEEP}")
+purge_flags=()
+if ((OFFSITE_KEEP_DAYS > 0)); then
+  cutoff="$(date -u -d "${STAMP:0:8} -$((OFFSITE_KEEP_DAYS - 1)) days" +%Y%m%d)" || offsite_failed "retention date"
+  mapfile -t kept_remote < <(grep -E "${stamp}SHA256SUMS\$" <<<"${listing}" | cut -d/ -f1 | sort -r \
+    | awk -v cutoff="${cutoff}" '{ day = substr($0, 1, 8); if (day >= cutoff && !(day in seen)) { seen[day] = 1; print } }')
+  purge_flags=(--drive-use-trash=false)
+else
+  mapfile -t kept_remote < <(grep -E "${stamp}SHA256SUMS\$" <<<"${listing}" | cut -d/ -f1 | sort -r | head -n "${OFFSITE_KEEP}")
+fi
 while read -r old; do
   [[ -n "${old}" && "${old}" != "${STAMP}" && " ${kept_remote[*]} " != *" ${old} "* ]] || continue
-  rclone purge -- "${remote}${old}" || offsite_failed "pruning ${old}"
+  rclone purge "${purge_flags[@]+"${purge_flags[@]}"}" -- "${remote}${old}" || offsite_failed "pruning ${old}"
 done < <(grep -oE "${stamp}" <<<"${listing}" | tr -d / | sort -u)
