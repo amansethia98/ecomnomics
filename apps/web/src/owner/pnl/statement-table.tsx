@@ -39,7 +39,14 @@ function Value({ face }: { face: CellFace }) {
         {face.approx ? " " : ""}
         {face.main}
       </div>
-      <div className="s">{face.sub ?? ""}</div>
+      <div className="s">
+        {face.sub ?? ""}
+        {face.tip ? (
+          <InfoTooltip label={face.sub ?? face.main} className="i week-i">
+            {face.tip}
+          </InfoTooltip>
+        ) : null}
+      </div>
       {face.before != null ? <div className="s prev">{face.before}</div> : null}
     </>
   );

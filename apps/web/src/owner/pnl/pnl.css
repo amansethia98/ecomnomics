@@ -150,6 +150,7 @@
 .owner-dash .st-r .c .m.miss {
   color: #8a5a00;
   font-weight: 700;
+  white-space: normal;
 }
 .owner-dash .st-r .c .m.neg {
   color: #b42318;
@@ -160,9 +161,28 @@
   font-weight: 600;
   line-height: 16px;
   min-height: 16px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  /* Never cut off: a long line wraps to a second line. */
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+.owner-dash .st-r .c .s .week-i {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  vertical-align: middle;
+  margin-left: 4px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  border: 1.1px solid rgb(11 27 26 / 0.3);
+  background: none;
+  font:
+    700 8.5px / 11px Figtree,
+    system-ui,
+    sans-serif;
+  color: #47605d;
 }
 .owner-dash .st-r .c .s.prev {
   font-weight: 500;

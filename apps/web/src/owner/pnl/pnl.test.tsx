@@ -73,7 +73,7 @@ it("shows Not added for every cost, a plain-text Add in Settings, and no profit 
   }
   expect(row(host, "profit").querySelector("[data-state]")).not.toBeNull();
   expect(text(row(host, "profit"))).toContain("Not complete");
-  expect(text(row(host, "profit"))).toContain("Needs 6 of your costs");
+  expect(text(row(host, "profit"))).toContain("Needs 6 costs");
   expect(host.textContent).toContain("Add in Settings ›");
   // Plain text: no link and no button wraps it.
   for (const el of Array.from(host.querySelectorAll("a, button"))) {
@@ -217,4 +217,26 @@ it("builds the same answer the screen shows (fixture and contracts agree)", () =
     "money_to_bank",
     "profit",
   ]);
+});
+
+it("says Not added for this outlet, the same words in every outlet column, when an outlet has none of its own", () => {
+  const host = screen({ outlets: 3, settled: true, costs: "outlets" }, { view: "outlet" });
+  const cells = Array.from(row(host, "food_packing").querySelectorAll(".c")).map((item) =>
+    text(item.querySelector(".m")).trim(),
+  );
+  // Outlet 1, 2, 3, then All outlets (which counts the restaurant-wide entry).
+  expect(cells.slice(0, 3)).toEqual([
+    "Not added for this outlet",
+    "Not added for this outlet",
+    "Not added for this outlet",
+  ]);
+  expect(cells[3]).toContain("₹");
+});
+
+it("says Needs N costs in full, with the list behind an (i), and never cuts the line off", () => {
+  const host = screen({ costs: "partial" });
+  const sub = row(host, "profit").querySelector(".c .s");
+  expect(text(sub)).toContain("Needs 5 costs");
+  expect(sub?.querySelector("button")).not.toBeNull();
+  expect(getComputedStyle(sub as Element).textOverflow).not.toBe("ellipsis");
 });

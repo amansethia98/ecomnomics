@@ -239,8 +239,33 @@ export type CellFace = {
   sub: string | null;
   /** The small "before" line, when last period is shown. */
   before: string | null;
+  /** The full list behind a short line ("Needs 3 costs"), for the (i) beside it. */
+  tip: string | null;
   state: PnlCell["state"];
 };
+
+/** What each profit entry is called on the page, in the statement's order. */
+export const NEED_LABELS: Record<string, string> = {
+  food_packing: "Food & packing cost",
+  salaries: "Staff salaries",
+  rent: "Rent",
+  utilities: "Electricity, gas & water",
+  other_bills: "Other bills",
+  dine_in_sales: "Dine-in & takeaway sales",
+};
+
+/** "Needs 3 costs" and the full list for its tooltip. */
+export function needsText(
+  needs: readonly string[] | undefined,
+): { short: string; tip: string } | null {
+  const list = needs ?? [];
+  if (list.length === 0) return null;
+  const names = list.map((key) => NEED_LABELS[key] ?? key);
+  return {
+    short: `Needs ${list.length} ${list.length === 1 ? "cost" : "costs"}`,
+    tip: `Profit needs these in Settings: ${names.join(", ")}.`,
+  };
+}
 
 function appNames(cell: PnlCell): string | null {
   if (!cell.blockedBy || cell.blockedBy.length === 0) return null;
@@ -258,21 +283,25 @@ export function cellFace(input: {
 }): CellFace {
   const { cell, row, column } = input;
   const money = (paise: number | null) => signedRupees(row.sign, paise);
-  const base = { approx: false, sub: null, before: null, state: cell.state } as const;
+  const base = { approx: false, sub: null, before: null, tip: null, state: cell.state } as const;
   switch (cell.state) {
     case "na":
       return { ...base, main: "—", tone: "grey" };
     case "not-added":
-      return { ...base, main: "Not added", tone: "miss" };
+      // An outlet's column counts only that outlet's own entries.
+      return {
+        ...base,
+        main: column.outletId != null ? "Not added for this outlet" : "Not added",
+        tone: "miss",
+      };
     case "not-complete": {
-      const needs = cell.needs?.length ?? 0;
-      const sub =
-        needs > 0
-          ? `Needs ${needs} of your costs`
-          : cell.coveredFrom
-            ? `From ${dayText(cell.coveredFrom)} only`
-            : (cell.reason ?? null);
-      return { ...base, main: "Not complete", tone: "grey", sub };
+      const needs = needsText(cell.needs);
+      const sub = needs
+        ? needs.short
+        : cell.coveredFrom
+          ? `From ${dayText(cell.coveredFrom)} only`
+          : (cell.reason ?? null);
+      return { ...base, main: "Not complete", tone: "grey", sub, tip: needs?.tip ?? null };
     }
     case "not-in-yet": {
       const blocked = appNames(cell);
@@ -302,6 +331,7 @@ export function cellFace(input: {
         main: money(paise),
         tone: lossy ? "neg" : "",
         approx: cell.state === "estimated",
+        tip: null,
         sub,
         before,
         state: cell.state,

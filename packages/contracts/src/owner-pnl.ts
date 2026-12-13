@@ -480,6 +480,11 @@ function cell(partial: Partial<PnlCell> & { state: PnlCellState }): PnlCell {
   return { ...NA_CELL, ...partial };
 }
 
+/** Whole rupees, as the page shows them, so a total is the sum of the figures shown. */
+function shown(paise: number): number {
+  return Math.round(paise / 100) * 100;
+}
+
 function per100Of(paise: number | null, orderValue: number | null): number | null {
   if (paise == null || orderValue == null || !(orderValue > 0)) return null;
   return Math.round((paise / orderValue) * 10000) / 100;
@@ -534,18 +539,18 @@ function appColumn(
     if (estimated && !passes) {
       rows[row] = cell({
         state: "not-in-yet",
-        paise: Math.round(figure.all),
-        confirmedPaise: Math.round(figure.confirmed),
+        paise: shown(figure.all),
+        confirmedPaise: shown(figure.confirmed),
       });
       continue;
     }
     const previousMissing = adRow && Boolean(estimate.previousAdsMissing);
     rows[row] = cell({
       state: estimated ? "estimated" : "exact",
-      paise: Math.round(figure.all),
-      confirmedPaise: Math.round(figure.confirmed),
+      paise: shown(figure.all),
+      confirmedPaise: shown(figure.confirmed),
       per100: per100Of(figure.all, orderValue),
-      previousPaise: before && !previousMissing ? Math.round(before[row].all) : null,
+      previousPaise: before && !previousMissing ? shown(before[row].all) : null,
     });
   }
   return { column: { ...base, rows }, orderValue };
@@ -630,14 +635,14 @@ function ownerRows(column: PnlColumn, plans: Record<PnlInputKey, InputPlan>): vo
     if (plan.pct != null) {
       // A share of Total sales: follows that cell's state.
       if (sales.paise == null) return cell({ state: "not-in-yet" });
-      const paise = Math.round((sales.paise * plan.pct) / 100);
+      const paise = shown((sales.paise * plan.pct) / 100);
       return cell({
         state: sales.state === "not-in-yet" ? "not-in-yet" : sales.state,
         paise: sign * paise,
         per100: null,
       });
     }
-    return cell({ state: "exact", paise: sign * (plan.paise ?? 0) });
+    return cell({ state: "exact", paise: sign * shown(plan.paise ?? 0) });
   };
   column.rows.dine_in_sales = inputCell("dine_in_sales", 1);
   column.rows.food_packing = inputCell("food_packing", 1);

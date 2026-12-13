@@ -72,6 +72,8 @@ function daily(outlet: keyof typeof FACTOR, platform: "zomato" | "swiggy", day: 
   return { sales: 8_000 * f * m, orders: (f === 1 ? 1 : 2) * m, ads: 0, discount: 300 * f };
 }
 
+const wholeRupees = (paise: number) => Math.round(paise / 100) * 100;
+
 function days(from: string, toInclusive: string): string[] {
   const out: string[] = [];
   for (let day = from; day <= toInclusive; day = addIsoDays(day, 1)) out.push(day);
@@ -1732,20 +1734,23 @@ describePostgres("live Overview (PostgreSQL)", () => {
           confirmed: 0,
           estimated: 0,
         };
-        expect(column.rows[row]?.paise).toBe(parts.confirmed + parts.estimated);
-        expect(column.rows[row]?.confirmedPaise).toBe(parts.confirmed);
+        // Shown in whole rupees, so Both is the sum of the figures on the page.
+        expect(column.rows[row]?.paise).toBe(wholeRupees(parts.confirmed + parts.estimated));
+        expect(column.rows[row]?.confirmedPaise).toBe(wholeRupees(parts.confirmed));
       }
       // Total sales is money to your bank plus every app cost.
       const net = estimate.current.net_payout;
       const costs = estimate.current.platform_charges;
       const ads = estimate.current.ads;
       expect(column.rows.total_sales?.paise).toBe(
-        net.confirmed +
-          net.estimated +
-          costs.confirmed +
-          costs.estimated +
-          ads.confirmed +
-          ads.estimated,
+        wholeRupees(
+          net.confirmed +
+            net.estimated +
+            costs.confirmed +
+            costs.estimated +
+            ads.confirmed +
+            ads.estimated,
+        ),
       );
       // The apps carry no restaurant-wide figures.
       expect(column.rows.rent?.state).toBe("na");
@@ -1815,23 +1820,23 @@ describePostgres("live Overview (PostgreSQL)", () => {
           }, 0),
         );
       const wide = priced.pnl.columns.find((item) => item.key === "both");
-      expect(wide?.rows.rent?.paise).toBe(spread(3_100_000));
-      expect(wide?.rows.salaries?.paise).toBe(spread(6_200_000));
-      expect(wide?.rows.utilities?.paise).toBe(spread(930_000));
-      expect(wide?.rows.other_bills?.paise).toBe(spread(620_000));
-      expect(wide?.rows.food_packing?.paise).toBe(spread(3_100_000));
-      expect(wide?.rows.dine_in_sales?.paise).toBe(spread(1_550_000));
+      expect(wide?.rows.rent?.paise).toBe(wholeRupees(spread(3_100_000)));
+      expect(wide?.rows.salaries?.paise).toBe(wholeRupees(spread(6_200_000)));
+      expect(wide?.rows.utilities?.paise).toBe(wholeRupees(spread(930_000)));
+      expect(wide?.rows.other_bills?.paise).toBe(wholeRupees(spread(620_000)));
+      expect(wide?.rows.food_packing?.paise).toBe(wholeRupees(spread(3_100_000)));
+      expect(wide?.rows.dine_in_sales?.paise).toBe(wholeRupees(spread(1_550_000)));
       expect(priced.pnl.inputs.every((item) => item.state === "added")).toBe(true);
       const money = wide?.rows.money_to_bank;
       if (money?.paise != null) {
         expect(wide?.rows.profit?.paise).toBe(
           money.paise +
-            spread(1_550_000) -
-            spread(3_100_000) -
-            spread(6_200_000) -
-            spread(3_100_000) -
-            spread(930_000) -
-            spread(620_000),
+            wholeRupees(spread(1_550_000)) -
+            wholeRupees(spread(3_100_000)) -
+            wholeRupees(spread(6_200_000)) -
+            wholeRupees(spread(3_100_000)) -
+            wholeRupees(spread(930_000)) -
+            wholeRupees(spread(620_000)),
         );
       } else {
         expect(wide?.rows.profit?.state).toBe("not-in-yet");
@@ -1845,7 +1850,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
         "outlets",
       ]);
       expect(view[0]?.rows.rent?.state).toBe("not-added");
-      expect(view[3]?.rows.rent?.paise).toBe(spread(3_100_000));
+      expect(view[3]?.rows.rent?.paise).toBe(wholeRupees(spread(3_100_000)));
       expect(view[2]?.notes).toEqual(["No orders or payouts for this outlet in this range."]);
       expect(view[2]?.rows.order_value?.state).toBe("na");
       expect(view[3]?.rows.order_value?.paise).toBe(wide?.rows.order_value?.paise);
@@ -1857,7 +1862,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
         const sum = (key: "order_value" | "net_payout" | "ads") =>
           own.platforms.reduce((total, block) => {
             const part = block.payoutEstimate?.current[key];
-            return total + (part ? part.confirmed + part.estimated : 0);
+            return total + (part ? wholeRupees(part.confirmed + part.estimated) : 0);
           }, 0);
         const column = view[index];
         expect(column?.outletId).toBe(id);
@@ -1875,12 +1880,14 @@ describePostgres("live Overview (PostgreSQL)", () => {
       });
       const split = await read();
       const splitView = split.pnl.byOutlet?.columns ?? [];
-      expect(splitView[0]?.rows.rent?.paise).toBe(spread(1_800_000));
+      expect(splitView[0]?.rows.rent?.paise).toBe(wholeRupees(spread(1_800_000)));
       expect(splitView[1]?.rows.rent?.state).toBe("not-added");
       // Outlet Alpha has its own row; the all-outlets row stands for the other two.
-      expect(splitView[3]?.rows.rent?.paise).toBe(spread(1_800_000) + spread(3_100_000));
+      expect(splitView[3]?.rows.rent?.paise).toBe(
+        wholeRupees(spread(1_800_000) + spread(3_100_000)),
+      );
       expect(split.pnl.columns.find((item) => item.key === "both")?.rows.rent?.paise).toBe(
-        spread(1_800_000) + spread(3_100_000),
+        wholeRupees(spread(1_800_000) + spread(3_100_000)),
       );
       // Only outlet Alpha picked: all-outlets costs can't be split by outlet, so they are not used.
       const one = await read(query + "&outletIds=" + outlet.two);

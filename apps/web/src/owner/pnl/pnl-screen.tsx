@@ -33,7 +33,7 @@ import type {
 import { OverviewSidebar } from "../overview/overview-screen";
 import type { PnlFixtureOptions, PnlFixtureQuery } from "./pnl-fixture";
 import { pnlFixture } from "./pnl-fixture";
-import { checkLine, STATEMENT_SECTIONS } from "./pnl-model";
+import { checkLine, needsText, STATEMENT_SECTIONS } from "./pnl-model";
 import "./pnl.css";
 import { StatementTable } from "./statement-table";
 
@@ -88,7 +88,7 @@ function CardView({
   let extra: string | null = null;
   if (cell.state === "not-complete") {
     main = "Not complete";
-    extra = `Needs ${cell.needs?.length ?? 0} of your costs`;
+    extra = needsText(cell.needs)?.short ?? null;
   } else if (cell.state === "na") {
     main = "—";
     extra = cell.reason ?? null;
@@ -131,7 +131,11 @@ function CardView({
           {changeLine}
         </PayoutSecondLine>
       )}
-      <InfoTooltip label={label}>{CARD_HELP[cardKey]}</InfoTooltip>
+      <InfoTooltip label={label}>
+        {cell.state === "not-complete" && needsText(cell.needs)
+          ? `${CARD_HELP[cardKey]} ${needsText(cell.needs)?.tip ?? ""}`
+          : CARD_HELP[cardKey]}
+      </InfoTooltip>
     </div>
   );
 }

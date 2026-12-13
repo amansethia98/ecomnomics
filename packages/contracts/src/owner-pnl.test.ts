@@ -251,6 +251,44 @@ describe("buildPnl: the statement from the payout figures", () => {
     expect(out.totalColumn).toBe("both");
   });
 
+  it("makes Both the sum of the app figures as shown, rounding each to whole rupees first", () => {
+    // Each app is ₹x.50 or more off a whole rupee, so adding before rounding would be ₹1 off.
+    const odd = (scale: number) =>
+      figures(scale, false, {
+        order_value: split(100_050 * scale),
+        net_payout: split(45_060 * scale),
+        ads: split(12_070 * scale),
+      });
+    const out = build({
+      platforms: [
+        zomato({ current: parts(odd(1)) }),
+        swiggy({ current: parts(odd(1)), previous: null }),
+      ],
+      inputs: ALL_COSTS,
+    });
+    const z = col(out, "zomato").rows;
+    const w = col(out, "swiggy").rows;
+    const both = col(out, "both").rows;
+    for (const row of ["order_value", "total_sales", "app_costs", "ads", "money_to_bank"]) {
+      const a = z[row]?.paise ?? Number.NaN;
+      const b = w[row]?.paise ?? Number.NaN;
+      expect(Math.abs(a) % 100).toBe(0);
+      expect(Math.abs(b) % 100).toBe(0);
+      expect(both[row]?.paise).toBe(a + b);
+    }
+    expect(both.order_value?.paise).toBe(100_100 + 100_100);
+    // Profit adds up from the figures shown.
+    const minus = ["food_packing", "salaries", "rent", "utilities", "other_bills"];
+    const shownProfit =
+      (both.money_to_bank?.paise ?? 0) +
+      (both.dine_in_sales?.paise ?? 0) -
+      minus.reduce((sum, row) => sum + (both[row]?.paise ?? 0), 0);
+    expect(both.profit?.paise).toBe(shownProfit);
+    for (const row of [...minus, "dine_in_sales", "profit"]) {
+      expect(Math.abs(both[row]?.paise ?? 0) % 100).toBe(0);
+    }
+  });
+
   it("never adds a partial sum: Both is Not in yet when an app is, and names the app", () => {
     const out = build({
       platforms: [zomato(), swiggy({ estimatedDays: 4, passes: SWIGGY_PASS })],
