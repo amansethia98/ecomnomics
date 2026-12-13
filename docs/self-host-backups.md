@@ -141,6 +141,8 @@ the bucket's lifecycle rules, so the credentials need list, read and write but n
 local snapshot (including the last good one) but fails the service, so the backup alert fires.
 See [Restaurant fetch and backup on the production host](./self-host-restaurant-ops.md) for the Drive layout used on the restaurant server.
 
+The appdata archive leaves out the bot browser's rebuildable caches (`Default/Cache`, `Default/Code Cache`, `component_crx_cache`, `WasmTtsEngine`, `Default/Service Worker/CacheStorage`, `CertificateRevocation`, `OnDeviceHeadSuggestModel` and the GPU shader caches) under `homes/*/.browser-profiles/*/`. Cookies, Login Data, Local Storage, IndexedDB, Preferences, Local State and the rest of the profile stay in the backup, so a restored profile keeps its login state.
+
 ## Restoring an encrypted backup
 
 Run these where the identity file lives, never leaving it on the server. Fetch a snapshot with

@@ -178,7 +178,19 @@ dump_database() {
 verify_database() {
   "${compose[@]}" exec -T postgres sh -c 'pg_restore --list >/dev/null && cat >/dev/null'
 }
-archive_appdata() { tar -czf - --numeric-owner -C "${appdata}" .; }
+# Rebuildable bot-browser caches, left out of the archive: the browser downloads or rebuilds them.
+# Matched by exact name, anchored under homes/*/.browser-profiles/*/, so cookies, Login Data, Local
+# Storage, IndexedDB, Preferences, Local State, Network/ and every other file stay in the backup.
+BROWSER_CACHE_DIRS=(
+  "Default/Cache" "Default/Code Cache" "Default/GPUCache" "Default/DawnGraphiteCache"
+  "Default/DawnWebGPUCache" "Default/Service Worker/CacheStorage" component_crx_cache
+  WasmTtsEngine CertificateRevocation OnDeviceHeadSuggestModel
+)
+archive_appdata() {
+  local dir excludes=(--anchored --no-wildcards-match-slash --wildcards)
+  for dir in "${BROWSER_CACHE_DIRS[@]}"; do excludes+=("--exclude=./homes/*/.browser-profiles/*/${dir}"); done
+  tar -czf - --numeric-owner "${excludes[@]}" -C "${appdata}" .
+}
 verify_appdata() { tar -tzf - >/dev/null && cat >/dev/null; }
 
 # capture NAME PRODUCER VERIFIER: stream PRODUCER into SNAPSHOT_DIR/NAME, sealed when encrypting,
