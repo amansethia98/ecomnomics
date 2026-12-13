@@ -357,7 +357,12 @@ export function PayoutsScreen({
                           {APP_NAME[row.app]}
                         </span>
                         <span className="c">
-                          {formatOwnerDateRange(row.cycleFrom, row.cycleTo, "never")}
+                          <span className="po-due-dates">
+                            {formatOwnerDateRange(row.cycleFrom, row.cycleTo, "never").replace(
+                              " – ",
+                              "–",
+                            )}
+                          </span>
                           {multiOutlet ? " · " + row.outletName : ""}
                         </span>
                         {row.adLineMissing ? (

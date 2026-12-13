@@ -651,6 +651,8 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   droppedDays: string[];
   /** Overview's own like-for-like verdict: days every live outlet-app has orders for, and the days that fall short. */
   likeForLike: { available: string[]; missing: string[]; firstDataDay: string | undefined };
+  /** Cycles whose ad line isn't in yet: the worked-out ad charge, or null when it can't be worked out. */
+  cycleAdCharges: Map<string, number | null>;
 } {
   const { request } = input;
   const selected = new Set(input.selectedOutletIds);
@@ -983,5 +985,6 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     chartDays: estimate.chartDays,
     droppedDays: estimate.droppedDays,
     likeForLike: { available, missing, firstDataDay },
+    cycleAdCharges: estimate.cycleAdCharges,
   };
 }

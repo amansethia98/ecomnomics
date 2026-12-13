@@ -121,6 +121,12 @@ export type PayoutEstimateResult = {
   droppedBeforeFirstFile: string[];
   /** Per app and day for chartDays. A day an included outlet should report but has no value is left out (a gap). */
   chartDays: PayoutChartDay[];
+  /**
+   * Cycles with orders but no ad line yet, while the daily report shows ad spend on their days:
+   * the worked-out ad charge (daily spend × the earlier cycles' ratio), or null when too few
+   * earlier cycles have an ad line. Keyed `outletId|platform|cycleId`.
+   */
+  cycleAdCharges: Map<string, number | null>;
 };
 
 type DayParts = Record<PayoutAnyPart, number>;
@@ -156,6 +162,8 @@ type Model = {
   adsMissing: Set<string>;
   /** Those cycles, oldest first. */
   adCycles: { from: string; to: string; ratio: number | null }[];
+  /** By cycle id: the worked-out ad charge of such a cycle (Σ of its days), or null when missing. */
+  cycleAdCharge: Map<string, number | null>;
 };
 
 type DayValue = {
@@ -230,6 +238,7 @@ function buildModel(
   const adsMissing = new Set<string>();
   const adCycles: Model["adCycles"] = [];
   const noLineIds = new Set<string>();
+  const cycleAdCharge = new Map<string, number | null>();
   settledCycles.forEach((cycle, index) => {
     if (hasLine(cycle)) return;
     const spend = spendOf(cycle);
@@ -243,12 +252,14 @@ function buildModel(
     const earlierSpend = earlier.reduce((sum, item) => sum + spendOf(item), 0);
     if (earlier.length < minWeeks || earlierSpend <= 0) {
       for (const day of days) adsMissing.add(day);
+      cycleAdCharge.set(cycle.cycleId, null);
       adCycles.push({ from: cycle.from, to: cycle.toInclusive, ratio: null });
       return;
     }
     const ratio = earlier.reduce((sum, item) => sum + item.adsPaise, 0) / earlierSpend;
     const perDay = Math.round(ratio * spend) / days.length;
     for (const day of days) adsEstimated.set(day, (adsEstimated.get(day) ?? 0) + perDay);
+    cycleAdCharge.set(cycle.cycleId, Math.round(ratio * spend));
     adCycles.push({ from: cycle.from, to: cycle.toInclusive, ratio });
   });
   const settled = new Map<string, DayParts>();
@@ -355,6 +366,7 @@ function buildModel(
     adsEstimated,
     adsMissing,
     adCycles,
+    cycleAdCharge,
   };
 }
 
@@ -518,6 +530,7 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
 
   const shownDays = [...input.current, ...(input.compare ?? [])];
   const models: Model[] = [];
+  const cycleAdCharges = new Map<string, number | null>();
   const leftOut = new Map<PayoutEstimateApp, string[]>();
   for (const span of spans) {
     const cycles = input.cycles.filter(
@@ -535,6 +548,9 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       trailingWeeks,
       minWeeks,
     );
+    for (const [cycleId, paise] of model.cycleAdCharge) {
+      cycleAdCharges.set(`${key(span.outletId, span.platform)}|${cycleId}`, paise);
+    }
     const reports = shownDays.filter((day) => span.first <= day && day <= span.latest);
     const coveredExactly =
       model.lastSettled != null && reports.every((day) => model.settled.has(day));
@@ -745,5 +761,5 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       });
     }
   }
-  return { blocks, droppedDays, droppedBeforeFirstFile, chartDays };
+  return { blocks, droppedDays, droppedBeforeFirstFile, chartDays, cycleAdCharges };
 }

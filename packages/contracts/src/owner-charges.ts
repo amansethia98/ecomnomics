@@ -53,6 +53,17 @@ export const ChargesCycleSchema = z.object({
   paidPaise: z.number().nullable(),
   /** Pending only: what is still due (net payout before ads, less any ad line in). */
   duePaise: z.number().nullable(),
+  /**
+   * The file has no ad line for this cycle yet (a real ₹0 line is a line). Absent when it has one.
+   * A pending cycle then shows "Not in file yet" for Due.
+   */
+  adLineMissing: z.boolean().optional(),
+  /**
+   * Only when adLineMissing: the ad charge worked out from daily ad spend × the earlier cycles'
+   * ratio, or null when too few earlier cycles have an ad line (or the daily report shows no ad
+   * spend). Net payout after this estimate is `netPayoutPaise - estimatedAdsPaise`.
+   */
+  estimatedAdsPaise: z.number().nullable().optional(),
   /** Last 4 characters of the bank reference only. */
   refLast4: z.string().nullable(),
   delivered: z.number(),

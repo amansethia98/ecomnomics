@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
-import { DataCallout } from "../blocks/data-callout";
+import { buildDataCallout, DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerPageHeader } from "../blocks/page-header";
@@ -134,6 +134,7 @@ export function OverviewScreen({
   compareDefault = "on",
   live,
   initial,
+  calloutReserve,
 }: {
   data: OverviewData;
   showSidebar?: boolean;
@@ -142,6 +143,11 @@ export function OverviewScreen({
   live?: OverviewLiveState;
   /** Filters to open on (the dev page's URL); later changes are the screen's own. */
   initial?: Partial<OverviewLiveQuery>;
+  /**
+   * Live Overview: the answers for every range with the same apps, outlets and compare, so the
+   * callout can keep room for every line any range shows. Undefined while they load.
+   */
+  calloutReserve?: readonly OverviewData[];
 }) {
   const [preset, setPreset] = useState<OwnerDatePreset>(initial?.preset ?? "last_7");
   const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>(
@@ -452,6 +458,16 @@ export function OverviewScreen({
               ]}
               reserveLines={OVERVIEW_CALLOUT_LINES}
               reserveLinesNarrow={OVERVIEW_CALLOUT_LINES_NARROW}
+              fitLines={
+                live
+                  ? calloutReserve
+                    ? calloutFitLines([data, ...calloutReserve], { platform, outletIds }, [
+                        ...(live ? [data.lagNote, data.note] : []),
+                        ...adChargeNotes(scoped.platforms),
+                      ])
+                    : undefined
+                  : undefined
+              }
             />
             {live?.loading ? (
               // Screen readers hear it; the page keeps its layout and old figures meanwhile.
@@ -871,4 +887,30 @@ export function overviewDataFromSearch(search: string): OverviewData {
     settled: params.get("settled") === "all",
     lakhAxis: params.get("axis") === "lakh",
   });
+}
+
+/**
+ * Every line the Overview callout shows for any of `answers` (each range, same apps and outlets),
+ * plus `shown` (the lines on screen now): the room the callout keeps, whatever the range.
+ */
+/**
+ * The lines the Overview callout shows for each of `answers` (each range, same apps and outlets),
+ * plus `shown` (the lines on screen now): the callout keeps room for the tallest of them.
+ */
+export function calloutFitLines(
+  answers: readonly OverviewData[],
+  scope: { platform: OverviewPlatformFilter; outletIds: string[] | null },
+  shown: readonly (string | undefined)[],
+): string[][] {
+  const groups = answers.map((answer) => {
+    const scoped = scopeOverview(answer, scope, { live: true });
+    const { metricsLine, payoutLine } = buildDataCallout(scoped.apps);
+    return [
+      ...(scoped.apps.length > 0 ? [metricsLine, payoutLine] : []),
+      answer.lagNote ?? "",
+      answer.note,
+      ...adChargeNotes(scoped.platforms),
+    ].filter((line) => Boolean(line));
+  });
+  return [...groups, shown.filter((line): line is string => Boolean(line))];
 }

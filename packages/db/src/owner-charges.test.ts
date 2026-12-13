@@ -259,3 +259,48 @@ describe("Charges cycle list", () => {
     ]);
   });
 });
+
+describe("Charges cycle with no ad line yet", () => {
+  const outlets = [{ id: "o1", name: "Outlet 1" }];
+  const pending = (over: Partial<ChargesCycleInput> = {}) =>
+    cycle({
+      cycleId: "p",
+      from: "2026-11-30",
+      settled: false,
+      settlementDate: null,
+      paidPaise: null,
+      adsPaise: null,
+      ...over,
+    });
+
+  it("carries the worked-out ad charge from the payout estimate", () => {
+    const [row] = assembleChargeCycles({
+      outlets,
+      cycles: [pending()],
+      cycleAdCharges: new Map([["o1|zomato|p", 15_866_00]]),
+    });
+    expect(row).toMatchObject({
+      status: "pending",
+      adLineMissing: true,
+      estimatedAdsPaise: 15_866_00,
+    });
+    expect((row?.netPayoutPaise ?? 0) - (row?.estimatedAdsPaise ?? 0)).toBe(60_000 - 15_866_00);
+  });
+
+  it("says the estimate is missing when too few earlier cycles have an ad line", () => {
+    const [row] = assembleChargeCycles({
+      outlets,
+      cycles: [pending()],
+      cycleAdCharges: new Map([["o1|zomato|p", null]]),
+    });
+    expect(row).toMatchObject({ adLineMissing: true, estimatedAdsPaise: null });
+  });
+
+  it("takes nothing off when the daily report shows no ad spend, and leaves a cycle with a line alone", () => {
+    const [noSpend] = assembleChargeCycles({ outlets, cycles: [pending()], cycleAdCharges: new Map() });
+    expect(noSpend).toMatchObject({ adLineMissing: true, estimatedAdsPaise: 0 });
+    const [lined] = assembleChargeCycles({ outlets, cycles: [cycle({ cycleId: "a" })] });
+    expect(lined?.adLineMissing).toBeUndefined();
+    expect(lined?.estimatedAdsPaise).toBeUndefined();
+  });
+});

@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ChargesCycle } from "@rakazo/contracts";
 import { formatOwnerDateRange } from "@rakazo/contracts";
+import type { ReactNode } from "react";
 import { useEffect, useId, useRef } from "react";
 import { AppPill, CycleStatus, cycleDates, pctText } from "./cycle-table";
 import { payoutRupees } from "./payout-estimate";
@@ -60,7 +61,15 @@ export function CycleDetail({
   const paidDate = cycle.settlementDate
     ? formatOwnerDateRange(cycle.settlementDate, cycle.settlementDate, "never")
     : null;
-  const lines: { key: string; label: string; value: string; kind?: "sum" | "info" | "dim" }[] = [
+  // A pending cycle with no ad line yet: its net payout is after the worked-out ad charge (the
+  // payout estimate's figure), marked ≈ Estimated; with no estimate it is Not in yet, never the
+  // amount before ads. Due isn't known until the ad line is in, as on the Payouts due row.
+  const adPending = cycle.status === "pending" && Boolean(cycle.adLineMissing);
+  const estimatedNet =
+    adPending && cycle.estimatedAdsPaise != null
+      ? cycle.netPayoutPaise - cycle.estimatedAdsPaise
+      : null;
+  const lines: { key: string; label: string; value: ReactNode; kind?: "sum" | "info" | "dim" }[] = [
     { key: "order_value", label: t`Order value`, value: payoutRupees(cycle.orderValuePaise) },
     { key: "discounts", label: t`Discounts`, value: minus(cycle.discountsPaise) },
     { key: "commission", label: t`Commission`, value: minus(cycle.commissionPaise) },
@@ -91,7 +100,25 @@ export function CycleDetail({
           label: t`Ads taken · ${line.label}`,
           value: minus(line.paise),
         }))),
-    { key: "net", label: t`Net payout`, value: payoutRupees(cycle.netPayoutPaise), kind: "sum" },
+    adPending
+      ? estimatedNet != null
+        ? {
+            key: "net",
+            label: t`Net payout`,
+            kind: "sum",
+            value: (
+              <>
+                {"≈" + payoutRupees(estimatedNet)} <span className="est-tag">{t`≈ Estimated`}</span>
+              </>
+            ),
+          }
+        : { key: "net", label: t`Net payout`, value: t`Not in yet`, kind: "dim" }
+      : {
+          key: "net",
+          label: t`Net payout`,
+          value: payoutRupees(cycle.netPayoutPaise),
+          kind: "sum",
+        },
     {
       key: "paid",
       label:
@@ -102,7 +129,9 @@ export function CycleDetail({
             : t`Paid to bank`,
       value:
         cycle.status === "pending"
-          ? payoutRupees(cycle.duePaise)
+          ? adPending
+            ? t`Not in file yet`
+            : payoutRupees(cycle.duePaise)
           : cycle.paidPaise != null
             ? payoutRupees(cycle.paidPaise) + (cycle.refLast4 ? " · ref ••" + cycle.refLast4 : "")
             : t`No amount in file`,
