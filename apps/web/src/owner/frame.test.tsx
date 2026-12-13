@@ -358,3 +358,33 @@ it("draws no top bar or sidebar of its own when the screen brings the approved p
   // The phone tab bar stays, with room under the page for it.
   expect(host.querySelector(".owner-tabbar")).not.toBeNull();
 });
+
+it("leaves the old Ads & offers placeholder out of the phone More menu", () => {
+  for (const bare of [false, true]) {
+    const host = render(
+      <OwnerFrame
+        restaurantId="r1"
+        profile={profile}
+        screen={bare ? "ads" : "home"}
+        view={view}
+        today="2026-11-16"
+        onView={() => undefined}
+        confirmLeave={() => true}
+        bare={bare}
+      >
+        <p>Page</p>
+      </OwnerFrame>,
+    );
+    const more = host.querySelector("[data-testid='owner-more']");
+    act(() => {
+      more?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+    const items = [...host.querySelectorAll("button")].map((item) => item.textContent);
+    expect(items).toContain("Kitchen");
+    expect(items).not.toContain("Ads & offers");
+    if (bare) expect(items).toContain("Advertisements");
+    act(() => root?.unmount());
+    root = null;
+    document.body.replaceChildren();
+  }
+});
