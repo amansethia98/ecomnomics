@@ -230,15 +230,6 @@
   --st-label: minmax(150px, 1.4fr);
   min-width: calc(170px + var(--st-cols) * 118px);
 }
-.owner-dash .st-tbl.wide .st-r .l {
-  position: sticky;
-  left: 0;
-  z-index: 1;
-  background: rgb(255 255 255 / 0.92);
-}
-.owner-dash .st-tbl.wide .st-r.tot .l {
-  background: #eef6f5;
-}
 /* Page lines */
 .owner-dash .pnl-paid {
   margin: -4px 0 14px;
@@ -346,6 +337,15 @@
   .owner-dash .st-tbl.wide .st-r .l {
     grid-column: auto;
     font-size: 12.5px;
+  }
+  .owner-dash .st-tbl.wide .st-r .l {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: #fff;
+  }
+  .owner-dash .st-tbl.wide .st-r.tot .l {
+    background: #eef6f5;
   }
   .owner-dash .st-tbl.wide .st-r .c.span {
     grid-column: 2 / -1;
