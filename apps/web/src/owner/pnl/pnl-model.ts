@@ -260,7 +260,11 @@ export function needsText(
 ): { short: string; tip: string } | null {
   const list = needs ?? [];
   if (list.length === 0) return null;
-  const names = list.map((key) => NEED_LABELS[key] ?? key);
+  // In the statement's order, whatever order the API lists them in.
+  const order = Object.keys(NEED_LABELS);
+  const names = [...list]
+    .sort((x, y) => order.indexOf(x) - order.indexOf(y))
+    .map((key) => NEED_LABELS[key] ?? key);
   return {
     short: `Needs ${list.length} ${list.length === 1 ? "cost" : "costs"}`,
     tip: `Profit needs these in Settings: ${names.join(", ")}.`,

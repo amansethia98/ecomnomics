@@ -277,6 +277,13 @@
   color: #47605d;
   font-weight: 600;
 }
+/* The Profit card's own line (a reason or "Needs N costs") wraps instead of being cut off. */
+.owner-dash.pnl-page .card .ch.pnl-extra {
+  height: auto;
+  min-height: 1.5em;
+  white-space: normal;
+  overflow: visible;
+}
 .owner-dash .card .ch.pnl-extra .pnl-add {
   color: #47605d;
   font-weight: 700;
@@ -370,5 +377,31 @@
   .owner-dash .st-tbl.wide .st-r .c.span {
     grid-column: 2 / -1;
     text-align: right;
+  }
+}
+
+/* The narrowest phones (320): smaller headline figures so "Not complete" and "₹4,45,490" stay on one
+   line, and every card's second line may take two lines (same slot in every card), never cut off. */
+@media (max-width: 360px) {
+  .owner-dash.pnl-page .card .v {
+    font-size: 18px;
+  }
+  .owner-dash.pnl-page .card .ch {
+    height: 3em;
+    white-space: normal;
+    overflow: visible;
+  }
+  .owner-dash.pnl-page .card .ch .est-line,
+  .owner-dash.pnl-page .card .ch.est-line {
+    white-space: normal;
+  }
+  .owner-dash.pnl-page .st-r {
+    gap: 2px 6px;
+  }
+  .owner-dash.pnl-page .st-r .c .m {
+    font-size: 12px;
+  }
+  .owner-dash.pnl-page .st-r.tot .c .m {
+    font-size: 12.5px;
   }
 }
