@@ -33,6 +33,10 @@ const METRIC_LABELS: Record<TrendMetric, string> = {
   discount_per100: "Discounts per ₹100 of order value",
   discount_orders_pct: "Orders with a Discount",
   discount_avg: "Avg Discount / Order",
+  ad_spend: "Ad Spend",
+  ad_sales: "Sales from Ads",
+  ad_orders: "Orders from Ads",
+  ad_return: "Return on Ads",
 };
 
 const GRAIN_LABELS: Record<TrendGrain, string> = {

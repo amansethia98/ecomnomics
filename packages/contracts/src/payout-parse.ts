@@ -8,6 +8,7 @@ import { resolveColumn, resolveColumns } from "./metric-label.js";
 import type { LabelChangeFinding } from "./metric-label-change.js";
 import { detectPayoutLabels } from "./metric-label-change.js";
 import type { ObservedReportIdentity } from "./metric-parse.js";
+import { isPayoutAdLine } from "./owner-ads.js";
 import {
   costPaise,
   discountPaise,
@@ -2157,9 +2158,7 @@ function swiggyCategory(value: string): string | null {
 }
 
 function isAds(label: string): boolean {
-  return /\b(ads?|advertis\w*|cpc|sponsored|hyperboost|marketing)\b|top picks|co-branded/i.test(
-    label,
-  );
+  return isPayoutAdLine(label);
 }
 
 function withPeriod(

@@ -54,6 +54,7 @@ export * from "./model-roles.js";
 export * from "./ops-daily.js";
 export * from "./organizations.js";
 export * from "./outlet-link-suggest.js";
+export * from "./owner-ads.js";
 export * from "./owner-app.js";
 export * from "./owner-charges.js";
 export * from "./owner-desk.js";

@@ -9,6 +9,7 @@ import type { OwnerScreenId } from "./frame";
 import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
+import { LiveAds } from "./ads/ads-live";
 import { LiveCharges } from "./charges/charges-live";
 import { LiveDiscounts } from "./discounts/discounts-live";
 import { overviewFixture } from "./overview/overview-fixture";
@@ -131,6 +132,7 @@ export function OwnerPage() {
     Overview: `${base}/overview${keep}`,
     Topline: `${base}/topline${keep}`,
     Payouts: `${base}/payouts${keep}`,
+    Advertisements: `${base}/ads${keep}`,
     Discounts: `${base}/discounts${keep}`,
     Charges: `${base}/charges${keep}`,
     Refunds: `${base}/refunds${keep}`,
@@ -193,7 +195,8 @@ export function OwnerPage() {
         screen === "payouts" ||
         screen === "charges" ||
         screen === "refunds" ||
-        screen === "discounts"
+        screen === "discounts" ||
+        screen === "ads"
       }
     >
       {screen === "settings" ? (
@@ -291,6 +294,17 @@ export function OwnerPage() {
           fallback={
             <OverviewChrome links={sidebarLinks} current="Discounts">
               <p className="p-8 text-body">{t`Discounts figures will appear here once this restaurant's reports are connected.`}</p>
+            </OverviewChrome>
+          }
+        />
+      ) : screen === "ads" && restaurantId ? (
+        <LiveAds
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          fallback={
+            <OverviewChrome links={sidebarLinks} current="Advertisements">
+              <p className="p-8 text-body">{t`Ads figures will appear here once this restaurant's reports are connected.`}</p>
             </OverviewChrome>
           }
         />
