@@ -292,7 +292,7 @@ export function cellFace(input: {
         if (column.estimatedDays > 0) parts.push(`${column.estimatedDays} estimated`);
         sub = parts.length > 0 ? parts.join(" · ") : null;
       } else if (cell.per100 != null) {
-        sub = `₹${cell.per100.toFixed(2)} per ₹100`;
+        sub = `${cell.per100 < 0 ? "−" : ""}₹${Math.abs(cell.per100).toFixed(2)} per ₹100`;
       }
       const before =
         input.showPrevious && cell.previousPaise != null
