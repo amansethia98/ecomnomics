@@ -81,11 +81,42 @@ it("shows Not added for every cost, a plain-text Add in Settings, and no profit 
   }
 });
 
-it("has no seventh input: interest, income tax and the old profit lines are gone", () => {
+it("has the interest & income tax input and the three profit rows, each saying what it needs", () => {
   const host = screen({ costs: "all" });
-  const body = text(host);
-  expect(body).not.toMatch(/interest|income tax|before tax|gross profit|net profit/i);
-  expect(host.querySelectorAll('[data-row$="_input"]').length).toBe(1); // dine-in only
+  expect(text(row(host, "interest_tax"))).toContain("Not added");
+  expect(text(row(host, "gross_profit"))).toContain("Gross profit");
+  expect(text(row(host, "gross_profit"))).not.toContain("Not complete");
+  expect(text(row(host, "profit"))).toContain("Profit before interest and tax");
+  expect(text(row(host, "net_profit"))).toContain("Net profit");
+  expect(text(row(host, "net_profit"))).toContain("Not complete");
+  expect(text(row(host, "net_profit"))).toContain("Needs 1 cost");
+  // Nothing entered: each row says how many it still needs.
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+  const empty = screen({});
+  expect(text(row(empty, "gross_profit"))).toContain("Needs 2 costs");
+  expect(text(row(empty, "profit"))).toContain("Needs 6 costs");
+  expect(text(row(empty, "net_profit"))).toContain("Needs 7 costs");
+  expect(text(empty.querySelector('[data-card="profit"]'))).toContain("Add your costs ›");
+});
+
+it("writes In plain words from the figures, and the paid-view line only when every day is paid", () => {
+  const paid = screen({ settled: true });
+  const words = text(paid.querySelector('[data-testid="pnl-plain-words"]'));
+  expect(words).toMatch(
+    /^In plain words: On .+, every day is paid on both apps, so nothing here is estimated\. Customers ordered ₹[\d,]+; .+ reached your bank: ₹\d+ of every ₹100\./,
+  );
+  expect(words).toContain("Your profit needs your own costs, which are not added yet.");
+  expect(paid.textContent).toMatch(
+    /Every day from .+ is in a payout file for both apps, so every figure is exact\./,
+  );
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+  const open = screen({ costs: "all" });
+  expect(open.textContent).not.toContain("is in a payout file for both apps");
+  expect(text(open.querySelector('[data-testid="pnl-plain-words"]'))).not.toContain(
+    "nothing here is estimated",
+  );
 });
 
 it("shows Not complete with the start day when a cost starts inside the range", () => {
@@ -140,9 +171,11 @@ it("shows the empty state and every Not in yet before the first payout file", ()
 
 it("shows the lag line when Swiggy's daily reports stop early, and no comparison", () => {
   const host = screen({ lag: true, costs: "all" });
+  // One line: the missing days and no comparison together.
   expect(host.textContent).toMatch(
-    /Swiggy data is behind \(last day \d+ \w+\), so there's no comparison/,
+    /Swiggy's figures after \d+ \w+ haven't come in yet, so there's no comparison\./,
   );
+  expect(host.textContent).not.toContain("Swiggy data is behind");
 });
 
 it("shows #85's ad-estimate line in the callout", () => {

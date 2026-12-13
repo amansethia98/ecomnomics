@@ -49,13 +49,17 @@ export const PNL_ROW_KEYS = [
   "rent",
   "utilities",
   "other_bills",
+  "interest_tax",
+  "gross_profit",
   "profit",
+  "net_profit",
 ] as const;
 export type PnlRowKey = (typeof PNL_ROW_KEYS)[number];
 
 /**
- * The owner inputs the statement reads: the five costs and dine-in and takeaway sales. All six are
- * needed for Profit. No migration: they are rows of the existing owner_inputs table under these keys.
+ * The owner inputs the statement reads: the five costs, dine-in and takeaway sales, and interest and
+ * income tax (needed for Net profit only). No migration: they are rows of the existing owner_inputs
+ * table under these keys.
  */
 export const PNL_INPUT_KEYS = [
   "dine_in_sales",
@@ -64,6 +68,7 @@ export const PNL_INPUT_KEYS = [
   "rent",
   "utilities",
   "other_bills",
+  "interest_tax",
 ] as const;
 export type PnlInputKey = (typeof PNL_INPUT_KEYS)[number];
 
@@ -75,21 +80,36 @@ export const PNL_INPUT_STORED_KEYS: Record<PnlInputKey, readonly string[]> = {
   rent: ["rent_month"],
   utilities: ["electricity_month"],
   other_bills: ["other_month"],
+  interest_tax: ["interest_tax_month"],
 };
 /** Every stored key the P&L reads from owner_inputs. */
 export const PNL_STORED_KEYS: readonly string[] = [
   ...new Set(Object.values(PNL_INPUT_STORED_KEYS).flat()),
 ];
 
-/** The inputs Profit needs: dine-in and takeaway sales and the five costs. */
-export const PNL_PROFIT_NEEDS: readonly PnlInputKey[] = [
-  "dine_in_sales",
-  "food_packing",
-  "salaries",
-  "rent",
-  "utilities",
-  "other_bills",
-];
+/**
+ * The inputs each profit row needs (PLAN §4). Gross profit: dine-in and takeaway sales and food &
+ * packing. Profit before interest and tax (the "profit" row and the Profit card): those and the
+ * other four costs. Net profit: all of that plus interest and income tax.
+ */
+export const PNL_PROFIT_ROW_NEEDS: Record<
+  "gross_profit" | "profit" | "net_profit",
+  readonly PnlInputKey[]
+> = {
+  gross_profit: ["dine_in_sales", "food_packing"],
+  profit: ["dine_in_sales", "food_packing", "salaries", "rent", "utilities", "other_bills"],
+  net_profit: [
+    "dine_in_sales",
+    "food_packing",
+    "salaries",
+    "rent",
+    "utilities",
+    "other_bills",
+    "interest_tax",
+  ],
+};
+/** The inputs the Profit card (profit before interest and tax) needs. */
+export const PNL_PROFIT_NEEDS: readonly PnlInputKey[] = PNL_PROFIT_ROW_NEEDS.profit;
 
 export const PNL_CELL_STATES = [
   "exact",
@@ -148,6 +168,10 @@ export const PnlColumnSchema = z.object({
   lagging: z.boolean(),
   /** Plain lines built from the data (By-outlet view: days covered, a lagging app). */
   notes: z.array(z.string()),
+  /** Cycles whose ad charge isn't in the payout file yet, worked out as ad spend × ratio. */
+  adsEstimated: z
+    .array(z.object({ app: App, from: IsoDate, to: IsoDate, ratio: z.number() }))
+    .optional(),
   rows: z.record(z.string(), PnlCellSchema),
 });
 export type PnlColumn = z.infer<typeof PnlColumnSchema>;
@@ -525,6 +549,12 @@ function appColumn(
     estimatedTo: estimate?.estimatedTo ?? null,
     lastDaily,
     lagging,
+    adsEstimated: (estimate?.adsEstimatedCycles ?? []).map((item) => ({
+      app: block.platform,
+      from: item.from,
+      to: item.to,
+      ratio: item.ratio,
+    })),
   } as const;
   if (!estimate || estimate.days === 0) {
     for (const row of PAYOUT_ROWS) rows[row] = cell({ state: "not-in-yet" });
@@ -625,6 +655,7 @@ function bothColumn(columns: readonly PnlColumn[], compareOn: boolean, anyLaggin
     estimatedTo: sum((item) => item.estimatedTo, false),
     lastDaily: null,
     lagging: anyLagging,
+    adsEstimated: columns.flatMap((item) => item.adsEstimated ?? []),
     rows,
   };
   return column;
@@ -663,31 +694,46 @@ function ownerRows(column: PnlColumn, plans: Record<PnlInputKey, InputPlan>): vo
   column.rows.utilities = inputCell("utilities", 1);
   column.rows.other_bills = inputCell("other_bills", 1);
 
-  const missing = PNL_PROFIT_NEEDS.filter((item) => plans[item].state !== "added");
-  if (missing.length > 0) {
-    column.rows.profit = cell({ state: "not-complete", needs: [...missing] });
-    return;
-  }
-  // Profit = money to your bank + dine-in and takeaway sales - food and packing, salaries, rent,
-  // utilities and other bills.
-  const minus = ["food_packing", "salaries", "rent", "utilities", "other_bills"];
-  const parts = [
+  column.rows.interest_tax = inputCell("interest_tax", 1);
+
+  // Each profit row adds up the figures shown above it (whole rupees), so it adds up on the page.
+  const profitRow = (
+    key: keyof typeof PNL_PROFIT_ROW_NEEDS,
+    start: PnlCell,
+    plus: readonly string[],
+    minus: readonly string[],
+  ): PnlCell => {
+    const missing = PNL_PROFIT_ROW_NEEDS[key].filter((item) => plans[item].state !== "added");
+    if (missing.length > 0) return cell({ state: "not-complete", needs: [...missing] });
+    const parts = [
+      start,
+      ...plus.map((row) => column.rows[row] ?? NA_CELL),
+      ...minus.map((row) => column.rows[row] ?? NA_CELL),
+    ];
+    const blocked = parts.some((item) => item.state === "not-in-yet");
+    const hasAll = parts.every((item) => item.paise != null);
+    const estimated = parts.some((item) => item.state === "estimated");
+    const paise = hasAll
+      ? (start.paise ?? 0) +
+        plus.reduce((sum, row) => sum + (column.rows[row]?.paise ?? 0), 0) -
+        minus.reduce((sum, row) => sum + (column.rows[row]?.paise ?? 0), 0)
+      : null;
+    if (blocked || paise == null)
+      return cell({ state: "not-in-yet", paise: blocked ? paise : null });
+    return cell({ state: estimated ? "estimated" : "exact", paise });
+  };
+  const costs = ["food_packing", "salaries", "rent", "utilities", "other_bills"];
+  // Gross profit = total sales + dine-in and takeaway sales - food and packing.
+  column.rows.gross_profit = profitRow("gross_profit", sales, ["dine_in_sales"], ["food_packing"]);
+  // Profit before interest and tax = money to your bank + dine-in and takeaway sales - the 5 costs.
+  column.rows.profit = profitRow("profit", money, ["dine_in_sales"], costs);
+  // Net profit = profit before interest and tax - interest and income tax.
+  column.rows.net_profit = profitRow(
+    "net_profit",
     money,
-    column.rows.dine_in_sales ?? NA_CELL,
-    ...minus.map((row) => column.rows[row] ?? NA_CELL),
-  ];
-  const blocked = parts.some((item) => item.state === "not-in-yet");
-  const hasAll = parts.every((item) => item.paise != null);
-  const estimated = parts.some((item) => item.state === "estimated");
-  const paise = hasAll
-    ? (money.paise ?? 0) +
-      (column.rows.dine_in_sales?.paise ?? 0) -
-      minus.reduce((sum, row) => sum + (column.rows[row]?.paise ?? 0), 0)
-    : null;
-  column.rows.profit =
-    blocked || paise == null
-      ? cell({ state: "not-in-yet", paise: blocked ? paise : null })
-      : cell({ state: estimated ? "estimated" : "exact", paise });
+    ["dine_in_sales"],
+    [...costs, "interest_tax"],
+  );
 }
 
 function notApplicable(column: PnlColumn): void {
@@ -698,7 +744,10 @@ function notApplicable(column: PnlColumn): void {
     "rent",
     "utilities",
     "other_bills",
+    "interest_tax",
+    "gross_profit",
     "profit",
+    "net_profit",
   ]) {
     column.rows[row] = cell({ state: "na" });
   }

@@ -436,9 +436,13 @@ describe("buildPnl: owner inputs", () => {
       "not-added",
       "not-added",
       "not-added",
+      "not-added",
     ]);
     const both = col(out, "both").rows;
     expect(both.rent?.state).toBe("not-added");
+    expect(both.interest_tax?.state).toBe("not-added");
+    expect(both.gross_profit?.needs).toEqual(["dine_in_sales", "food_packing"]);
+    expect(both.net_profit?.needs).toHaveLength(7);
     expect(both.dine_in_sales?.state).toBe("not-added");
     expect(both.profit?.state).toBe("not-complete");
     expect(both.profit?.needs).toEqual([
@@ -502,6 +506,43 @@ describe("buildPnl: owner inputs", () => {
       money + 1_000_000 - 1_000_000 - 2_000_000 - 1_000_000 - 300_000 - 200_000,
     );
     expect(both.profit?.state).toBe("exact");
+  });
+
+  it("builds Gross profit, Profit before interest and tax and Net profit from the figures shown", () => {
+    const partial = build({ inputs: ALL_COSTS.slice(0, 1).concat(ALL_COSTS.slice(5)) });
+    const half = col(partial, "both").rows;
+    // Food & packing and dine-in are in: Gross profit is complete, the other two still need costs.
+    expect(half.gross_profit?.state).toBe("exact");
+    expect(half.profit?.state).toBe("not-complete");
+    expect(half.profit?.needs).toEqual(["salaries", "rent", "utilities", "other_bills"]);
+    expect(half.net_profit?.needs).toEqual([
+      "salaries",
+      "rent",
+      "utilities",
+      "other_bills",
+      "interest_tax",
+    ]);
+
+    const out = build({ inputs: [...ALL_COSTS, input("interest_tax_month", 450_000)] });
+    const both = col(out, "both").rows;
+    const sales = both.total_sales?.paise ?? 0;
+    const money = both.money_to_bank?.paise ?? 0;
+    expect(both.gross_profit?.paise).toBe(sales + 1_000_000 - 1_000_000);
+    const pbit = money + 1_000_000 - 1_000_000 - 2_000_000 - 1_000_000 - 300_000 - 200_000;
+    expect(both.profit?.paise).toBe(pbit);
+    // 10 of 30 days of ₹4,500 a month.
+    expect(both.interest_tax?.paise).toBe(150_000);
+    expect(both.net_profit?.paise).toBe(pbit - 150_000);
+    expect(both.net_profit?.state).toBe("exact");
+    // The Profit card is profit before interest and tax.
+    expect(out.cards.find((card) => card.key === "profit")?.cell).toEqual(both.profit);
+    // ₹0 interest and tax counts as added.
+    const zero = col(build({ inputs: [...ALL_COSTS, input("interest_tax_month", 0)] }), "both");
+    expect(zero.rows.net_profit?.paise).toBe(zero.rows.profit?.paise);
+    // Never in an app column.
+    for (const row of ["interest_tax", "gross_profit", "net_profit"]) {
+      expect(col(out, "zomato").rows[row]?.state).toBe("na");
+    }
   });
 
   it("spreads a monthly amount by the days of each month across a month boundary", () => {

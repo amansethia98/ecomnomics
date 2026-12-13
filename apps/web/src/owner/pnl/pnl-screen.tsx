@@ -34,7 +34,14 @@ import type {
 import { OverviewSidebar } from "../overview/overview-screen";
 import type { PnlFixtureOptions, PnlFixtureQuery } from "./pnl-fixture";
 import { pnlFixture } from "./pnl-fixture";
-import { appLagNotes, checkLine, needsText, STATEMENT_SECTIONS } from "./pnl-model";
+import {
+  appLagNotes,
+  checkLine,
+  needsText,
+  paidViewNote,
+  plainWords,
+  STATEMENT_SECTIONS,
+} from "./pnl-model";
 import "./pnl.css";
 import { StatementTable } from "./statement-table";
 
@@ -56,7 +63,7 @@ const CARD_HELP = {
   money_to_bank:
     "What reaches your bank from the apps. The same as Net Payout on the Payouts page. It is before your own costs, so it is not profit.",
   profit:
-    "Money to your bank, plus your dine-in and takeaway sales, minus your costs. It needs all six entries, and it is for both apps together.",
+    "Profit before interest and tax: money to your bank, plus your dine-in and takeaway sales, minus your costs. It needs all six entries, and it is for both apps together.",
 } as const;
 
 function CardView({
@@ -92,7 +99,8 @@ function CardView({
   } else if (cell.state === "not-in-yet") {
     main = "Not in yet";
     if (cell.paise != null)
-      second = { kind: "estimate", text: `Estimated ≈ ${payoutRupees(cell.paise)}` };
+      // A no-break space keeps "≈" on the line of its amount at 320.
+      second = { kind: "estimate", text: `Estimated ≈\u00a0${payoutRupees(cell.paise)}` };
   } else {
     main = payoutRupees(cell.paise);
     if (cell.state === "estimated") second = { kind: "tag", text: "≈ Estimated" };
@@ -119,9 +127,7 @@ function CardView({
       {extra ? (
         <div className="ch pnl-extra">
           <span>{extra}</span>
-          {cell.state === "not-complete" ? (
-            <span className="pnl-add">Add in Settings ›</span>
-          ) : null}
+          {cell.state === "not-complete" ? <span className="pnl-add">Add your costs ›</span> : null}
         </div>
       ) : (
         <PayoutSecondLine face={{ ...face, second }} className="ch">
@@ -239,6 +245,14 @@ export function PnlScreen({
   // An app that is behind gets one line, which also says there's no comparison.
   const missingLines = appLagNotes(data.platforms, pnl.columns, pnl.toInclusive, pnl.lagging);
   const check = checkLine(columns);
+  const paidNote = paidViewNote(pnl.columns, pnl.from, pnl.toInclusive);
+  const words = plainWords({
+    columns,
+    from: pnl.from,
+    toInclusive: pnl.toInclusive,
+    profit:
+      shownView === "app" ? (pnl.cards.find((card) => card.key === "profit")?.cell ?? null) : null,
+  });
   const anyEstimated = columns.some((column) =>
     Object.values(column.rows).some((cell) => cell.state === "estimated"),
   );
@@ -325,6 +339,7 @@ export function PnlScreen({
                 ...(live ? [data.note] : []),
                 ...adChargeNotes(data.platforms),
                 ...missingLines,
+                paidNote ?? undefined,
                 leftOutNote,
               ]}
             />
@@ -447,6 +462,11 @@ export function PnlScreen({
                       </span>
                     ) : null}
                   </div>
+                  {words ? (
+                    <div className="st-check st-words" data-testid="pnl-plain-words">
+                      <b>{t`In plain words:`}</b> {words}
+                    </div>
+                  ) : null}
                   {check ? (
                     <div className="st-check" data-testid="pnl-check">
                       <b>{t`Check:`}</b> {check}

@@ -196,6 +196,14 @@ export const STATEMENT_SECTIONS: readonly StatementSectionDef[] = [
         span: true,
         id: "dine_in_sales_input",
       },
+      {
+        key: "interest_tax",
+        label: "Interest & income tax",
+        small: "loan interest and income tax · ₹ a month, for Net profit only",
+        help: "Interest on loans and the income tax you pay. Only Net profit needs it. Enter ₹0 if you have none.",
+        sign: "minus",
+        span: true,
+      },
     ],
   },
   {
@@ -203,10 +211,28 @@ export const STATEMENT_SECTIONS: readonly StatementSectionDef[] = [
     title: "Profit",
     rows: [
       {
+        key: "gross_profit",
+        label: "Gross profit",
+        small: "total sales minus food & packing",
+        help: "Total sales, plus your dine-in and takeaway sales, minus food and packing. It needs dine-in and takeaway sales and food & packing cost.",
+        sign: "none",
+        total: true,
+        span: true,
+      },
+      {
         key: "profit",
-        label: "Profit",
-        small: "money to your bank, plus dine-in and takeaway sales, minus your costs",
-        help: "Money to your bank, plus your dine-in and takeaway sales, minus food and packing, salaries, rent, utilities and other bills. It needs all six entries.",
+        label: "Profit before interest and tax",
+        small: "money to your bank minus all your costs",
+        help: "Money to your bank, plus your dine-in and takeaway sales, minus food and packing, salaries, rent, utilities and other bills. It needs all six entries. The Profit card shows this.",
+        sign: "none",
+        total: true,
+        span: true,
+      },
+      {
+        key: "net_profit",
+        label: "Net profit",
+        small: "after loan interest and income tax",
+        help: "Profit before interest and tax, minus loan interest and income tax. It needs your costs plus interest & income tax.",
         sign: "none",
         total: true,
         span: true,
@@ -254,16 +280,16 @@ export function appLagNotes(
       }
       continue;
     }
-    if (last && last < toInclusive) {
-      lines.push(block.name + " figures after " + dayText(last) + " haven't come in yet.");
-    }
+    // One line per app, as for a column that is Not in yet.
     if (lag) {
       lines.push(
         block.name +
-          " data is behind (last day " +
+          "'s figures after " +
           dayText(lag.lastDay) +
-          "), so there's no comparison",
+          " haven't come in yet, so there's no comparison.",
       );
+    } else if (last && last < toInclusive) {
+      lines.push(block.name + "'s figures after " + dayText(last) + " haven't come in yet.");
     }
   }
   // A lagging app the loop didn't reach (not in platforms) keeps its own line.
@@ -317,6 +343,7 @@ export const NEED_LABELS: Record<string, string> = {
   utilities: "Electricity, gas & water",
   other_bills: "Other bills",
   dine_in_sales: "Dine-in & takeaway sales",
+  interest_tax: "Interest & income tax",
 };
 
 /** "Needs 3 costs" and the full list for its tooltip. */
@@ -392,6 +419,7 @@ export function cellFace(input: {
       } else if (cell.per100 != null) {
         sub = `${cell.per100 < 0 ? "−" : ""}₹${Math.abs(cell.per100).toFixed(2)} per ₹100`;
       }
+      const tip = row.key === "ads" ? adsSplit(cell, column) : null;
       const before =
         input.showPrevious && cell.previousPaise != null
           ? `before ${money(cell.previousPaise)}`
@@ -400,13 +428,185 @@ export function cellFace(input: {
         main: money(paise),
         tone: lossy ? "neg" : "",
         approx: cell.state === "estimated",
-        tip: null,
+        tip,
         sub,
         before,
         state: cell.state,
       };
     }
   }
+}
+
+/**
+ * The Ads cell's confirmed and estimated parts, for its (i): what the payout files already show,
+ * and what is worked out (a cycle whose ad line isn't in yet as ad spend × ratio, later days from
+ * the last paid weeks). Null when nothing is estimated.
+ */
+export function adsSplit(cell: PnlCell, column: PnlColumn): string | null {
+  if (cell.state !== "estimated" || cell.paise == null || cell.confirmedPaise == null) return null;
+  const estimated = cell.paise - cell.confirmedPaise;
+  if (Math.round(estimated / 100) === 0) return null;
+  const cycles = column.adsEstimated ?? [];
+  const named = column.app == null && new Set(cycles.map((item) => item.app)).size > 1;
+  const parts = cycles.map(
+    (item) =>
+      `${named ? `${item.app === "zomato" ? "Zomato" : "Swiggy"} ` : ""}${formatOwnerDateRange(item.from, item.to, "never")} as ad spend × ${ratioText(item.ratio)}`,
+  );
+  if (column.estimatedFrom && column.estimatedTo && column.estimatedDays > 0) {
+    parts.push(
+      `${formatOwnerDateRange(column.estimatedFrom, column.estimatedTo, "never")} from the last 4 paid weeks`,
+    );
+  }
+  const firstCycle = cycles.map((item) => item.from).sort()[0] ?? null;
+  const confirmedTo = firstCycle ? addDays(firstCycle, -1) : column.confirmedTo;
+  const head =
+    payoutRupees(cell.confirmedPaise) +
+    " confirmed" +
+    (confirmedTo ? ` to ${dayText(confirmedTo)}` : "") +
+    ", plus ≈" +
+    NBSP +
+    payoutRupees(estimated) +
+    " estimated";
+  return parts.length > 0 ? `${head}: ${parts.join(", ")}.` : `${head}.`;
+}
+
+function ratioText(ratio: number): string {
+  return String(Math.round(ratio * 100) / 100);
+}
+
+function addDays(iso: string, days: number): string {
+  const date = new Date(`${iso}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+/** A no-break space, so "≈" never ends a line apart from its amount. */
+const NBSP = "\u00a0";
+
+function figureOf(cell: PnlCell | undefined): number | null {
+  return cell && (cell.state === "exact" || cell.state === "estimated") ? cell.paise : null;
+}
+
+/**
+ * The "In plain words" paragraph under the table, built from the figures shown. Every amount, app
+ * and day in it comes from the answer.
+ */
+export function plainWords(input: {
+  columns: readonly PnlColumn[];
+  from: string;
+  toInclusive: string;
+  profit: PnlCell | null;
+}): string | null {
+  const apps = input.columns.filter((column) => column.app != null);
+  if (apps.length === 0) return null;
+  const total =
+    input.columns.find((column) => column.isTotal) ?? (apps.length === 1 ? apps[0] : undefined);
+  const lines: string[] = [];
+  const range = formatOwnerDateRange(input.from, input.toInclusive, "never");
+  const mark = (cell: PnlCell | undefined) => (cell?.state === "estimated" ? `≈${NBSP}` : "");
+  const about = (cell: PnlCell | undefined) => (cell?.state === "estimated" ? "about " : "");
+  const per = (cell: PnlCell | undefined) => Math.round(cell?.per100 ?? 0);
+  const whole = total ? figureOf(total.rows.money_to_bank) : null;
+  const allExact = apps.every(
+    (column) =>
+      column.estimatedDays === 0 &&
+      Object.values(column.rows).every(
+        (item) => item.state !== "estimated" && item.state !== "not-in-yet",
+      ),
+  );
+  const appsName = apps.length > 1 ? "both apps" : (apps[0]?.name ?? "");
+  if (total && whole != null) {
+    const money = total.rows.money_to_bank;
+    const order = total.rows.order_value;
+    if (allExact) {
+      lines.push(`On ${range}, every day is paid on ${appsName}, so nothing here is estimated.`);
+    }
+    if (figureOf(order) != null) {
+      lines.push(
+        `Customers ordered ${mark(order)}${payoutRupees(order?.paise ?? 0)}; after discounts, refunds, app charges and ads, ${mark(money)}${payoutRupees(whole)} reached your bank: ${about(money)}₹${per(money)} of every ₹100.`,
+      );
+    }
+    const shown = apps.filter((column) => figureOf(column.rows.money_to_bank) != null);
+    const sorted = [...shown].sort(
+      (a, b) => (b.rows.money_to_bank?.per100 ?? 0) - (a.rows.money_to_bank?.per100 ?? 0),
+    );
+    const hi = sorted[0];
+    const lo = sorted[1];
+    if (hi && lo) {
+      let line = `${hi.name} left you ₹${per(hi.rows.money_to_bank)} of every ₹100 and ${lo.name} ₹${per(lo.rows.money_to_bank)}`;
+      const gap = (hi.rows.money_to_bank?.per100 ?? 0) - (lo.rows.money_to_bank?.per100 ?? 0);
+      const dHi = hi.rows.discounts?.per100;
+      const dLo = lo.rows.discounts?.per100;
+      // "Mostly because" only when the discount gap is at least half of the gap in money.
+      if (dHi != null && dLo != null && gap > 0 && dLo - dHi >= gap / 2) {
+        line += `, mostly because your ${lo.name} discounts were ₹${Math.round(dLo)} of every ₹100 against ₹${Math.round(dHi)} on ${hi.name}`;
+      }
+      lines.push(`${line}.`);
+    }
+  } else {
+    for (const column of apps) {
+      const money = column.rows.money_to_bank;
+      const order = column.rows.order_value;
+      if (figureOf(money) == null || figureOf(order) == null) continue;
+      lines.push(
+        `On ${column.name}, ${about(money)}₹${per(money)} of every ₹100 customers ordered reached your bank before your own costs (${mark(money)}${payoutRupees(money?.paise ?? 0)} of ${mark(order)}${payoutRupees(order?.paise ?? 0)}).`,
+      );
+    }
+    for (const column of apps) {
+      if (figureOf(column.rows.money_to_bank) != null) continue;
+      const when = column.confirmedTo ? `after ${dayText(column.confirmedTo)}` : "for these days";
+      const rest = total
+        ? ` and the ${apps.length > 1 ? "both-apps " : ""}total are`
+        : apps.length > 1
+          ? " is"
+          : " is";
+      lines.push(`${column.name}'s payouts ${when} are not in, so its figure${rest} not ready.`);
+    }
+  }
+  const profit = input.profit;
+  if (profit?.state === "not-complete") {
+    const count = profit.needs?.length ?? 0;
+    lines.push(
+      count >= 6
+        ? "Your profit needs your own costs, which are not added yet."
+        : `Your profit needs ${count} more ${count === 1 ? "entry" : "entries"} in Settings.`,
+    );
+  } else if (profit && figureOf(profit) != null) {
+    const paise = profit.paise ?? 0;
+    lines.push(
+      paise < 0
+        ? `After your own costs, that is a loss of ${mark(profit)}${payoutRupees(-paise)} before interest and tax.`
+        : `After your own costs, ${mark(profit)}${payoutRupees(paise)} is left before interest and tax.`,
+    );
+  }
+  return lines.length > 0 ? lines.join(" ") : null;
+}
+
+/**
+ * The paid-view callout line: every day of the range is in a payout file for every shown app, so
+ * nothing is estimated. Null when that isn't true.
+ */
+export function paidViewNote(
+  columns: readonly PnlColumn[],
+  from: string,
+  toInclusive: string,
+): string | null {
+  const apps = columns.filter((column) => column.app != null);
+  if (apps.length === 0) return null;
+  const paid = apps.every(
+    (column) =>
+      column.estimatedDays === 0 &&
+      column.confirmedFrom != null &&
+      column.confirmedTo != null &&
+      column.confirmedFrom <= from &&
+      column.confirmedTo >= toInclusive &&
+      Object.values(column.rows).every(
+        (item) => item.state !== "estimated" && item.state !== "not-in-yet",
+      ),
+  );
+  if (!paid) return null;
+  const who = apps.length > 1 ? "both apps" : (apps[0]?.name ?? "");
+  return `Every day from ${formatOwnerDateRange(from, toInclusive, "never")} is in a payout file for ${who}, so every figure is exact.`;
 }
 
 /** The Check line under the table, built from a column that has every figure. */
@@ -420,7 +620,7 @@ export function checkLine(columns: readonly PnlColumn[]): string | null {
       (cell) => (cell.state === "exact" || cell.state === "estimated") && cell.paise != null,
     );
     if (!ready) continue;
-    const mark = [sales, costs, money].some((cell) => cell.state === "estimated") ? "≈ " : "";
+    const mark = [sales, costs, money].some((cell) => cell.state === "estimated") ? `≈${NBSP}` : "";
     const text = (cell: PnlCell) => mark + payoutRupees(cell.paise);
     return (
       column.name +

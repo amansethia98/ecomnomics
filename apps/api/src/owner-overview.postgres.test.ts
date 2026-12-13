@@ -1826,7 +1826,14 @@ describePostgres("live Overview (PostgreSQL)", () => {
       expect(wide?.rows.other_bills?.paise).toBe(wholeRupees(spread(620_000)));
       expect(wide?.rows.food_packing?.paise).toBe(wholeRupees(spread(3_100_000)));
       expect(wide?.rows.dine_in_sales?.paise).toBe(wholeRupees(spread(1_550_000)));
-      expect(priced.pnl.inputs.every((item) => item.state === "added")).toBe(true);
+      // Every input but interest & income tax (only Net profit needs it) is entered.
+      expect(
+        priced.pnl.inputs
+          .filter((item) => item.key !== "interest_tax")
+          .every((item) => item.state === "added"),
+      ).toBe(true);
+      expect(wide?.rows.net_profit?.state).toBe("not-complete");
+      expect(wide?.rows.net_profit?.needs).toEqual(["interest_tax"]);
       const money = wide?.rows.money_to_bank;
       if (money?.paise != null) {
         expect(wide?.rows.profit?.paise).toBe(
