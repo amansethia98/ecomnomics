@@ -85,7 +85,7 @@ export function CycleDetail({
     },
     { key: "refunds", label: t`Complaint refunds`, value: minus(cycle.refundsPaise) },
     ...(cycle.adsPaise == null
-      ? [{ key: "ads", label: t`Ads taken`, value: "—", kind: "dim" as const }]
+      ? [{ key: "ads", label: t`Ads taken`, value: t`Not in file yet`, kind: "dim" as const }]
       : cycle.adLines.map((line, index) => ({
           key: "ad-" + index,
           label: t`Ads taken · ${line.label}`,

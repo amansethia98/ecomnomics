@@ -33,6 +33,11 @@ export const PayoutBankRowSchema = z.object({
   workedOut: z.boolean(),
   /** Last 4 characters of the bank reference, when the file has one. */
   refLast4: z.string().nullable(),
+  /**
+   * Worked out, and the file has no ad line for the cycle yet: `paise` is before the ad charge,
+   * so the row shows "Not in file yet" and stays out of the total. A real ₹0 line is not missing.
+   */
+  adLineMissing: z.boolean().optional(),
 });
 export type PayoutBankRow = z.infer<typeof PayoutBankRowSchema>;
 
@@ -43,6 +48,8 @@ export const PayoutDueRowSchema = z.object({
   cycleTo: IsoDate,
   outletName: z.string(),
   paise: z.number(),
+  /** The file has no ad line for the cycle yet: `paise` is before the ad charge ("Not in file yet"). */
+  adLineMissing: z.boolean().optional(),
 });
 export type PayoutDueRow = z.infer<typeof PayoutDueRowSchema>;
 
@@ -277,5 +284,9 @@ export function bankRowsFor(
     .filter((row) => apps.includes(row.app))
     .sort((a, b) => b.date.localeCompare(a.date) || a.app.localeCompare(b.app));
   const due = bank.due.filter((row) => apps.includes(row.app));
-  return { rows, due, totalPaise: rows.reduce((sum, row) => sum + row.paise, 0) };
+  return {
+    rows,
+    due,
+    totalPaise: rows.reduce((sum, row) => sum + (row.adLineMissing ? 0 : row.paise), 0),
+  };
 }

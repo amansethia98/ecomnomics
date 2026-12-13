@@ -304,3 +304,187 @@ describe("estimatePayouts discounts (daily-discount base)", () => {
     }
   });
 });
+
+describe("a cycle with orders but no ad line yet (worked out from daily ad spend)", () => {
+  // Made-up figures only. Weeks of 5 Oct – 2 Nov carry an ad line of 1.18 × the daily spend of
+  // 1,000 a day. The week of 9 Nov has orders (it's in the payout file) but its ad line isn't in yet.
+  type AdCase = {
+    app?: PayoutEstimateApp;
+    /** Earlier weeks that have an ad line (default: all five). */
+    lineWeeks?: readonly string[];
+    /** The 9 Nov week's ad line: null = not in the file yet. */
+    pendingLine?: number | null;
+    /** Daily ad spend on the 9 Nov week's days (default 1,000). */
+    pendingSpend?: number;
+    outletId?: string;
+  };
+  const WEEK_ADS = 7 * 1_180;
+
+  function adCase(setup: AdCase = {}) {
+    const app = setup.app ?? "zomato";
+    const outletId = setup.outletId ?? "o1";
+    const lineWeeks = setup.lineWeeks ?? WEEKS;
+    const pendingLine = setup.pendingLine === undefined ? null : setup.pendingLine;
+    const settledWeeks = [...WEEKS, PENDING];
+    const cycles: PayoutCycleSpan[] = settledWeeks.map((from) => {
+      const line = from === PENDING ? pendingLine : lineWeeks.includes(from) ? WEEK_ADS : null;
+      return {
+        outletId,
+        platform: app,
+        cycleId: `${outletId}-${from}`,
+        from,
+        toInclusive: addIsoDays(from, 6),
+        adsPaise: line ?? 0,
+        hasAdLine: line != null,
+        hasOrders: true,
+      };
+    });
+    const orders: PayoutDayRow[] = settledWeeks.flatMap((week) =>
+      days(week, 7).map((date) => ({
+        outletId,
+        platform: app,
+        date,
+        cycleId: `${outletId}-${week}`,
+        netPayoutPaise: 6_000,
+        orderValuePaise: 9_000,
+        chargesPaise: 1_500,
+        refundsPaise: 70,
+        cancelledPayoutPaise: 20,
+      })),
+    );
+    const base: PayoutBaseFact[] = days(WEEKS[0] ?? "", 70).map((date) => ({
+      outletId,
+      platform: app,
+      date,
+      salesPaise: 10_000,
+      adSpendPaise:
+        date >= PENDING && date <= addIsoDays(PENDING, 6) ? (setup.pendingSpend ?? 1_000) : 1_000,
+    }));
+    return { app, outletId, cycles, orders, base };
+  }
+
+  function estimate(
+    cases: ReturnType<typeof adCase>[],
+    current: readonly string[],
+    compare: readonly string[] | null = null,
+  ) {
+    const apps = [...new Set(cases.map((item) => item.app))];
+    const outlets = [...new Set(cases.map((item) => item.outletId))];
+    return estimatePayouts({
+      apps,
+      outlets: outlets.map((id, index) => ({ id, name: `Outlet ${index + 1}` })),
+      spans: cases.map((item) => ({
+        outletId: item.outletId,
+        platform: item.app,
+        first: WEEKS[0] ?? "",
+        latest: "2026-12-31",
+      })),
+      base: cases.flatMap((item) => item.base),
+      cycles: cases.flatMap((item) => item.cycles),
+      orders: cases.flatMap((item) => item.orders),
+      current,
+      compare,
+      passList: staticPassList(new Map(), STARTING_PASS_TABLE),
+    });
+  }
+  const blockOf = (
+    result: ReturnType<typeof estimatePayouts>,
+    app: PayoutEstimateApp = "zomato",
+  ) => {
+    const block = result.blocks.get(app);
+    if (!block) throw new Error("no block");
+    return block;
+  };
+
+  it("works its ad charge out as spend × the earlier cycles' ratio, on the estimated side", () => {
+    const block = blockOf(estimate([adCase()], days(PENDING, 7)));
+    expect(block.current.ads).toEqual({ confirmed: 0, estimated: WEEK_ADS });
+    expect(block.current.net_payout).toEqual({ confirmed: 7 * 6_000, estimated: -WEEK_ADS });
+    // The orders are in the file: order value, charges and refunds stay confirmed.
+    expect(block.current.order_value).toEqual({ confirmed: 7 * 9_000, estimated: 0 });
+    expect(block.current.platform_charges).toEqual({ confirmed: 7 * 1_500, estimated: 0 });
+    expect(block.estimatedDays).toBe(0);
+    expect(block.adsEstimatedCycles).toEqual([{ from: PENDING, to: "2026-11-15", ratio: 1.18 }]);
+    expect(block.adsMissingCycles).toBeUndefined();
+  });
+
+  it("leaves that cycle out of the ad ratio, so later estimated days keep 1.18", () => {
+    const later = days("2026-11-16", 7);
+    const block = blockOf(estimate([adCase()], later));
+    expect(block.estimatedDays).toBe(7);
+    expect(block.current.ads.estimated).toBe(7 * 1_180);
+    expect(block.current.net_payout.estimated).toBe(7 * (6_000 - 1_180));
+    // The cycle itself is not in the range, so no line about it.
+    expect(block.adsEstimatedCycles).toBeUndefined();
+  });
+
+  it("uses the real ad line as soon as it is in the file", () => {
+    const block = blockOf(estimate([adCase({ pendingLine: 9_100 })], days(PENDING, 7)));
+    expect(block.current.ads).toEqual({ confirmed: 9_100, estimated: 0 });
+    expect(block.current.net_payout).toEqual({ confirmed: 7 * 6_000 - 9_100, estimated: 0 });
+    expect(block.adsEstimatedCycles).toBeUndefined();
+  });
+
+  it("keeps a real ₹0 ad line at ₹0, with nothing marked", () => {
+    const block = blockOf(estimate([adCase({ pendingLine: 0 })], days(PENDING, 7)));
+    expect(block.current.ads).toEqual({ confirmed: 0, estimated: 0 });
+    expect(block.current.net_payout).toEqual({ confirmed: 7 * 6_000, estimated: 0 });
+    expect(block.adsEstimatedCycles).toBeUndefined();
+    expect(block.adsMissingCycles).toBeUndefined();
+  });
+
+  it("changes nothing when the daily report shows no ad spend on the cycle's days", () => {
+    const block = blockOf(estimate([adCase({ pendingSpend: 0 })], days(PENDING, 7)));
+    expect(block.current.ads).toEqual({ confirmed: 0, estimated: 0 });
+    expect(block.current.net_payout).toEqual({ confirmed: 7 * 6_000, estimated: 0 });
+    expect(block.adsEstimatedCycles).toBeUndefined();
+    expect(block.adsMissingCycles).toBeUndefined();
+  });
+
+  it("marks the cycle missing (Not in yet) when fewer than 2 earlier cycles have an ad line", () => {
+    const block = blockOf(estimate([adCase({ lineWeeks: ["2026-11-02"] })], days(PENDING, 7)));
+    expect(block.current.ads).toEqual({ confirmed: 0, estimated: 0 });
+    expect(block.adsEstimatedCycles).toBeUndefined();
+    expect(block.adsMissingCycles).toEqual([{ from: PENDING, to: "2026-11-15" }]);
+  });
+
+  it("only uses earlier cycles, the last four with an ad line", () => {
+    // 5 Oct paid a much higher ad charge; it is the fifth-newest line, so it is left out.
+    const item = adCase();
+    item.cycles = item.cycles.map((cycle) =>
+      cycle.from === WEEKS[0] ? { ...cycle, adsPaise: 7 * 5_000 } : cycle,
+    );
+    expect(blockOf(estimate([item], days(PENDING, 7))).current.ads.estimated).toBe(WEEK_ADS);
+  });
+
+  it("works the same for a second outlet: only the outlet without a line is estimated", () => {
+    const result = estimate(
+      [adCase({ outletId: "o1" }), adCase({ outletId: "o2", pendingLine: 8_000 })],
+      days(PENDING, 7),
+    );
+    const block = blockOf(result);
+    expect(block.current.ads).toEqual({ confirmed: 8_000, estimated: WEEK_ADS });
+    expect(block.adsEstimatedCycles).toEqual([{ from: PENDING, to: "2026-11-15", ratio: 1.18 }]);
+  });
+
+  it("works for any app with daily ad spend, and follows that app's pass list", () => {
+    const block = blockOf(estimate([adCase({ app: "swiggy" })], days(PENDING, 7)), "swiggy");
+    expect(block.current.ads).toEqual({ confirmed: 0, estimated: WEEK_ADS });
+    expect(block.adsEstimatedCycles).toEqual([{ from: PENDING, to: "2026-11-15", ratio: 1.18 }]);
+    // Swiggy fails Net Payout and Ads in the starting table; Order Value is untouched.
+    expect(block.passes).toMatchObject({ net_payout: false, ads: false, order_value: true });
+  });
+
+  it("flags the comparison side when it holds such a cycle", () => {
+    const block = blockOf(estimate([adCase()], days("2026-11-16", 7), days(PENDING, 7)));
+    expect(block.previousAdsEstimated).toBe(true);
+    expect(block.previous?.ads).toEqual({ confirmed: 0, estimated: WEEK_ADS });
+  });
+
+  it("treats a cycle with no flag as having a line when its ads are above 0 (older callers)", () => {
+    const item = adCase();
+    item.cycles = item.cycles.map(({ hasAdLine: _flag, ...cycle }) => cycle);
+    const block = blockOf(estimate([item], days(PENDING, 7)));
+    expect(block.adsEstimatedCycles).toEqual([{ from: PENDING, to: "2026-11-15", ratio: 1.18 }]);
+  });
+});

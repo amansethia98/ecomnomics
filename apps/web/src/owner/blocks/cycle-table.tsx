@@ -181,7 +181,9 @@ export function CycleTable({
                 <td>{pctText(cycle.chargesPaise, cycle.orderValuePaise)}</td>
                 <td>
                   {cycle.adsPaise == null ? (
-                    <span className="dim">—</span>
+                    <span className="dim" data-ad-line="missing">
+                      {t`Not in file yet`}
+                    </span>
                   ) : (
                     payoutRupees(cycle.adsPaise)
                   )}

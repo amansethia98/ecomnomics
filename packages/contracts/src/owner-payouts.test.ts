@@ -240,3 +240,25 @@ describe("bankRowsFor", () => {
     expect(bankRowsFor(bank, ["swiggy"]).totalPaise).toBe(50);
   });
 });
+
+describe("bankRowsFor: a worked-out payment whose ad line isn't in yet", () => {
+  it("leaves it out of the total", () => {
+    const row = {
+      date: "2026-12-02",
+      app: "zomato" as const,
+      cycleFrom: "2026-11-23",
+      cycleTo: "2026-11-29",
+      outletName: "Outlet 1",
+      paise: 500_000,
+      workedOut: true,
+      refLast4: null,
+    };
+    const bank = {
+      from: "2026-12-01",
+      toInclusive: "2026-12-07",
+      due: [],
+      rows: [row, { ...row, date: "2026-12-03", paise: 200_000, adLineMissing: true }],
+    };
+    expect(bankRowsFor(bank, ["zomato"]).totalPaise).toBe(500_000);
+  });
+});

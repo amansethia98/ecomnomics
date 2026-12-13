@@ -25,6 +25,7 @@ import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
 import type { PayoutFace } from "../blocks/payout-estimate";
 import {
+  adChargeNotes,
   carryoverSentence,
   PayoutMetric,
   PayoutSecondLine,
@@ -246,7 +247,7 @@ export function PayoutsScreen({
             <DataCallout
               apps={apps}
               showPayoutWeek
-              notes={live ? [data.lagNote, data.note] : []}
+              notes={[...(live ? [data.lagNote, data.note] : []), ...adChargeNotes(platforms)]}
               reserveLines={PAYOUTS_CALLOUT_LINES}
               reserveLinesNarrow={PAYOUTS_CALLOUT_LINES_NARROW}
             />
@@ -359,9 +360,20 @@ export function PayoutsScreen({
                           {formatOwnerDateRange(row.cycleFrom, row.cycleTo, "never")}
                           {multiOutlet ? " · " + row.outletName : ""}
                         </span>
-                        <span className="a">
-                          {payoutRupees(row.paise)} <span className="est-tag">Due</span>
-                        </span>
+                        {row.adLineMissing ? (
+                          <span
+                            className="a"
+                            data-ad-line="missing"
+                            title={`The ad charge for this week isn't in the payout file yet, so the amount due isn't known. Before the ad charge: ${payoutRupees(row.paise)}.`}
+                          >
+                            <span className="nyi">Not in file yet</span>{" "}
+                            <span className="est-tag">Due</span>
+                          </span>
+                        ) : (
+                          <span className="a">
+                            {payoutRupees(row.paise)} <span className="est-tag">Due</span>
+                          </span>
+                        )}
                       </div>
                     ))}
                     <div className="po-brow po-btotal" data-bank-row="total">
@@ -562,10 +574,20 @@ function BankRow({ row, outlet }: { row: PayoutBankRow; outlet: boolean }) {
         {outlet ? " · " + row.outletName : ""}
         {row.refLast4 ? " · ref ••" + row.refLast4 : ""}
       </span>
-      <span className="a">
-        {payoutRupees(row.paise)}
-        {row.workedOut ? <span className="est-tag">Worked out</span> : null}
-      </span>
+      {row.adLineMissing ? (
+        <span
+          className="a"
+          data-ad-line="missing"
+          title={`The file has no paid amount and no ad charge for this week yet, so the payment can't be worked out. Before the ad charge: ${payoutRupees(row.paise)}.`}
+        >
+          <span className="nyi">Not in file yet</span>
+        </span>
+      ) : (
+        <span className="a">
+          {payoutRupees(row.paise)}
+          {row.workedOut ? <span className="est-tag">Worked out</span> : null}
+        </span>
+      )}
     </div>
   );
 }

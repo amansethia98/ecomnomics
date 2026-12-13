@@ -5,6 +5,7 @@
  * (Payouts, Charges, Refunds, P&L…) reuse the same function.
  */
 import type {
+  PayoutAdEstimate,
   PayoutAnyPart,
   PayoutCarryover,
   PayoutEstimateApp,
@@ -16,6 +17,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   addIsoDays,
+  PAYOUT_AD_METRICS,
   PAYOUT_CARRYOVER_MIN_PAISE,
   PAYOUT_CHARGE_PARTS,
   PAYOUT_PASS_METRICS,
@@ -62,6 +64,11 @@ export type PayoutCycleSpan = {
   from: string;
   toInclusive: string;
   adsPaise: number;
+  /**
+   * The file has an ad line for the cycle (a real ₹0 counts). False: none yet, so adsPaise is 0
+   * only for want of a line. Missing (older callers): taken as adsPaise > 0.
+   */
+  hasAdLine?: boolean;
   hasOrders: boolean;
   /** What the app actually paid for the cycle (bank amount). Null when the file doesn't say. */
   paidPaise?: number | null;
@@ -143,9 +150,21 @@ type Model = {
   weeks: number;
   /** Settled cycles paid more or less than their order rows minus their ad invoices. */
   carryovers: PayoutCarryover[];
+  /** Per day: the worked-out ad charge of a cycle with orders but no ad line yet (estimated side). */
+  adsEstimated: Map<string, number>;
+  /** Per day: the cycle's ad charge is missing and can't be worked out (too few earlier ad lines). */
+  adsMissing: Set<string>;
+  /** Those cycles, oldest first. */
+  adCycles: { from: string; to: string; ratio: number | null }[];
 };
 
-type DayValue = { kind: "actual" | "estimate"; parts: DayParts } | null;
+type DayValue = {
+  kind: "actual" | "estimate";
+  parts: DayParts;
+  /** A settled day whose cycle's ad charge is worked out: added to ads, taken off net (estimated side). */
+  estimatedAds?: number;
+  adsMissing?: boolean;
+} | null;
 
 const PARTS: readonly PayoutEstimatePart[] = [
   "net_payout",
@@ -196,10 +215,47 @@ function buildModel(
   const settledCycles = cycles
     .filter((cycle) => cycle.hasOrders)
     .sort((a, b) => a.from.localeCompare(b.from));
+  // A cycle with orders but no ad line yet, while the daily report shows ad spend on its days: its
+  // ad charge is worked out as spend × (Σ ad charge ÷ Σ daily spend) of the earlier cycles of this
+  // outlet and app that have an ad line (the last `trailingWeeks` of them). Earlier cycles only, so
+  // a past range reads the same whenever it is opened. With fewer than `minWeeks` such cycles the
+  // charge is missing (shown as Not in yet), never an unmarked ₹0. A real line (even ₹0) replaces it.
+  const hasLine = (cycle: PayoutCycleSpan) => cycle.hasAdLine ?? cycle.adsPaise > 0;
+  const spendOf = (cycle: PayoutCycleSpan) =>
+    daysOf(cycle.from, cycle.toInclusive).reduce(
+      (sum, day) => sum + Math.max(0, base.get(day)?.adSpendPaise ?? 0),
+      0,
+    );
+  const adsEstimated = new Map<string, number>();
+  const adsMissing = new Set<string>();
+  const adCycles: Model["adCycles"] = [];
+  const noLineIds = new Set<string>();
+  settledCycles.forEach((cycle, index) => {
+    if (hasLine(cycle)) return;
+    const spend = spendOf(cycle);
+    if (spend <= 0) return;
+    noLineIds.add(cycle.cycleId);
+    const days = daysOf(cycle.from, cycle.toInclusive);
+    const earlier = settledCycles
+      .slice(0, index)
+      .filter((item) => hasLine(item) && spendOf(item) > 0)
+      .slice(-trailingWeeks);
+    const earlierSpend = earlier.reduce((sum, item) => sum + spendOf(item), 0);
+    if (earlier.length < minWeeks || earlierSpend <= 0) {
+      for (const day of days) adsMissing.add(day);
+      adCycles.push({ from: cycle.from, to: cycle.toInclusive, ratio: null });
+      return;
+    }
+    const ratio = earlier.reduce((sum, item) => sum + item.adsPaise, 0) / earlierSpend;
+    const perDay = Math.round(ratio * spend) / days.length;
+    for (const day of days) adsEstimated.set(day, (adsEstimated.get(day) ?? 0) + perDay);
+    adCycles.push({ from: cycle.from, to: cycle.toInclusive, ratio });
+  });
   const settled = new Map<string, DayParts>();
   for (const cycle of settledCycles) {
     const days = daysOf(cycle.from, cycle.toInclusive);
-    const adsPerDay = days.length > 0 ? cycle.adsPaise / days.length : 0;
+    const adsPerDay =
+      days.length > 0 && !noLineIds.has(cycle.cycleId) ? cycle.adsPaise / days.length : 0;
     for (const day of days) {
       const parts = settled.get(day) ?? emptyDay();
       parts.ads += adsPerDay;
@@ -238,8 +294,18 @@ function buildModel(
   let ratios: Ratios | null = null;
   if (trailing.length >= minWeeks) {
     const days = trailing.flatMap((cycle) => daysOf(cycle.from, cycle.toInclusive));
-    let baseSum = 0;
+    // The ad ratio leaves out cycles whose ad line isn't in yet (their ads are worked out, or missing).
+    const adDays = trailing
+      .filter((cycle) => !noLineIds.has(cycle.cycleId))
+      .flatMap((cycle) => daysOf(cycle.from, cycle.toInclusive));
+    let adSum = 0;
     let spendSum = 0;
+    for (const day of adDays) {
+      if (!settled.has(day)) continue;
+      spendSum += base.get(day)?.adSpendPaise ?? 0;
+      adSum += settled.get(day)?.ads ?? 0;
+    }
+    let baseSum = 0;
     let dailyDiscountSum = 0;
     let payoutDiscountSum = 0;
     const sums = emptyDay();
@@ -247,8 +313,6 @@ function buildModel(
       const parts = settled.get(day);
       if (!parts) continue;
       const fact = base.get(day);
-      spendSum += fact?.adSpendPaise ?? 0;
-      sums.ads += parts.ads;
       if (fact?.discountPaise != null) {
         dailyDiscountSum += fact.discountPaise;
         payoutDiscountSum += parts.discounts;
@@ -274,8 +338,8 @@ function buildModel(
         taxes: sums.taxes / baseSum,
         tds_tcs: sums.tds_tcs / baseSum,
         ads: adsByDay
-          ? { kind: "per_spend", value: sums.ads / spendSum }
-          : { kind: "per_day", value: days.length > 0 ? sums.ads / days.length : 0 },
+          ? { kind: "per_spend", value: adSum / spendSum }
+          : { kind: "per_day", value: adDays.length > 0 ? adSum / adDays.length : 0 },
       };
     }
   }
@@ -288,6 +352,9 @@ function buildModel(
     ratios,
     weeks: ratios ? trailing.length : 0,
     carryovers,
+    adsEstimated,
+    adsMissing,
+    adCycles,
   };
 }
 
@@ -311,7 +378,15 @@ function dayValue(
   maxLagDays: number,
 ): DayValue {
   const actual = model.settled.get(day);
-  if (actual) return { kind: "actual", parts: actual };
+  if (actual) {
+    const estimatedAds = model.adsEstimated.get(day);
+    return {
+      kind: "actual",
+      parts: actual,
+      ...(estimatedAds != null ? { estimatedAds } : {}),
+      ...(model.adsMissing.has(day) ? { adsMissing: true } : {}),
+    };
+  }
   const { ratios, firstSettled, lastSettled } = model;
   if (!ratios || !firstSettled || !lastSettled) return null;
   if (day < firstSettled || day > addIsoDays(lastSettled, maxLagDays)) return null;
@@ -344,6 +419,46 @@ function dayValue(
       ads,
       discounts: Math.round(ratios.discounts * (fact.discountPaise ?? 0)),
     },
+  };
+}
+
+/** The shown cycles whose ad charge is worked out or missing, per app (one entry per span and ratio). */
+function adCycleFields(
+  models: readonly Model[],
+  shown: ReadonlySet<string>,
+  flags: { previousEstimated: boolean; previousMissing: boolean },
+  compare: boolean,
+): Pick<
+  PayoutEstimateBlock,
+  "adsEstimatedCycles" | "adsMissingCycles" | "previousAdsEstimated" | "previousAdsMissing"
+> {
+  const estimated = new Map<string, PayoutAdEstimate>();
+  const missing = new Map<string, { from: string; to: string }>();
+  for (const model of models) {
+    for (const cycle of model.adCycles) {
+      const inRange = daysOf(cycle.from, cycle.to).some((day) =>
+        shown.has(`${key(model.outletId, model.app)}|${day}`),
+      );
+      if (!inRange) continue;
+      if (cycle.ratio == null) {
+        missing.set(`${cycle.from}|${cycle.to}`, { from: cycle.from, to: cycle.to });
+      } else {
+        const ratio = Math.round(cycle.ratio * 10000) / 10000;
+        estimated.set(`${cycle.from}|${cycle.to}|${ratio}`, {
+          from: cycle.from,
+          to: cycle.to,
+          ratio,
+        });
+      }
+    }
+  }
+  const byFrom = <T extends { from: string }>(list: T[]) =>
+    list.sort((a, b) => a.from.localeCompare(b.from));
+  return {
+    ...(estimated.size > 0 ? { adsEstimatedCycles: byFrom([...estimated.values()]) } : {}),
+    ...(missing.size > 0 ? { adsMissingCycles: byFrom([...missing.values()]) } : {}),
+    ...(compare && flags.previousEstimated ? { previousAdsEstimated: true } : {}),
+    ...(compare && flags.previousMissing ? { previousAdsMissing: true } : {}),
   };
 }
 
@@ -486,10 +601,14 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
     const estimatedDays = new Set<string>();
     const previousEstimated = new Set<string>();
     const estimatingModels = new Set<Model>();
+    const adEstimatingModels = new Set<Model>();
+    const adCycleDays = { current: new Set<string>(), previous: new Set<string>() };
+    const adFlags = { previousEstimated: false, previousMissing: false };
     const add = (
       target: PayoutParts,
       days: readonly string[],
       onDay: (model: Model, day: string, kind: "actual" | "estimate") => void,
+      which: "current" | "previous",
     ) => {
       for (const day of days) {
         for (const model of appModels) {
@@ -502,27 +621,56 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
             split[side] += value.parts[part];
             target[part] = split;
           }
+          if (value.estimatedAds != null) {
+            // The day's orders are settled; only its cycle's ad charge is worked out.
+            target.ads.estimated += value.estimatedAds;
+            target.net_payout.estimated -= value.estimatedAds;
+          }
+          if (value.estimatedAds != null || value.adsMissing) {
+            adCycleDays[which].add(`${key(model.outletId, model.app)}|${day}`);
+            if (which === "current" && value.estimatedAds != null) adEstimatingModels.add(model);
+            if (which === "previous") {
+              if (value.estimatedAds != null) adFlags.previousEstimated = true;
+              if (value.adsMissing) adFlags.previousMissing = true;
+            }
+          }
           onDay(model, day, value.kind);
         }
       }
     };
-    add(current, keptCurrent, (model, day, kind) => {
-      if (kind === "actual") confirmedDays.add(day);
-      else {
-        estimatedDays.add(day);
-        estimatingModels.add(model);
-      }
-    });
+    add(
+      current,
+      keptCurrent,
+      (model, day, kind) => {
+        if (kind === "actual") confirmedDays.add(day);
+        else {
+          estimatedDays.add(day);
+          estimatingModels.add(model);
+        }
+      },
+      "current",
+    );
     if (input.compare) {
-      add(previous, keptCompare, (_model, day, kind) => {
-        if (kind === "estimate") previousEstimated.add(day);
-      });
+      add(
+        previous,
+        keptCompare,
+        (_model, day, kind) => {
+          if (kind === "estimate") previousEstimated.add(day);
+        },
+        "previous",
+      );
     }
     const passes = Object.fromEntries(
       [...PAYOUT_PASS_METRICS, ...(chargeParts ? PAYOUT_CHARGE_PARTS : [])].map(
         (metric: PayoutPassMetric) => [
           metric,
-          [...estimatingModels].every((model) => input.passList(model.outletId, app, metric)),
+          [
+            ...estimatingModels,
+            // A worked-out ad charge moves Net Payout, Payout % and Ads only.
+            ...((PAYOUT_AD_METRICS as readonly string[]).includes(metric)
+              ? adEstimatingModels
+              : []),
+          ].every((model) => input.passList(model.outletId, app, metric)),
         ],
       ),
     ) as PayoutEstimateBlock["passes"];
@@ -564,6 +712,7 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
           : null,
       previousEstimatedDays: previousEstimated.size,
       leftOutOutlets: leftOut.get(app) ?? [],
+      ...adCycleFields(appModels, adCycleDays.current, adFlags, Boolean(input.compare)),
     });
   }
   // Chart days: each app-day on its own. A day where an included outlet should report but

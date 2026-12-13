@@ -95,3 +95,15 @@ it("adds an Outlet column at 3 outlets and pages a long list at 25", () => {
   const many = render(<ChargesFixtureScreen fixture={{ outlets: 25 }} />);
   expect(many.textContent).toMatch(/Show all \([0-9]+\)/);
 });
+
+it("shows Not in file yet in the Ads column for a cycle with no ad line, and a real amount otherwise", () => {
+  const host = render(<ChargesFixtureScreen fixture={{ outlets: 1 }} />);
+  const missing = host.querySelectorAll("[data-ad-line=missing]");
+  expect(missing.length).toBeGreaterThan(0);
+  for (const cell of missing) expect(cell.textContent).toBe("Not in file yet");
+  // Each missing cell is a cycle with no ad line yet (adsPaise null), never a ₹0 or a dash.
+  const rows = [...host.querySelectorAll("[data-testid=charges-cycles] tbody tr")];
+  const withMissing = rows.filter((row) => row.querySelector("[data-ad-line=missing]"));
+  expect(withMissing.length).toBe(missing.length);
+  for (const row of rows) expect(row.textContent).not.toContain("—₹");
+});

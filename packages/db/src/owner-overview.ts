@@ -377,6 +377,7 @@ export async function loadOverview<T>(
     from: cycle.from,
     toInclusive: cycle.toInclusive,
     adsPaise: adsPaiseFrom(cycle.adSpendPaise, adjustmentsBy.get(cycleKey(cycle)) ?? []) ?? 0,
+    hasAdLine: adsPaiseFrom(cycle.adSpendPaise, adjustmentsBy.get(cycleKey(cycle)) ?? []) != null,
     hasOrders: withOrders.has(cycleKey(cycle)),
     paidPaise: cycle.paidAmountPaise,
     orderNetPaise: orderNetBy.get(cycleKey(cycle)) ?? 0,
