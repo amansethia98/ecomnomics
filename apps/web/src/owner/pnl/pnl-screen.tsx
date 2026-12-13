@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerDatePreset, PnlCell, PnlData } from "@rakazo/contracts";
 import { comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import type { ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChipsRow } from "../blocks/chips-row";
 import { DataCallout } from "../blocks/data-callout";
 import { OutletPicker } from "../blocks/outlet-picker";
@@ -132,6 +133,35 @@ function CardView({
           ? `${CARD_HELP[cardKey]} ${needsText(cell.needs)?.tip ?? ""}`
           : CARD_HELP[cardKey]}
       </InfoTooltip>
+    </div>
+  );
+}
+
+/**
+ * Slides between heights over about 200ms, as the data callout above it does, so the paid-days line
+ * coming or going moves the cards smoothly together with the callout instead of jumping.
+ */
+function SlideBox({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const next = node.getBoundingClientRect().height;
+    const prev = lastHeight.current;
+    lastHeight.current = next;
+    if (prev == null || Math.abs(prev - next) < 0.5) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (typeof node.animate !== "function") return;
+    for (const running of node.getAnimations()) running.cancel();
+    node.animate([{ height: `${prev}px` }, { height: `${next}px` }], {
+      duration: 200,
+      easing: "ease-out",
+    });
+  });
+  return (
+    <div ref={ref} className="pnl-slide">
+      {children}
     </div>
   );
 }
@@ -296,14 +326,16 @@ export function PnlScreen({
                 leftOutNote,
               ]}
             />
-            {pnl.paidDays ? (
-              <p className="pnl-paid" data-testid="pnl-paid-days">
-                {t`Every day from ${formatOwnerDateRange(pnl.paidDays.from, pnl.paidDays.toInclusive, "never")} is paid on both apps.`}{" "}
-                <button type="button" className="pnl-linkbtn" onClick={showPaidDays}>
-                  {t`See the exact P&L for those days ›`}
-                </button>
-              </p>
-            ) : null}
+            <SlideBox>
+              {pnl.paidDays ? (
+                <p className="pnl-paid" data-testid="pnl-paid-days">
+                  {t`Every day from ${formatOwnerDateRange(pnl.paidDays.from, pnl.paidDays.toInclusive, "never")} is paid on both apps.`}{" "}
+                  <button type="button" className="pnl-linkbtn" onClick={showPaidDays}>
+                    {t`See the exact P&L for those days ›`}
+                  </button>
+                </p>
+              ) : null}
+            </SlideBox>
             {live?.loading ? (
               <p className="sr-only" data-testid="pnl-updating" aria-live="polite">
                 {t`Updating figures…`}
