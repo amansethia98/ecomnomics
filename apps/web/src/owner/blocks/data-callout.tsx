@@ -117,10 +117,6 @@ export function DataCallout({
   /** Extra plain lines, e.g. days left out of both periods. Empty strings are skipped. */
   notes?: readonly (string | undefined)[];
 }) {
-  // No app yet (a filter change waiting for its figures): keep the space, say nothing.
-  if (apps.length === 0 && reserveLines === 0) return null;
-  const { metricsLine, payoutLine } = buildDataCallout(apps);
-  const extra = notes.filter((note): note is string => Boolean(note));
   const ref = useRef<HTMLDivElement>(null);
   const held = useRef({ width: 0, height: 0 });
   const [fitHeight, setFitHeight] = useState<number | null>(null);
@@ -163,6 +159,10 @@ export function DataCallout({
     // fitKey stands for fitLines.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey, fitLines === undefined]);
+  // No app yet (a filter change waiting for its figures): keep the space, say nothing.
+  if (apps.length === 0 && reserveLines === 0) return null;
+  const { metricsLine, payoutLine } = buildDataCallout(apps);
+  const extra = notes.filter((note): note is string => Boolean(note));
   const style = {
     "--callout-lines": reserveLines,
     "--callout-lines-narrow": reserveLinesNarrow ?? reserveLines,

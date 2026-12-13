@@ -89,8 +89,8 @@ it("never shows demo figures when the read fails, and retries on request", async
   await act(async () => {
     button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  // Each try also reads the other ranges once, so the callout can keep room for their lines.
-  expect(fetchMock).toHaveBeenCalledTimes(2 * (1 + 7));
+  // A failed read shows no page, so the other ranges (for the callout's room) are not read.
+  expect(fetchMock).toHaveBeenCalledTimes(2);
 });
 
 it("shows the live figures once and asks the API only for the restaurant it opened", async () => {

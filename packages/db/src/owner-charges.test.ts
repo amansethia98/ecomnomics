@@ -297,7 +297,11 @@ describe("Charges cycle with no ad line yet", () => {
   });
 
   it("takes nothing off when the daily report shows no ad spend, and leaves a cycle with a line alone", () => {
-    const [noSpend] = assembleChargeCycles({ outlets, cycles: [pending()], cycleAdCharges: new Map() });
+    const [noSpend] = assembleChargeCycles({
+      outlets,
+      cycles: [pending()],
+      cycleAdCharges: new Map(),
+    });
     expect(noSpend).toMatchObject({ adLineMissing: true, estimatedAdsPaise: 0 });
     const [lined] = assembleChargeCycles({ outlets, cycles: [cycle({ cycleId: "a" })] });
     expect(lined?.adLineMissing).toBeUndefined();

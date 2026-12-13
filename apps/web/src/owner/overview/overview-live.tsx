@@ -116,11 +116,14 @@ export function LiveOverview({
   // The callout keeps room for every line any range can show (same apps, outlets and compare),
   // so changing the range never moves the page under it.
   const scopeKey = overviewQueryString({ ...query, preset: "last_7", custom: undefined });
+  // Starts only once the page's own figures are in, so the page's read stays its first request.
+  const pageReady = state.kind === "ready";
   const [reserve, setReserve] = useState<{ scope: string; answers: OverviewData[] } | null>(null);
   const customKey = query.preset === "custom" && query.custom ? overviewQueryString(query) : "";
   useEffect(() => {
     // `attempt` retries with the page.
     void attempt;
+    if (!pageReady) return;
     const controller = new AbortController();
     const headers = new Headers();
     if (readOnly) headers.set("x-owner-view", "readonly");
@@ -156,7 +159,7 @@ export function LiveOverview({
           setReserve({ scope: scopeKey + "|" + customKey, answers: [] });
       });
     return () => controller.abort();
-  }, [restaurantId, readOnly, scopeKey, customKey, attempt]);
+  }, [restaurantId, readOnly, scopeKey, customKey, attempt, pageReady]);
 
   if (state.kind === "off") return <>{fallback}</>;
   const inChrome = (node: ReactNode) =>
