@@ -34,7 +34,7 @@ import type {
 import { OverviewSidebar } from "../overview/overview-screen";
 import type { PnlFixtureOptions, PnlFixtureQuery } from "./pnl-fixture";
 import { pnlFixture } from "./pnl-fixture";
-import { checkLine, needsText, STATEMENT_SECTIONS } from "./pnl-model";
+import { appLagNotes, checkLine, needsText, STATEMENT_SECTIONS } from "./pnl-model";
 import "./pnl.css";
 import { StatementTable } from "./statement-table";
 
@@ -236,6 +236,8 @@ export function PnlScreen({
   const leftOutNote =
     leftOut.length > 0 ? t`${leftOut.join(", ")}: no payout files yet, not included.` : undefined;
   const lagLines = pnl.lagging.map((item) => item.line);
+  // Built from the answer, not the shared server line (which says an app is "left out" here).
+  const missingLines = appLagNotes(data.platforms, pnl.columns, pnl.toInclusive);
   const check = checkLine(columns);
   const anyEstimated = columns.some((column) =>
     Object.values(column.rows).some((cell) => cell.state === "estimated"),
@@ -320,8 +322,9 @@ export function PnlScreen({
               apps={apps}
               showPayoutWeek
               notes={[
-                ...(live ? [data.lagNote, data.note] : []),
+                ...(live ? [data.note] : []),
                 ...adChargeNotes(data.platforms),
+                ...missingLines,
                 ...lagLines,
                 leftOutNote,
               ]}

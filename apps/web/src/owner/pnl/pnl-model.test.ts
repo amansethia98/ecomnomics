@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { pnlFixture } from "./pnl-fixture";
-import { checkLine, needsText, STATEMENT_SECTIONS, signedRupees } from "./pnl-model";
+import { appLagNotes, checkLine, needsText, STATEMENT_SECTIONS, signedRupees } from "./pnl-model";
 
 it("signs a deduction with a minus and a plus line with a plus, and never signs a zero", () => {
   expect(signedRupees("minus", 29_000)).toBe("−₹290");
@@ -55,4 +55,35 @@ it("shows each app figure and Both in whole rupees that add up exactly", () => {
     expect(both?.rows[key]?.paise).toBe(a + b);
     expect(Math.abs(a) % 100).toBe(0);
   }
+});
+
+it("says an app's figures haven't come in, so its column and the totals show Not in yet, built from the answer", () => {
+  const data = pnlFixture({ settled: true, costs: "all" });
+  const columns = data.pnl.columns.map((column) =>
+    column.app === "swiggy"
+      ? {
+          ...column,
+          rows: Object.fromEntries(
+            Object.entries(column.rows).map(([key, cell]) => [
+              key,
+              { ...cell, state: "not-in-yet" as const, paise: null },
+            ]),
+          ),
+        }
+      : column,
+  );
+  const lines = appLagNotes(data.platforms, columns, data.pnl.toInclusive);
+  expect(lines).toEqual([
+    "Swiggy's figures for these days haven't come in yet, so its column and the totals show Not in yet.",
+  ]);
+  expect(lines.join(" ")).not.toContain("left out");
+});
+
+it("names the last day for an app that stops part way, and nothing when it is complete", () => {
+  const lagging = pnlFixture({ settled: true, lag: true });
+  const lines = appLagNotes(lagging.platforms, lagging.pnl.columns, lagging.pnl.toInclusive);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatch(/^Swiggy figures after \d+ \w+ haven't come in yet\.$/);
+  const whole = pnlFixture({ settled: true });
+  expect(appLagNotes(whole.platforms, whole.pnl.columns, whole.pnl.toInclusive)).toEqual([]);
 });

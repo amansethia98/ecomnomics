@@ -703,6 +703,55 @@ function lagLine(name: string, lastDay: string): string {
 
 const NO_OUTLET_DATA = "No orders or payouts for this outlet in this range.";
 
+/**
+ * The "All outlets" column adds up the outlet columns as shown (each already in whole rupees), the
+ * same way Both adds up the apps, so the statement adds up exactly. An outlet with no data adds
+ * nothing. A row that is Not in yet keeps the restaurant-wide cell, and Profit follows Money to
+ * your bank so it still adds up from the figures shown.
+ */
+function allOutletsColumn(total: PnlColumn, outletColumns: readonly PnlColumn[]): PnlColumn {
+  const rows: Record<string, PnlCell> = { ...total.rows };
+  const contributing = outletColumns.filter((column) => column.rows.order_value?.state !== "na");
+  const orderValues = contributing.map((column) => column.rows.order_value?.paise ?? null);
+  const orderValue = orderValues.every((item) => item != null)
+    ? orderValues.reduce<number>((sum, item) => sum + (item ?? 0), 0)
+    : null;
+  const addUp = (
+    pick: (cell: PnlCell) => number | null | undefined,
+    row: string,
+  ): number | null => {
+    const values = contributing.map((column) => {
+      const cell = column.rows[row];
+      return cell ? (pick(cell) ?? null) : null;
+    });
+    if (values.length === 0 || values.some((item) => item == null)) return null;
+    return values.reduce<number>((sum, item) => sum + (item ?? 0), 0);
+  };
+  for (const row of PAYOUT_ROWS) {
+    const own = total.rows[row];
+    if (!own || own.state === "not-in-yet" || own.paise == null) continue;
+    if (contributing.some((column) => column.rows[row]?.state === "not-in-yet")) continue;
+    const paise = addUp((cell) => cell.paise, row);
+    if (paise == null) continue;
+    const confirmed = addUp((cell) => cell.confirmedPaise, row);
+    const previous = addUp((cell) => cell.previousPaise, row);
+    rows[row] = {
+      ...own,
+      paise,
+      confirmedPaise: confirmed ?? own.confirmedPaise,
+      per100: per100Of(paise, orderValue),
+      previousPaise: own.previousPaise == null ? null : (previous ?? own.previousPaise),
+    };
+  }
+  const oldMoney = total.rows.money_to_bank?.paise;
+  const newMoney = rows.money_to_bank?.paise;
+  const profit = total.rows.profit;
+  if (profit && profit.paise != null && oldMoney != null && newMoney != null) {
+    rows.profit = { ...profit, paise: profit.paise + (newMoney - oldMoney) };
+  }
+  return { ...total, key: "outlets", outletId: null, name: "All outlets", notes: [], rows };
+}
+
 /** The By-outlet view: each picked outlet's own statement column, then an "All outlets" column. */
 function outletView(input: PnlBuildInput, total: PnlColumn | null): PnlBlock["byOutlet"] {
   if (!input.outlets || input.allOutletIds.length < 2) return null;
@@ -720,7 +769,7 @@ function outletView(input: PnlBuildInput, total: PnlColumn | null): PnlBlock["by
       outlets: undefined,
     });
     const source = sub.columns.find((column) => column.isTotal) ?? sub.columns[0];
-    const base = { key: "outlet:" + outlet.id, outletId: outlet.id, name: outlet.name };
+    const base = { key: `outlet:${outlet.id}`, outletId: outlet.id, name: outlet.name };
     // No payout days for any app: nothing to show for this outlet.
     const hasData = outlet.platforms.some((block) => (block.payoutEstimate?.days ?? 0) > 0);
     if (!source || !hasData) {
@@ -744,12 +793,12 @@ function outletView(input: PnlBuildInput, total: PnlColumn | null): PnlBlock["by
     const notes = sub.lagging.map((item) => item.line);
     const days = shownDays(outlet.platforms);
     if (days > 0 && days < wholeDays) {
-      notes.unshift(outlet.name + " has figures for " + days + " of " + wholeDays + " days.");
+      notes.unshift(`${outlet.name} has figures for ${days} of ${wholeDays} days.`);
     }
     return { ...source, ...base, notes };
   });
   if (columns.length >= 2 && total) {
-    columns.push({ ...total, key: "outlets", outletId: null, name: "All outlets", notes: [] });
+    columns.push(allOutletsColumn(total, columns));
   }
   return { columns };
 }

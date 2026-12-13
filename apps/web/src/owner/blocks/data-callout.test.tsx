@@ -127,3 +127,30 @@ it("names a pending payout week next to the latest paid one, and never sums it",
     "Payout metrics: latest paid week Zomato 16 – 22 Nov (23 – 29 Nov not paid yet) · Swiggy 15 – 21 Nov",
   );
 });
+
+it("shows a line about an app only when that app is picked", () => {
+  const notes = [
+    "Swiggy figures after 1 Dec haven't come in yet, so changes compare 25 Nov–1 Dec with 18–24 Nov.",
+    "Zomato's ad charge for 28 Nov – 1 Dec isn't in its payout file yet. Swiggy figures after 1 Dec haven't come in yet.",
+    "No data for 5 Dec, so that day is left out of both periods.",
+  ];
+  const text = (host: HTMLElement) =>
+    [...host.querySelectorAll("[data-callout=note]")].map((item) => item.textContent);
+  const zomatoOnly = render(<DataCallout apps={[zomato]} notes={notes} />);
+  expect(text(zomatoOnly)).toEqual([
+    "Zomato's ad charge for 28 Nov – 1 Dec isn't in its payout file yet.",
+    "No data for 5 Dec, so that day is left out of both periods.",
+  ]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  const swiggyOnly = render(<DataCallout apps={[swiggy]} notes={notes} />);
+  expect(text(swiggyOnly)).toEqual([
+    "Swiggy figures after 1 Dec haven't come in yet, so changes compare 25 Nov–1 Dec with 18–24 Nov.",
+    "Swiggy figures after 1 Dec haven't come in yet.",
+    "No data for 5 Dec, so that day is left out of both periods.",
+  ]);
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  const both = render(<DataCallout apps={[zomato, swiggy]} notes={notes} />);
+  expect(text(both)).toEqual(notes);
+});

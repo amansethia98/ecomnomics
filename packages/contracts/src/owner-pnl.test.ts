@@ -677,6 +677,54 @@ describe("buildPnl: the By-outlet view", () => {
       ...over,
     });
 
+  it("makes All outlets the sum of the outlet columns as shown, with ₹x.50 remainders", () => {
+    // Each outlet is ₹x.50 or more off a whole rupee. Added first and rounded after, the total
+    // would be ₹1 off the three columns on the page.
+    const odd = (scale: number) =>
+      figures(scale, false, {
+        order_value: split(100_050 * scale),
+        net_payout: split(45_060 * scale),
+        ads: split(12_070 * scale),
+        platform_charges: split(25_050 * scale),
+      });
+    const THREE = ["outlet-1", "outlet-2", "outlet-3"];
+    const out = build({
+      selectedOutletIds: THREE,
+      allOutletIds: THREE,
+      platforms: [zomato({ current: parts(odd(3)), previous: null })],
+      outlets: THREE.map((id, index) => ({
+        id,
+        name: `Outlet ${index + 1}`,
+        platforms: [zomato({ current: parts(odd(1)), previous: null })],
+      })),
+      inputs: ALL_COSTS,
+    });
+    const columns = out.byOutlet?.columns ?? [];
+    expect(columns.map((item) => item.key)).toEqual([
+      "outlet:outlet-1",
+      "outlet:outlet-2",
+      "outlet:outlet-3",
+      "outlets",
+    ]);
+    const all = columns[3];
+    for (const row of ["order_value", "total_sales", "platform_charges", "ads", "money_to_bank"]) {
+      const each = columns.slice(0, 3).map((item) => item.rows[row]?.paise ?? Number.NaN);
+      for (const value of each) expect(Math.abs(value) % 100).toBe(0);
+      expect(all?.rows[row]?.paise).toBe(each.reduce((sum, value) => sum + value, 0));
+    }
+    // ₹1,000.50 shows as ₹1,001 in each outlet, so All outlets is ₹3,003 (not ₹3,002).
+    expect(all?.rows.order_value?.paise).toBe(300_300);
+    expect(all?.rows.money_to_bank?.paise).toBe(135_300);
+    // Per ₹100 follows the summed figures; profit adds up from the figures shown.
+    expect(all?.rows.money_to_bank?.per100).toBe(Math.round((135_300 / 300_300) * 100 * 100) / 100);
+    const minus = ["food_packing", "salaries", "rent", "utilities", "other_bills"];
+    const shownProfit =
+      (all?.rows.money_to_bank?.paise ?? 0) +
+      (all?.rows.dine_in_sales?.paise ?? 0) -
+      minus.reduce((sum, row) => sum + (all?.rows[row]?.paise ?? 0), 0);
+    expect(all?.rows.profit?.paise).toBe(shownProfit);
+  });
+
   it("has no By-outlet view for a one-outlet restaurant", () => {
     expect(build().byOutlet).toBeNull();
     expect(
@@ -700,9 +748,9 @@ describe("buildPnl: the By-outlet view", () => {
     // Outlet 2 has Zomato only, at twice the figures; that one app is its restaurant-wide column.
     expect(two?.rows.order_value?.paise).toBe(200_000);
     expect(two?.rows.money_to_bank?.paise).toBe(90_000);
-    // The All outlets column is the page's own total column.
+    // The All outlets column adds up the outlet columns as shown.
     expect(all?.outletId).toBeNull();
-    expect(all?.rows.order_value?.paise).toBe(col(withOutlets(), "both").rows.order_value?.paise);
+    expect(all?.rows.order_value?.paise).toBe(150_000 + 200_000);
   });
 
   it("counts an outlet's own inputs only in that outlet, and the all-outlets row only in All outlets", () => {

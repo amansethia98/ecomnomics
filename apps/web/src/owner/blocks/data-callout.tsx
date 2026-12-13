@@ -1,6 +1,7 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import type { CSSProperties } from "react";
 import { useLayoutEffect, useRef } from "react";
+import { notesForPickedApps } from "./callout-notes";
 import { payoutCalloutLine } from "./payout-estimate";
 
 /** One linked app's latest daily date and latest paid payout week, as ISO civil dates. */
@@ -134,7 +135,11 @@ export function DataCallout({
   // No app yet (a filter change waiting for its figures): keep the space, say nothing.
   if (apps.length === 0 && reserveLines === 0) return null;
   const { metricsLine, payoutLine } = buildDataCallout(apps);
-  const extra = notes.filter((note): note is string => Boolean(note));
+  // A line about an app that isn't picked is not shown, on any page.
+  const extra = notesForPickedApps(
+    notes,
+    apps.map((app) => app.name),
+  );
   const style = {
     "--callout-lines": reserveLines,
     "--callout-lines-narrow": reserveLinesNarrow ?? reserveLines,

@@ -215,6 +215,39 @@ export const STATEMENT_SECTIONS: readonly StatementSectionDef[] = [
   },
 ];
 
+/**
+ * Callout lines about an app's missing days, built from the answer. An app with no figures for the
+ * range says its column and the totals show Not in yet; one that stops part way says after which day.
+ */
+export function appLagNotes(
+  platforms: ReadonlyArray<{
+    platform: string;
+    name: string;
+    lastDaily?: string | null;
+    latestDaily?: string | null;
+  }>,
+  columns: readonly PnlColumn[],
+  toInclusive: string,
+): string[] {
+  const lines: string[] = [];
+  for (const block of platforms) {
+    const column = columns.find((item) => item.app === block.platform);
+    const order = column?.rows.order_value;
+    if (order && order.state === "not-in-yet" && order.paise == null) {
+      lines.push(
+        block.name +
+          "'s figures for these days haven't come in yet, so its column and the totals show Not in yet.",
+      );
+      continue;
+    }
+    const last = block.lastDaily ?? block.latestDaily ?? null;
+    if (last && last < toInclusive) {
+      lines.push(`${block.name} figures after ${dayText(last)} haven't come in yet.`);
+    }
+  }
+  return lines;
+}
+
 function dayText(iso: string): string {
   return formatOwnerDateRange(iso, iso, "never");
 }
