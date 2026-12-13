@@ -16,6 +16,8 @@ export type AdsFixtureOptions = {
   impressionAds?: boolean;
   /** Zomato daily reports missing this many days counted back from 60 days before the newest. */
   zomatoGapBack?: number[];
+  /** Days missing from both apps' daily reports, counted back from the newest day. */
+  gapBack?: number[];
   /** Zomato days with no ad spend, counted back from the newest day (default none). */
   noAdDays?: number[];
 };
@@ -112,7 +114,10 @@ export function adsFixture(options?: AdsFixtureOptions): AdsData {
     let index = 0;
     let back = 199;
     for (let date = addIsoDays(overview.asOf, -199); date <= last; date = addIsoDays(date, 1)) {
-      if (!(app === "zomato" && options?.zomatoGapBack?.includes(back))) {
+      if (
+        !(app === "zomato" && options?.zomatoGapBack?.includes(back)) &&
+        !options?.gapBack?.includes(back)
+      ) {
         days.push(fixtureDay(app, date, index, outlets.length, options, back));
       }
       index += 1;

@@ -15,6 +15,7 @@ import {
   adsAppTotals,
   adsCardValues,
   adsConfirmedCharges,
+  adsConfirmedChargesOnDays,
   adsLastPaidWeek,
   adsRatio,
   adsShare,
@@ -385,13 +386,28 @@ export function AdsScreen({
     ? adsCardValues({ zomato: z?.previous, swiggy: s?.previous })
     : null;
 
+  // The days the cards use: with compare on, like for like can drop days at the start (or holes).
+  const cardDays = (() => {
+    const set = new Set<string>();
+    for (const app of linkedApps) for (const date of perApp.get(app)?.used ?? []) set.add(date);
+    return [...set].sort();
+  })();
+  const cardFrom = cardDays[0] ?? cur.from;
+  const cardTo = cardDays.at(-1) ?? end;
+
   // Swiggy's ad charges: paid payout weeks only, spread evenly over each week's days.
   const swiggyLinked = linkedApps.includes("swiggy");
-  const charges = adsConfirmedCharges({
+  const chargesAll = adsConfirmedCharges({
     weeks: block.weeks,
     app: "swiggy",
     from: cur.from,
     toInclusive: end,
+  });
+  // The confirmed line in Ads by app counts only the cards' days.
+  const charges = adsConfirmedChargesOnDays({
+    weeks: block.weeks,
+    app: "swiggy",
+    days: cardDays,
   });
   const chargesBefore = compareWindow
     ? adsConfirmedCharges({
@@ -656,8 +672,8 @@ export function AdsScreen({
               : null
             : !swiggyHasDays
               ? t`Before GST · no Swiggy days`
-              : charges.whole
-                ? t`Before GST · Swiggy ${chargedText(charges.paise)} charged`
+              : chargesAll.whole
+                ? t`Before GST · Swiggy ${chargedText(chargesAll.paise)} charged`
                 : t`Before GST · Swiggy not in yet`,
       };
     }
@@ -1103,8 +1119,8 @@ export function AdsScreen({
                     <SwiggyMoney
                       key={app}
                       weeks={block.weeks}
-                      from={cur.from}
-                      toInclusive={end}
+                      from={cardFrom}
+                      toInclusive={cardTo}
                       paidTo={swiggyPaidTo}
                     />
                   ),

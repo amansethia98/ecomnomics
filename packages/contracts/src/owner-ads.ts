@@ -345,6 +345,44 @@ export function adsConfirmedCharges(input: {
 }
 
 /**
+ * Swiggy's confirmed ad charges on a set of days (the days the cards use): each paid week's ad
+ * total spread evenly over its days, counting only the given days. "whole" when every given day
+ * is in a paid week.
+ */
+export function adsConfirmedChargesOnDays(input: {
+  weeks: readonly AdsPayoutWeek[];
+  app: AdsApp;
+  days: readonly string[];
+}): {
+  paise: number;
+  days: number;
+  coveredFrom: string | null;
+  coveredTo: string | null;
+  whole: boolean;
+} {
+  const want = new Set(input.days);
+  let paise = 0;
+  const covered = new Set<string>();
+  for (const week of input.weeks) {
+    if (week.app !== input.app || !week.paid) continue;
+    const length = daysBetween(week.from, week.toInclusive);
+    for (const day of calendarDays(week.from, week.toInclusive)) {
+      if (!want.has(day) || covered.has(day)) continue;
+      covered.add(day);
+      paise += adsWeekTotal(week) / length;
+    }
+  }
+  const list = [...covered].sort();
+  return {
+    paise,
+    days: list.length,
+    coveredFrom: list[0] ?? null,
+    coveredTo: list.at(-1) ?? null,
+    whole: list.length > 0 && list.length === want.size,
+  };
+}
+
+/**
  * Ad lines merged by type over paid payout weeks wholly inside a range (a week partly outside
  * is left out, so nothing is guessed). Rows are sorted biggest first.
  */

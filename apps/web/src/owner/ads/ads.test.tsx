@@ -277,3 +277,46 @@ it("shows Not available after the no-campaign-names line and an (i) on each Swig
   expect(types.length).toBeGreaterThan(0);
   for (const row of types) expect(row.querySelector(".l [aria-label^='About ']")).not.toBeNull();
 });
+
+it("limits both Swiggy money spots to the days the cards use when compare drops days", () => {
+  // Gaps in the earlier period make compare on drop the start of the range, as on Last 90.
+  const fixture = {
+    swiggyLag: 0,
+    swiggyPaidLag: 2,
+    gapBack: Array.from({ length: 30 }, (_, i) => 150 + i),
+  };
+  const on = render(
+    <AdsFixtureScreen fixture={fixture} initial={{ preset: "last_90", compare: "on" }} />,
+  );
+  const zDays = Number(
+    /(\d+) days/.exec(
+      on.querySelector("[data-testid='ads-money'] [data-plat='zomato'] .top .sh")?.textContent ??
+        "",
+    )?.[1],
+  );
+  expect(zDays).toBeLessThan(90);
+  const column = on.querySelector("[data-testid='ads-by-app'] [data-plat='swiggy']");
+  const line = column?.querySelector("[data-row='charges'] .e")?.textContent ?? "";
+  const money = on.querySelector("[data-testid='ads-money'] [data-plat='swiggy']");
+  const moneyText = money?.textContent ?? "";
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  const off = render(
+    <AdsFixtureScreen fixture={fixture} initial={{ preset: "last_90", compare: "off" }} />,
+  );
+  const lineOff =
+    off.querySelector("[data-testid='ads-by-app'] [data-plat='swiggy'] [data-row='charges'] .e")
+      ?.textContent ?? "";
+  const moneyOff =
+    off.querySelector("[data-testid='ads-money'] [data-plat='swiggy']")?.textContent ?? "";
+  // With compare on, the confirmed line and the type split start later than with compare off.
+  const firstDate = (text: string) => /(\d+ \w{3})/.exec(text)?.[1] ?? "";
+  expect(line).toMatch(/confirmed for /);
+  expect(lineOff).toMatch(/confirmed for /);
+  const start = (text: string) => text.split("confirmed for ")[1] ?? "";
+  expect(start(line)).not.toBe(start(lineOff));
+  const amount = (text: string) => Number((/₹([\d,]+)/.exec(text)?.[1] ?? "0").replace(/,/g, ""));
+  expect(amount(line)).toBeLessThan(amount(lineOff));
+  expect(firstDate(moneyText)).not.toBe("");
+  expect(moneyText).not.toBe(moneyOff);
+});

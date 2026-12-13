@@ -4,6 +4,7 @@ import {
   adsAppTotals,
   adsCardValues,
   adsConfirmedCharges,
+  adsConfirmedChargesOnDays,
   adsLastPaidWeek,
   adsRatio,
   adsShare,
@@ -221,5 +222,37 @@ describe("adsTypesInRange", () => {
     const last = adsLastPaidWeek(weeks, "swiggy", "2026-03-20");
     expect(last?.from).toBe("2026-03-02");
     expect(last ? adsWeekTotal(last) : null).toBe(400);
+  });
+});
+
+describe("adsConfirmedChargesOnDays", () => {
+  it("counts only the given days, spreading each paid week evenly", () => {
+    const weeks = [
+      week("2026-03-01", "2026-03-07", true, [700]),
+      week("2026-03-08", "2026-03-14", true, [1_400]),
+      week("2026-03-15", "2026-03-21", false, [9_999]),
+    ];
+    const days = [
+      "2026-03-07",
+      "2026-03-08",
+      "2026-03-09",
+      "2026-03-10",
+      "2026-03-11",
+      "2026-03-12",
+      "2026-03-13",
+      "2026-03-14",
+      "2026-03-15",
+    ];
+    const charges = adsConfirmedChargesOnDays({ weeks, app: "swiggy", days });
+    expect(charges.paise).toBeCloseTo(100 + 1_400);
+    expect(charges.days).toBe(8);
+    expect(charges.coveredFrom).toBe("2026-03-07");
+    expect(charges.coveredTo).toBe("2026-03-14");
+    expect(charges.whole).toBe(false);
+    // The whole range would also count 1-6 Mar.
+    expect(
+      adsConfirmedCharges({ weeks, app: "swiggy", from: "2026-03-01", toInclusive: "2026-03-15" })
+        .paise,
+    ).toBeCloseTo(2_100);
   });
 });
