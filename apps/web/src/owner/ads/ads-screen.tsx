@@ -499,11 +499,13 @@ export function AdsScreen({
     return t`Orders from Ads`;
   };
   const chartTitle =
-    selected === "spend"
-      ? t`Ad Spend (Zomato, before GST)`
-      : selected === "return"
-        ? t`Return on Ads (Zomato)`
-        : cardLabel(selected);
+    chartApps.length === 0
+      ? cardLabel(selected)
+      : selected === "spend"
+        ? t`Ad Spend (Zomato, before GST)`
+        : selected === "return"
+          ? t`Return on Ads (Zomato)`
+          : cardLabel(selected);
   const summary = useMemo(() => {
     const parts = chartApps.map((app) => {
       const buckets = bucketize(
@@ -537,6 +539,9 @@ export function AdsScreen({
           (shownGrain !== "day" ? " " + t`Hollow dot = part period.` : "")
         : stackNote;
   const chartEmpty = chartApps.length === 0;
+  // The apps drawn, not the filter: while an app switch waits, the held blocks stay drawn.
+  const chartPlatform: OverviewPlatformFilter =
+    chartApps.length === 1 && chartApps[0] ? chartApps[0] : "all";
 
   // Callout: GST line, the Swiggy weekly line, lag and compare lines.
   const gstLine = linkedApps.includes("zomato")
@@ -937,7 +942,7 @@ export function AdsScreen({
                   narrow={narrow}
                   asOf={data.asOf}
                   compareOff
-                  platform={platform}
+                  platform={chartPlatform}
                   apps={chartApps}
                   legendKey={
                     capApps.length > 0
@@ -1224,16 +1229,15 @@ function Row({
   );
 }
 
-function daysNote(
-  t: ReturnType<typeof useLingui>["t"],
-  totals: AdsTotals,
-  outlets: number,
-): string {
-  const daysText = totals.days === 1 ? t`1 day` : t`${totals.days} days`;
-  return (
-    (totals.last ? daysText + " · " + t`to ${day(totals.last)}` : daysText) +
-    (outlets > 1 ? " · " + t`${outlets} outlets` : "")
-  );
+/** "30 days · to 11 Dec · 3 outlets": a column's days. */
+function useDaysNote() {
+  const { t } = useLingui();
+  return (totals: AdsTotals, outlets: number): string => {
+    const daysText = totals.days === 1 ? t`1 day` : t`${totals.days} days`;
+    const to = totals.last ? t`to ${day(totals.last)}` : null;
+    const many = outlets > 1 ? t`${outlets} outlets` : null;
+    return [daysText, to, many].filter(Boolean).join(" · ");
+  };
 }
 
 function NoDays({ app, latest, extra }: { app: AdsApp; latest: string | null; extra?: string }) {
@@ -1263,6 +1267,7 @@ function ZomatoColumn({
   outlets: number;
 }) {
   const { t } = useLingui();
+  const daysNote = useDaysNote();
   if (!totals || totals.used.length === 0) return <NoDays app="zomato" latest={latest} />;
   const now = totals.current;
   const before = totals.previous;
@@ -1285,7 +1290,7 @@ function ZomatoColumn({
       : null;
   return (
     <div className="plat" data-plat="zomato">
-      <AppTop app="zomato" note={daysNote(t, now, outlets)} />
+      <AppTop app="zomato" note={daysNote(now, outlets)} />
       <div className="ch-top">
         <span className="ch-big">{rupees(now.sums.spend)}</span>
         <span className="ch-sub" style={{ margin: 0 }}>
@@ -1387,15 +1392,15 @@ function ZomatoColumn({
             lift != null ? (
               (lift > 0 ? "+" : "") + lift.toFixed(1) + "%"
             ) : (
-              <span className="nyi">{t`Not enough non-ad days`}</span>
+              <span className="nyi">—</span>
             )
           }
         >
           {lift != null
             ? t`Average sales on a day with ads against a day without (${now.adDays} and ${now.nonAdDays} days).`
             : now.nonAdDays === 0
-              ? t`Ads ran on every day in this range, so there is nothing to compare with.`
-              : t`Only 1 day without ads in this range, so there is nothing to compare with.`}
+              ? t`Not enough non-ad days: ads ran on every day in this range, so there is nothing to compare with.`
+              : t`Not enough non-ad days: only 1 day without ads in this range, so there is nothing to compare with.`}
         </Row>
       </div>
     </div>
@@ -1428,6 +1433,7 @@ function SwiggyColumn({
   paidTo: string | null;
 }) {
   const { t } = useLingui();
+  const daysNote = useDaysNote();
   if (!totals || totals.used.length === 0)
     return (
       <NoDays
@@ -1450,7 +1456,7 @@ function SwiggyColumn({
   const noCba = noImpressionAds(now);
   return (
     <div className="plat" data-plat="swiggy">
-      <AppTop app="swiggy" note={daysNote(t, now, outlets)} />
+      <AppTop app="swiggy" note={daysNote(now, outlets)} />
       <div className="ch-top">
         <span className={chargesWhole ? "ch-big" : "ch-big nyi"}>
           {chargesWhole ? payoutRupees(Math.round(charges.paise)) : t`Not in yet`}
@@ -1571,6 +1577,7 @@ function FunnelColumn({
   latest: string | null;
 }) {
   const { t } = useLingui();
+  const daysNote = useDaysNote();
   if (!totals || totals.used.length === 0) return <NoDays app={app} latest={latest} />;
   const now = totals.current;
   const before = totals.previous;
@@ -1579,7 +1586,7 @@ function FunnelColumn({
   if (app === "zomato") {
     return (
       <div className="plat" data-plat="zomato">
-        <AppTop app="zomato" note={daysNote(t, now, 1)} />
+        <AppTop app="zomato" note={daysNote(now, 1)} />
         <div className="fn" data-testid="ads-funnel-zomato">
           <Step n={count(now.sums.views)} label={t`saw the ad`} />
           <Rate value={pct(share(now, "click"))} label={t`click rate`} />
@@ -1600,7 +1607,7 @@ function FunnelColumn({
   const noCba = noImpressionAds(now);
   return (
     <div className="plat" data-plat="swiggy">
-      <AppTop app="swiggy" note={daysNote(t, now, 1)} />
+      <AppTop app="swiggy" note={daysNote(now, 1)} />
       <div className="fn two" data-testid="ads-funnel-swiggy">
         <Step n={count(now.sums.menuOpens)} label={t`opened the menu from an ad`} />
         <Rate value={pct(share(now, "ordered"))} label={t`ordered`} />

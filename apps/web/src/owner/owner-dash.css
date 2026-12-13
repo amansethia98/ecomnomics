@@ -2611,15 +2611,19 @@
 .owner-dash.ad-page .fn.two {
   grid-template-columns: 1fr auto 1fr;
 }
+/* The steps sit in a row while the app column is wide enough, else one under another. */
+.owner-dash.ad-page [data-testid="ads-funnel"] .plat {
+  container-type: inline-size;
+}
 .owner-dash.ad-page .fn .st {
   border: 1px solid rgb(11 27 26 / 0.08);
   background: rgb(255 255 255 / 0.55);
   border-radius: 14px;
-  padding: 12px 12px 11px;
+  padding: 11px 10px 10px;
   min-width: 0;
 }
 .owner-dash.ad-page .fn .st .n {
-  font-size: 19px;
+  font-size: 17px;
   font-weight: 700;
   letter-spacing: -0.01em;
   line-height: 26px;
@@ -2665,6 +2669,23 @@
 }
 .owner-dash.ad-page .ad-chart-empty {
   padding: 28px 4px 12px;
+}
+@container (max-width: 400px) {
+  .owner-dash.ad-page .fn,
+  .owner-dash.ad-page .fn.two {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .owner-dash.ad-page .fn .ar {
+    padding: 2px 0;
+  }
+  .owner-dash.ad-page .fn .ar:empty {
+    display: none;
+  }
+  .owner-dash.ad-page .fn .ar small {
+    display: inline;
+    margin-left: 5px;
+  }
 }
 @media (max-width: 700px) {
   .owner-dash.ad-page .fn,
