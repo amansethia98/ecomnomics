@@ -2592,3 +2592,124 @@
   position: relative;
   top: -1px;
 }
+
+/* Ads (stage 6): the view-to-order steps, Not in yet faces and the phone header. */
+.owner-dash.ad-page {
+  --ad-t1: #0a7a72;
+  --ad-t2: #6fc9bb;
+  --ad-t3: #e0a458;
+  --ad-t4: #8a6bbd;
+  --ad-t5: #c9d6d4;
+}
+.owner-dash.ad-page .fn {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr auto 1fr;
+  gap: 6px;
+  align-items: stretch;
+  margin-top: 14px;
+}
+.owner-dash.ad-page .fn.two {
+  grid-template-columns: 1fr auto 1fr;
+}
+/* The steps sit in a row while the app column is wide enough, else one under another. */
+.owner-dash.ad-page [data-testid="ads-funnel"] .plat {
+  container-type: inline-size;
+}
+.owner-dash.ad-page .fn .st {
+  border: 1px solid rgb(11 27 26 / 0.08);
+  background: rgb(255 255 255 / 0.55);
+  border-radius: 14px;
+  padding: 11px 10px 10px;
+  min-width: 0;
+}
+.owner-dash.ad-page .fn .st .n {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 26px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owner-dash.ad-page .fn .st .n.nyi {
+  font-size: 15px;
+  color: #47605d;
+}
+.owner-dash.ad-page .fn .st .t {
+  font-size: 11.5px;
+  color: #47605d;
+  font-weight: 600;
+  line-height: 15px;
+  margin-top: 2px;
+}
+.owner-dash.ad-page .fn .st.hz {
+  background: repeating-linear-gradient(
+    135deg,
+    rgb(11 27 26 / 0.05) 0 6px,
+    rgb(11 27 26 / 0.02) 6px 12px
+  );
+}
+.owner-dash.ad-page .fn .ar {
+  align-self: center;
+  text-align: center;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0a7a72;
+  line-height: 1.25;
+  min-width: 38px;
+}
+.owner-dash.ad-page .fn .ar small {
+  display: block;
+  font-size: 10px;
+  font-weight: 600;
+  color: #47605d;
+}
+.owner-dash.ad-page .card .v.nyi {
+  color: #47605d;
+}
+.owner-dash.ad-page .ad-chart-empty {
+  padding: 28px 4px 12px;
+}
+@container (max-width: 400px) {
+  .owner-dash.ad-page .fn,
+  .owner-dash.ad-page .fn.two {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .owner-dash.ad-page .fn .ar {
+    padding: 2px 0;
+  }
+  .owner-dash.ad-page .fn .ar:empty {
+    display: none;
+  }
+  .owner-dash.ad-page .fn .ar small {
+    display: inline;
+    margin-left: 5px;
+  }
+}
+@media (max-width: 700px) {
+  .owner-dash.ad-page .fn,
+  .owner-dash.ad-page .fn.two {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+  .owner-dash.ad-page .fn .ar {
+    padding: 2px 0;
+  }
+  .owner-dash.ad-page .fn .ar:empty {
+    display: none;
+  }
+  .owner-dash.ad-page .fn .ar small {
+    display: inline;
+    margin-left: 5px;
+  }
+}
+@media (max-width: 360px) {
+  .owner-dash.ad-page .hd {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .owner-dash.ad-page .hd-tools {
+    width: 100%;
+  }
+}

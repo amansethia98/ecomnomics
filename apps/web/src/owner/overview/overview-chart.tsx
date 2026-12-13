@@ -23,7 +23,7 @@ import {
   weeklyAxisLabel,
 } from "./overview-labels";
 import type { OverviewOutlet, OverviewPoint, TrendGrain, TrendMetric } from "./overview-model";
-import { isChargeMetric, isDiscountMetric, isPctChargeMetric } from "./overview-model";
+import { isAdsMetric, isChargeMetric, isDiscountMetric, isPctChargeMetric } from "./overview-model";
 import { groupOutletLines, outletDaily } from "./overview-outlet-lines";
 import type { TrendSeriesId } from "./overview-readout";
 import { bucketTitle, formatChartValue, readoutText } from "./overview-readout";
@@ -38,6 +38,38 @@ const SERIES: { id: Exclude<TrendSeriesId, "compare">; label: string; color: str
   { id: "zomato", label: "Zomato", color: "var(--owner-zomato)" },
   { id: "swiggy", label: "Swiggy", color: "var(--owner-swiggy)" },
 ];
+
+/**
+ * Value labels that fit: the newest first, then the biggest, then the rest by size, each kept only
+ * when it does not run into one already kept. Returns the kept indexes.
+ */
+export function thinValueLabels(
+  items: readonly { index: number; x: number; width: number; value: number }[],
+  gap = 4,
+): Set<number> {
+  const kept: { x: number; width: number }[] = [];
+  const out = new Set<number>();
+  if (items.length === 0) return out;
+  const newest = items.reduce((a, b) => (b.index > a.index ? b : a));
+  const order = [
+    newest,
+    ...items.filter((item) => item !== newest).sort((a, b) => b.value - a.value),
+  ];
+  for (const item of order) {
+    const clash = kept.some(
+      (other) => Math.abs(other.x - item.x) < (other.width + item.width) / 2 + gap,
+    );
+    if (clash) continue;
+    kept.push(item);
+    out.add(item.index);
+  }
+  return out;
+}
+
+/** A value label's width at the chart's 11px axis font (rough, a little generous). */
+function valueLabelWidth(text: string): number {
+  return text.length * 6.4 + 2;
+}
 
 function asSeries(
   daily: readonly OverviewPoint[],
@@ -100,6 +132,9 @@ export function OverviewChart({
   estimateNote,
   columnNote,
   legendKeyHatch = false,
+  thinLabels = false,
+  pointLabels = false,
+  extraLegend = [],
 }: {
   daily: readonly OverviewPoint[];
   compareDaily?: readonly OverviewPoint[];
@@ -138,6 +173,12 @@ export function OverviewChart({
   ) => string | null;
   /** The legend key shows a hatched swatch (stacked columns: hatched = days not in yet). */
   legendKeyHatch?: boolean;
+  /** Ads: keep only the value labels that fit (newest and biggest first), so none overlap. */
+  thinLabels?: boolean;
+  /** Ads: the value at each point of a line (Return on Ads). */
+  pointLabels?: boolean;
+  /** Legend rows with a fixed value and no line ("Swiggy · Not in yet"). */
+  extraLegend?: readonly { id: string; label: string; color: string; value: string }[];
 }) {
   const gradId = useId();
   const hatchId = gradId + "-hz";
@@ -148,14 +189,23 @@ export function OverviewChart({
   const pctMetric = isPctChargeMetric(metric);
   // Refunds: a daily-report count drawn as stacked columns, Zomato at the bottom and Swiggy on
   // top. A column with days of an app missing gets a hatched cap in that app's colour.
-  const columns = metric === "count" || metric === "discounts";
+  const adsMetric = isAdsMetric(metric);
+  const columns =
+    metric === "count" ||
+    metric === "discounts" ||
+    metric === "ad_spend" ||
+    metric === "ad_sales" ||
+    metric === "ad_orders";
+  const adMoney = metric === "ad_spend" || metric === "ad_sales";
+  const adReturn = metric === "ad_return";
   // Discounts: ₹ per ₹100 of order value is a share drawn in rupees.
   const rupeeShare = metric === "discount_per100";
   const splitLines =
     metric === "sales" || metric === "orders" || metric === "aov" || metric === "charges";
   // Platform: one line per linked app and no Total line (spec 3.1). Discounts' average per order
   // is per app too, like its two shares.
-  const perApp = metric === "platform" || pctMetric || columns || metric === "discount_avg";
+  const perApp =
+    metric === "platform" || pctMetric || columns || metric === "discount_avg" || adReturn;
   // Outlet: one line per selected outlet (top 5 plotted; Others is a legend row), no Total, no last-period line.
   const perOutlet = metric === "outlet";
   const [off, setOff] = useState<Record<string, boolean>>({});
@@ -262,7 +312,7 @@ export function OverviewChart({
   const fitted = (metric === "aov" || metric === "discount_avg") && visibleValues.length > 0;
   const domain = columns
     ? zeroBasedNiceDomain(Math.max(0, ...visibleValues))
-    : pctMetric
+    : pctMetric || adReturn
       ? pctDomain(visibleValues)
       : fitted
         ? fittedDomain(visibleValues)
@@ -271,13 +321,17 @@ export function OverviewChart({
   const tickLabel = (value: number) =>
     rupeeShare
       ? "₹" + String(Math.round(value))
-      : pctMetric
-        ? String(Math.round(value)) + "%"
-        : metric === "discounts"
+      : adReturn
+        ? String(Math.round(value)) + "×"
+        : adMoney
           ? rupeeTick(value, tickStep)
-          : metric === "orders" || columns
-            ? String(Math.round(value))
-            : rupeeTick(value, tickStep);
+          : pctMetric
+            ? String(Math.round(value)) + "%"
+            : metric === "discounts"
+              ? rupeeTick(value, tickStep)
+              : metric === "orders" || columns
+                ? String(Math.round(value))
+                : rupeeTick(value, tickStep);
   const tickLabels = domain.ticks.map(tickLabel);
   // The y-axis gutter grows to its longest label so a label never meets a line or the edge.
   const longestTick = Math.max(
@@ -301,8 +355,19 @@ export function OverviewChart({
 
   const pointsFor = (buckets: typeof total) =>
     alignedPoints(buckets, xs, (value) => (Number.isFinite(value) ? yOf(value) : baseline)).map(
-      (point, index) =>
-        chargeMetric ? { ...point, part: buckets[index]?.estimated === true } : point,
+      (point, index) => {
+        const bucket = buckets[index];
+        // Ads: a part week or month (or one with days not in yet) gets a hollow dot.
+        if (adsMetric)
+          return {
+            ...point,
+            part:
+              bucket != null &&
+              ((bucket.part !== false && index === buckets.length - 1) ||
+                (bucket.days ?? 0) < (bucket.slots ?? 0)),
+          };
+        return chargeMetric ? { ...point, part: bucket?.estimated === true } : point;
+      },
     );
 
   const pathFor = (buckets: typeof total, parts = true) => {
@@ -394,7 +459,7 @@ export function OverviewChart({
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
   const figureFor = (id: string) => {
-    if (columns || metric === "complaints_pct" || isDiscountMetric(metric)) {
+    if (columns || metric === "complaints_pct" || isDiscountMetric(metric) || adsMetric) {
       // The scrubbed bucket, else the newest one; an app with no days there reads "—", never a
       // figure from an older bucket and never 0.
       const at = active ?? series.length - 1;
@@ -502,7 +567,11 @@ export function OverviewChart({
             })
           : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
-  const placedLabels = layoutAxisLabels(axisLabels, xs, evenSteps ? { evenSteps: true } : {});
+  const placedLabels = layoutAxisLabels(axisLabels, xs, {
+    ...(evenSteps ? { evenSteps: true } : {}),
+    // Daily labels sit centred on their own day (bar or point), first and last included.
+    ...(grain === "day" ? { centered: true } : {}),
+  });
   const height = 262;
   const legendSeries = perOutlet
     ? outletLines.map((line) => ({
@@ -517,6 +586,50 @@ export function OverviewChart({
         if (perApp) return item.id !== "total" && linked(item.id);
         return linked(item.id);
       });
+
+  const columnText = (index: number) => {
+    const value = stackTotals[index] ?? 0;
+    if (metric === "discounts") return rupeeTick(value, 1000);
+    if (adMoney) return rupeeTick(value, grain === "day" ? 100 : 1000);
+    return formatChartValue(value, metric);
+  };
+  const columnHasDays = (index: number) =>
+    stackApps.some((app) => (bucketsOf(app)[index]?.days ?? 0) > 0);
+  const keptColumns =
+    thinLabels && columns
+      ? thinValueLabels(
+          series
+            .map((_, index) => ({
+              index,
+              x: xs[index] ?? 0,
+              width: valueLabelWidth(columnText(index)),
+              value: stackTotals[index] ?? 0,
+            }))
+            .filter((item) => columnHasDays(item.index)),
+        )
+      : null;
+  const pointText = (value: number) =>
+    adReturn ? value.toFixed(1) + "×" : formatChartValue(value, metric);
+  const pointLabelSets = pointLabels
+    ? lineItems.map((item) => {
+        const buckets = bucketsOf(item.id);
+        const pts = pointsFor(buckets);
+        const items = pts
+          .map((point, index) => ({
+            index,
+            x: point.x,
+            y: point.y,
+            value: buckets[index]?.value ?? Number.NaN,
+          }))
+          .filter((entry) => Number.isFinite(entry.value) && !buckets[entry.index]?.missing);
+        const kept = thinLabels
+          ? thinValueLabels(
+              items.map((entry) => ({ ...entry, width: valueLabelWidth(pointText(entry.value)) })),
+            )
+          : new Set(items.map((entry) => entry.index));
+        return { id: item.id, items: items.filter((entry) => kept.has(entry.index)) };
+      })
+    : [];
 
   return (
     <div className="trend-block">
@@ -567,6 +680,15 @@ export function OverviewChart({
               </button>
             );
           })}
+          {extraLegend.map((item) => (
+            <div key={item.id} className="owner-scrub-more" data-testid="legend-extra">
+              <span className="owner-scrub-name">
+                <i style={{ background: item.color, borderColor: item.color }} />
+                {item.label}
+              </span>
+              <span className="owner-scrub-value">{item.value}</span>
+            </div>
+          ))}
           {grainShowsCompare(grain, compareOff) && !single && !perApp && !perOutlet ? (
             <button
               type="button"
@@ -716,7 +838,7 @@ export function OverviewChart({
                 return (
                   <g key={"col-" + bucket.start} data-column={bucket.start}>
                     {rects}
-                    {anyDays ? (
+                    {anyDays && (!keptColumns || keptColumns.has(index)) ? (
                       <text
                         x={x}
                         y={stackY - 5}
@@ -724,9 +846,7 @@ export function OverviewChart({
                         className="ax col-total"
                         data-testid="column-total"
                       >
-                        {metric === "discounts"
-                          ? rupeeTick(stackTotals[index] ?? 0, 1000)
-                          : formatChartValue(stackTotals[index] ?? 0, metric)}
+                        {columnText(index)}
                       </text>
                     ) : null}
                   </g>
@@ -756,7 +876,7 @@ export function OverviewChart({
                   strokeWidth={chargeMetric ? 2 : item.id === "total" ? 2.4 : 1.8}
                   strokeLinecap="round"
                   strokeOpacity={group.part && !chargeMetric ? 0.4 : 1}
-                  strokeDasharray={group.part && chargeMetric ? "5 4" : undefined}
+                  strokeDasharray={group.part && chargeMetric && !adsMetric ? "5 4" : undefined}
                   className={group.part ? (chargeMetric ? "est" : "part") : undefined}
                 />
               ) : null,
@@ -805,6 +925,20 @@ export function OverviewChart({
                 />
               ),
             ),
+          )}
+          {pointLabelSets.flatMap((set) =>
+            set.items.map((entry) => (
+              <text
+                key={set.id + "-pl-" + entry.index}
+                x={entry.x}
+                y={Math.max(top + 2, entry.y - 9)}
+                textAnchor="middle"
+                className="ax col-total"
+                data-testid="point-label"
+              >
+                {pointText(entry.value)}
+              </text>
+            )),
           )}
           {showCompare
             ? pointsFor(compare).map((point, i) => (

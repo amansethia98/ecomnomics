@@ -34,6 +34,7 @@ export const OWNER_SCREENS = [
   // Payouts is a page in the new frame. It is a route and a phone More-menu entry there, but it
   // stays out of the old owner sidebar, so /home renders as before.
   { id: "payouts", icon: Landmark, group: "metrics", newFrameOnly: true },
+  { id: "ads", icon: Megaphone, group: "metrics", newFrameOnly: true },
   { id: "discounts", icon: BadgePercent, group: "metrics", newFrameOnly: true },
   { id: "charges", icon: Landmark, group: "metrics", newFrameOnly: true },
   { id: "refunds", icon: RotateCcw, group: "metrics", newFrameOnly: true },
@@ -62,8 +63,11 @@ export function visibleScreens(outletCount: number) {
  * such as Payouts. On /home and the other old-frame pages it is unchanged.
  */
 export function moreMenuScreens(outletCount: number, bare: boolean) {
-  if (!bare) return visibleScreens(outletCount);
-  return OWNER_SCREENS.filter((item) => !("multiOutlet" in item) || outletCount > 1);
+  // The old "Ads & offers" placeholder is replaced by Advertisements and Discounts.
+  if (!bare) return visibleScreens(outletCount).filter((item) => item.id !== "ads-offers");
+  return OWNER_SCREENS.filter(
+    (item) => item.id !== "ads-offers" && (!("multiOutlet" in item) || outletCount > 1),
+  );
 }
 
 export function useScreenLabels(): Record<OwnerScreenId, string> {
@@ -73,6 +77,7 @@ export function useScreenLabels(): Record<OwnerScreenId, string> {
     overview: t`Overview`,
     topline: t`Topline`,
     payouts: t`Payouts`,
+    ads: t`Advertisements`,
     discounts: t`Discounts`,
     charges: t`Charges`,
     refunds: t`Refunds`,

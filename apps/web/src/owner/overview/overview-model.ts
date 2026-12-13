@@ -62,6 +62,10 @@ export const TREND_METRICS = [
   "discount_per100",
   "discount_orders_pct",
   "discount_avg",
+  "ad_spend",
+  "ad_sales",
+  "ad_orders",
+  "ad_return",
 ] as const;
 
 /**
@@ -76,7 +80,17 @@ export function isChargeMetric(metric: TrendMetric): boolean {
     metric === "commission_pct" ||
     metric === "count" ||
     metric === "complaints_pct" ||
-    isDiscountMetric(metric)
+    isDiscountMetric(metric) ||
+    isAdsMetric(metric)
+  );
+}
+/** Ads: Zomato spend columns, stacked ad sales and ad orders, and the return line (×). */
+export function isAdsMetric(metric: TrendMetric): boolean {
+  return (
+    metric === "ad_spend" ||
+    metric === "ad_sales" ||
+    metric === "ad_orders" ||
+    metric === "ad_return"
   );
 }
 /** Discounts: ₹ stacked columns, ₹ per ₹100 of order value, % of orders, ₹ per order. */

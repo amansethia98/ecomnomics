@@ -33,6 +33,10 @@ const METRIC_LABELS: Record<TrendMetric, string> = {
   discount_per100: "Discounts per ₹100 of order value",
   discount_orders_pct: "Orders with a Discount",
   discount_avg: "Avg Discount / Order",
+  ad_spend: "Ad Spend",
+  ad_sales: "Sales from Ads",
+  ad_orders: "Orders from Ads",
+  ad_return: "Return on Ads",
 };
 
 const GRAIN_LABELS: Record<TrendGrain, string> = {
@@ -248,6 +252,7 @@ function layoutEvenAxisLabels(
   labels: readonly AxisLabel[],
   xs: readonly number[],
   gap: number,
+  centered = false,
 ): PlacedAxisLabel[] {
   const count = Math.min(labels.length, xs.length);
   if (count === 0) return [];
@@ -258,8 +263,8 @@ function layoutEvenAxisLabels(
     return { index, x, anchor, left: box.left, right: box.right, label };
   };
   if (count === 1) return [place(0, "middle")];
-  const first = place(0, "start");
-  const last = place(count - 1, "end");
+  const first = place(0, centered ? "middle" : "start");
+  const last = place(count - 1, centered ? "middle" : "end");
   const span = count - 1;
   const fits = (middle: number[]): boolean => {
     let prev = first;
@@ -284,6 +289,58 @@ function layoutEvenAxisLabels(
         if (smallest !== step || largest - smallest > spread) continue;
         const middle = all.slice(1, -1);
         if (fits(middle)) return [first, ...middle.map((index) => place(index, "middle")), last];
+      }
+    }
+  }
+  return boxesOverlap(first, last, gap) ? [last] : [first, last];
+}
+
+/**
+ * Daily labels, centred: every label (first and last included) is middle-anchored on its own day,
+ * so its centre sits on the bar or point it names. Always keeps the first and last day and thins
+ * the days between them at equal steps (the same spread rule as the even layout), never letting
+ * two labels overlap. A label is never shifted sideways to fit; if it would collide, a bigger
+ * step is used instead.
+ */
+function layoutCenteredAxisLabels(
+  labels: readonly AxisLabel[],
+  xs: readonly number[],
+  gap: number,
+): PlacedAxisLabel[] {
+  const count = Math.min(labels.length, xs.length);
+  if (count === 0) return [];
+  const place = (index: number): PlacedAxisLabel => {
+    const x = xs[index] ?? 0;
+    const label = labels[index] ?? { primary: "", secondary: null };
+    const box = boxFor(x, estimateAxisLabelWidth(label), "middle");
+    return { index, x, anchor: "middle", left: box.left, right: box.right, label };
+  };
+  if (count === 1) return [place(0)];
+  const first = place(0);
+  const last = place(count - 1);
+  const span = count - 1;
+  const fits = (middle: number[]): boolean => {
+    let prev = first;
+    for (const index of middle) {
+      const item = place(index);
+      if (boxesOverlap(prev, item, gap)) return false;
+      prev = item;
+    }
+    return !boxesOverlap(prev, last, gap);
+  };
+  for (const step of EVEN_STEPS) {
+    for (const spread of step === 1 ? [0] : [0, 1]) {
+      for (let intervals = span; intervals >= 1; intervals--) {
+        const all = Array.from({ length: intervals + 1 }, (_, j) =>
+          Math.round((j * span) / intervals),
+        );
+        if (new Set(all).size !== all.length) continue;
+        const gaps = all.slice(1).map((index, j) => index - (all[j] ?? 0));
+        const smallest = Math.min(...gaps);
+        const largest = Math.max(...gaps);
+        if (smallest !== step || largest - smallest > spread) continue;
+        const middle = all.slice(1, -1);
+        if (fits(middle)) return [first, ...middle.map((index) => place(index)), last];
       }
     }
   }
@@ -325,10 +382,12 @@ function boxesOverlap(
 export function layoutAxisLabels(
   labels: readonly AxisLabel[],
   xs: readonly number[],
-  options: { gap?: number; evenSteps?: boolean } = {},
+  options: { gap?: number; evenSteps?: boolean; centered?: boolean } = {},
 ): PlacedAxisLabel[] {
   const gap = options.gap ?? 4;
-  if (options.evenSteps) return layoutEvenAxisLabels(labels, xs, gap);
+  const centered = options.centered ?? false;
+  if (options.evenSteps) return layoutEvenAxisLabels(labels, xs, gap, centered);
+  if (centered) return layoutCenteredAxisLabels(labels, xs, gap);
   const count = Math.min(labels.length, xs.length);
   if (count === 0) return [];
   const place = (index: number, anchor: "start" | "middle" | "end"): PlacedAxisLabel => {

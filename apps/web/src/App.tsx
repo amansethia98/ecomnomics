@@ -94,6 +94,10 @@ const OwnerDiscountsPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/discounts/discounts-page").then((module) => module.default))
   : null;
 const OWNER_DISCOUNTS_PATH = "/owner-discounts";
+const OwnerAdsPage = PREVIEW_PAGES
+  ? lazyComponent(() => import("./owner/ads/ads-page").then((module) => module.default))
+  : null;
+const OWNER_ADS_PATH = "/owner-ads";
 
 const AuthPage = lazyComponent(() => import("./pages/Auth").then((module) => module.AuthPage));
 const PasswordResetPage = lazyComponent(() =>
@@ -172,6 +176,10 @@ export function App() {
           ) : OwnerDiscountsPage && window.location.pathname === OWNER_DISCOUNTS_PATH ? (
             <Suspense fallback={<PageLoading />}>
               <OwnerDiscountsPage />
+            </Suspense>
+          ) : OwnerAdsPage && window.location.pathname === OWNER_ADS_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerAdsPage />
             </Suspense>
           ) : (
             <SessionApp />

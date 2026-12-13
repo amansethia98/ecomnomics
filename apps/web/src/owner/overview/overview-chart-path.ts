@@ -26,7 +26,16 @@ type ChargePointFlags = { missing?: boolean; estimated?: boolean };
 
 /** A per-app bucket's value: ₹ for "charges", a plain sum for "count", else a share; NaN when there is none. */
 function chargeValue(metric: string, num: number, den: number): number {
-  if (metric === "charges" || metric === "discounts") return num / 100;
+  if (
+    metric === "charges" ||
+    metric === "discounts" ||
+    metric === "ad_spend" ||
+    metric === "ad_sales"
+  )
+    return num / 100;
+  if (metric === "ad_orders") return num;
+  // Return on Ads: ad sales over ad spend, a plain ratio (×). No spend: no figure, never ∞.
+  if (metric === "ad_return") return den > 0 ? num / den : Number.NaN;
   if (metric === "count") return num;
   // Discount per order in ₹: paise over orders.
   if (metric === "discount_avg") return den > 0 ? num / den / 100 : Number.NaN;
@@ -283,7 +292,11 @@ export function bucketize(
     | "discounts"
     | "discount_per100"
     | "discount_orders_pct"
-    | "discount_avg",
+    | "discount_avg"
+    | "ad_spend"
+    | "ad_sales"
+    | "ad_orders"
+    | "ad_return",
 ): OverviewBucket[] {
   const present = new Set(daily.map((point) => point.date));
   if (
@@ -295,7 +308,11 @@ export function bucketize(
     metric === "discounts" ||
     metric === "discount_per100" ||
     metric === "discount_orders_pct" ||
-    metric === "discount_avg"
+    metric === "discount_avg" ||
+    metric === "ad_spend" ||
+    metric === "ad_sales" ||
+    metric === "ad_orders" ||
+    metric === "ad_return"
   ) {
     // Charges: salesPaise carries the part, orders the order value (paise). A share is rebuilt
     // from the summed parts of the bucket, never averaged.

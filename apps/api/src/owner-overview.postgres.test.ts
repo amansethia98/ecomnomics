@@ -1,4 +1,5 @@
 import type {
+  AdsData,
   ChargesData,
   DiscountsData,
   OverviewData,
@@ -6,6 +7,7 @@ import type {
   RefundsData,
 } from "@rakazo/contracts";
 import {
+  AdsDataSchema,
   addIsoDays,
   ChargesDataSchema,
   DiscountsDataSchema,
@@ -1768,6 +1770,175 @@ describePostgres("live Overview (PostgreSQL)", () => {
           ) as NonNullable<Parameters<typeof ownerDb.metricValue.create>[0]>["data"],
         });
       });
+    }
+  });
+
+  it("Ads checks membership before the live switch, sums ad keys per app day, and reads ad lines by payout week", async () => {
+    const get = async (path: string, user: string, query = "", route = routes) =>
+      route.request(
+        "/api/v1/restaurants/" + restaurant.a + "/" + path + (query ? "?" + query : ""),
+        { headers: { authorization: "Bearer " + user } },
+      );
+    const off = restaurantOwnerRoutes({ ...options, overviewLiveRestaurants: undefined });
+    expect((await get("ads", ids.b.user)).status).toBe(404);
+    expect((await get("ads", ids.b.user, "", off)).status).toBe(404);
+    const offResponse = await get("ads", ids.a.user, "", off);
+    expect(offResponse.status).toBe(409);
+    expect(await offResponse.json()).toMatchObject({ code: "ads_live_off" });
+    expect((await get("ads", ids.a.user, "preset=custom")).status).toBe(400);
+    expect((await routes.request("/api/v1/restaurants/" + restaurant.a + "/ads")).status).toBe(401);
+
+    // Made-up ad rows on both outlets, and ad lines on Swiggy's paid week from 22 Feb.
+    const rows: unknown[] = [];
+    const add = (outletId: string, platform: string, day: string, key: string, value: number) => {
+      const start = new Date(day + "T00:00:00.000Z");
+      rows.push({
+        restaurantId: restaurant.a,
+        spaceId: ids.a.space,
+        outletId,
+        platform,
+        granularity: "day",
+        periodStart: start,
+        periodEnd: new Date(start.getTime() + 86_400_000),
+        key,
+        value,
+        runId: "ads-fixture",
+        source: "fixture",
+        capturedAt: new Date(),
+        rowRole: "fact",
+        supersededAt: null,
+      });
+    };
+    for (const name of ["one", "two"] as const) {
+      for (const day of days("2026-03-01", "2026-03-07")) {
+        add(outlet[name], "zomato", day, "ads_sales_paise", 5_000);
+        add(outlet[name], "zomato", day, "ad_orders", 3);
+        add(outlet[name], "swiggy", day, "cpc_sales_paise", 2_000);
+        add(outlet[name], "swiggy", day, "cpc_orders", 1);
+        add(outlet[name], "swiggy", day, "cpc_spend_paise", 99_999);
+      }
+    }
+    const line = (name: "one" | "two", type: string, amountPaise: number) => ({
+      restaurantId: restaurant.a,
+      spaceId: ids.a.space,
+      outletId: outlet[name],
+      platform: "swiggy",
+      cycleId: "swiggy-" + name + "-2-" + suffix,
+      type,
+      invoiceId: "fixture-" + name + "-" + type,
+      periodFrom: new Date("2026-02-22T00:00:00.000Z"),
+      periodTo: new Date("2026-02-28T00:00:00.000Z"),
+      amountPaise,
+      bookedCycle: "swiggy-" + name + "-2-" + suffix,
+    });
+    await runAsSystem("ads fixture", async () => {
+      await ownerDb.metricValue.createMany({
+        data: rows as NonNullable<Parameters<typeof ownerDb.metricValue.createMany>[0]>["data"],
+      });
+      await ownerDb.payoutAdjustment.createMany({
+        data: [
+          line("one", "CPC ads", 300),
+          line("two", "CPC ads", 200),
+          line("one", "Commission adjustment", 999),
+        ],
+      });
+    });
+    try {
+      const response = await get("ads", ids.a.user, "preset=last_30&compare=off");
+      expect(response.status).toBe(200);
+      const data = (await response.json()) as AdsData;
+      expect(AdsDataSchema.parse(data)).toEqual(data);
+      const day = (app: "zomato" | "swiggy", date: string) =>
+        data.ads.days.find((row) => row.app === app && row.date === date);
+      // Both outlets add up; Swiggy's stored spend is never read.
+      expect(day("zomato", "2026-03-02")).toMatchObject({ adSales: 10_000, adOrders: 6 });
+      expect(day("zomato", "2026-03-02")?.spend).not.toBeNull();
+      expect(day("swiggy", "2026-03-02")).toMatchObject({
+        adSales: 4_000,
+        adOrders: 2,
+        spend: null,
+      });
+      // A day with orders but no ad rows has no figure, not zero.
+      expect(day("zomato", "2026-02-20")?.adSales).toBeNull();
+      const lines = data.ads.weeks.find(
+        (week) => week.app === "swiggy" && week.from === "2026-02-22",
+      );
+      expect(lines).toEqual({
+        app: "swiggy",
+        from: "2026-02-22",
+        toInclusive: "2026-02-28",
+        paid: true,
+        lines: [{ type: "CPC ads", amountPaise: 500 }],
+      });
+      expect(data.ads.latestDaily).toEqual(
+        expect.arrayContaining([
+          { app: "zomato", date: ZOMATO_LAST },
+          { app: "swiggy", date: SWIGGY_LAST },
+        ]),
+      );
+      expect(JSON.stringify(data.ads)).not.toMatch(/ord-/);
+    } finally {
+      await runAsSystem("ads fixture undo", async () => {
+        await ownerDb.metricValue.deleteMany({ where: { runId: "ads-fixture" } });
+        await ownerDb.payoutAdjustment.deleteMany({
+          where: { restaurantId: restaurant.a, invoiceId: { startsWith: "fixture-" } },
+        });
+      });
+    }
+  });
+
+  it("Ads drops a day that one of 3 outlets has no order count for, exactly as Overview does", async () => {
+    const outlets = (
+      await runAsSystem("ads partial outlets", () =>
+        ownerDb.outlet.findMany({
+          where: { restaurantId: restaurant.c },
+          orderBy: [{ name: "asc" }, { id: "asc" }],
+          select: { id: true },
+          take: 3,
+        }),
+      )
+    ).map((row) => row.id);
+    expect(outlets).toHaveLength(3);
+    const gapDay = addIsoDays(TODAY, -5);
+    const gapOutlet = outlets[1] as string;
+    const orderWhere = {
+      restaurantId: restaurant.c,
+      outletId: gapOutlet,
+      platform: "zomato",
+      key: "delivered_orders",
+      periodStart: new Date(gapDay + "T00:00:00.000Z"),
+    };
+    const saved = await runAsSystem("ads partial rows", () =>
+      ownerDb.metricValue.findMany({ where: orderWhere }),
+    );
+    expect(saved.length).toBeGreaterThan(0);
+    await runAsSystem("ads partial fixture", () =>
+      ownerDb.metricValue.deleteMany({ where: orderWhere }),
+    );
+    try {
+      const query = "preset=last_7&compare=on&outletIds=" + outlets.join(",");
+      const response = await routes.request(
+        "/api/v1/restaurants/" + restaurant.c + "/ads?" + query,
+        { headers: { authorization: "Bearer " + ids.c.user } },
+      );
+      expect(response.status).toBe(200);
+      const ad = (await response.json()) as AdsData;
+      expect(AdsDataSchema.parse(ad)).toEqual(ad);
+      const ov = await overview(query, restaurant.c, ids.c.user);
+      const overviewDays = new Set(ov.daily.map((point) => point.date));
+      expect(overviewDays.has(gapDay)).toBe(false);
+      expect(ad.ads.days.some((item) => item.app === "zomato" && item.date === gapDay)).toBe(false);
+      const inRange = ad.ads.days.filter(
+        (item) => item.date >= ad.ads.from && item.date <= ad.ads.toInclusive,
+      );
+      for (const point of ov.daily) {
+        const orders = inRange
+          .filter((item) => item.date === point.date)
+          .reduce((sum, item) => sum + item.orders, 0);
+        expect(orders).toBe(point.orders);
+      }
+    } finally {
+      await runAsSystem("ads partial undo", () => ownerDb.metricValue.createMany({ data: saved }));
     }
   });
 
