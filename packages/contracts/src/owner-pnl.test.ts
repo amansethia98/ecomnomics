@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { OwnerInputRow } from "./owner-inputs.js";
-import type { PnlBuildInput, PnlColumn } from "./owner-pnl.js";
+import type { PnlBuildInput, PnlCell, PnlColumn } from "./owner-pnl.js";
 import { buildPnl, PNL_ROW_KEYS, PNL_STORED_KEYS } from "./owner-pnl.js";
 import type { PayoutEstimateBlock } from "./payout-estimate.js";
 
@@ -908,5 +908,157 @@ describe("buildPnl: the By-outlet view", () => {
     expect(one?.rows.rent?.state).toBe("na");
     expect(one?.rows.profit?.state).toBe("na");
     expect(one?.rows.order_value?.paise).toBe(100_000);
+  });
+});
+
+describe("buildPnl: shown sales − shown costs = shown bank", () => {
+  const shownRows = ["total_sales", "app_costs", "money_to_bank"] as const;
+  const isFigure = (cell: PnlCell | undefined) =>
+    cell != null && (cell.state === "exact" || cell.state === "estimated") && cell.paise != null;
+  let checked = 0;
+  const checkColumn = (column: PnlColumn, label: string) => {
+    const rows = column.rows;
+    if (!shownRows.every((row) => isFigure(rows[row]))) return;
+    checked += 1;
+    const sales = rows.total_sales?.paise ?? 0;
+    const costs = rows.app_costs?.paise ?? 0;
+    const bank = rows.money_to_bank?.paise ?? 0;
+    expect(sales - costs, label + " " + column.key).toBe(bank);
+    // Money to your bank is the rounded payout figure, unchanged.
+    expect(Math.abs(bank) % 100, label).toBe(0);
+    if (isFigure(rows.platform_charges) && isFigure(rows.ads)) {
+      expect((rows.platform_charges?.paise ?? 0) + (rows.ads?.paise ?? 0), label + " parts").toBe(
+        costs,
+      );
+      const parts = ["commission", "fees", "taxes", "tds_tcs"];
+      if (parts.every((row) => isFigure(rows[row]))) {
+        expect(
+          parts.reduce((sum, row) => sum + (rows[row]?.paise ?? 0), 0),
+          label + " charge parts",
+        ).toBe(rows.platform_charges?.paise);
+      }
+    }
+  };
+  const half = (value: number) => split(value);
+  // Figures with ₹x.50 remainders, so rounding each row on its own drifts by ₹1.
+  const odd = (scale: number): Partial<Figures> => ({
+    order_value: half(10_000_050 * scale),
+    discounts: half(2_000_050 * scale),
+    refunds: half(10_050 * scale),
+    platform_charges: half(2_500_050 * scale),
+    commission: half(1_900_050 * scale),
+    fees: half(200_000 * scale),
+    taxes: half(390_000 * scale),
+    tds_tcs: half(10_000 * scale),
+    ads: half(1_200_050 * scale),
+    net_payout: half(4_500_050 * scale),
+  });
+  const ranges = [
+    { from: "2026-11-01", toInclusive: "2026-11-10" },
+    { from: "2026-11-12", toInclusive: "2026-11-21" },
+    { from: "2026-10-29", toInclusive: "2026-11-03" },
+    { from: "2026-11-05", toInclusive: "2026-12-11" },
+  ];
+  const variants: Array<[string, Partial<PayoutEstimateBlock>]> = [
+    ["exact", {}],
+    ["estimated", { estimatedDays: 3, estimatedFrom: "2026-11-08", estimatedTo: "2026-11-10" }],
+    ["odd exact", { current: parts(figures(1, false, odd(1))) }],
+    ["odd estimated", { estimatedDays: 2, current: parts(figures(1, true, odd(1))) }],
+  ];
+
+  it("holds for apps, Both, outlets and All outlets over several ranges, with ₹x.50 cases", () => {
+    const THREE = ["outlet-1", "outlet-2", "outlet-3"];
+    for (const range of ranges) {
+      for (const [name, over] of variants) {
+        for (const filter of ["all", "zomato", "swiggy"] as const) {
+          const platforms =
+            filter === "all"
+              ? [zomato(over), swiggy(over)]
+              : filter === "zomato"
+                ? [zomato(over)]
+                : [swiggy(over)];
+          const out = build({
+            ...range,
+            filter,
+            platforms,
+            selectedOutletIds: THREE,
+            allOutletIds: THREE,
+            outlets: THREE.map((id, index) => ({
+              id,
+              name: `Outlet ${index + 1}`,
+              platforms: [zomato(over), ...(index === 0 ? [swiggy(over)] : [])],
+            })),
+            inputs: ALL_COSTS,
+          });
+          const label = `${range.from} ${name} ${filter}`;
+          for (const column of out.columns) checkColumn(column, label);
+          for (const column of out.byOutlet?.columns ?? []) checkColumn(column, label + " outlet");
+          // Cards read the restaurant-wide column.
+          const total = out.columns.find((column) => column.isTotal);
+          if (total && filter === "all") {
+            for (const card of out.cards.slice(0, 3)) {
+              if (isFigure(card.cell) && isFigure(total.rows[card.key])) {
+                expect(card.cell.paise, label + " card " + card.key).toBe(
+                  total.rows[card.key]?.paise,
+                );
+              }
+            }
+            // Both is the sum of the shown app figures; All outlets is Both.
+            const both = out.columns.find((column) => column.key === "both");
+            const apps = out.columns.filter((column) => column.app != null);
+            for (const row of [
+              "total_sales",
+              "app_costs",
+              "money_to_bank",
+              "platform_charges",
+              "ads",
+            ]) {
+              if (
+                both &&
+                isFigure(both.rows[row]) &&
+                apps.every((column) => isFigure(column.rows[row]))
+              ) {
+                expect(both.rows[row]?.paise, label + " both " + row).toBe(
+                  apps.reduce((sum, column) => sum + (column.rows[row]?.paise ?? 0), 0),
+                );
+              }
+            }
+            const all = out.byOutlet?.columns.find((column) => column.key === "outlets");
+            if (all && both) expect(all.rows.app_costs).toEqual(both.rows.app_costs);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(40);
+  });
+
+  it("puts the ₹1 on App costs and keeps Money to your bank, as in the 12 – 21 Nov view", () => {
+    // Made-up figures that round the way the paid view did: costs one rupee too high.
+    const z = figures(1, false, {
+      net_payout: split(9_693_850),
+      platform_charges: split(5_001_650),
+      ads: split(2_994_550),
+    });
+    const w = figures(1, false, {
+      net_payout: split(6_309_300),
+      platform_charges: split(4_188_500),
+      ads: split(2_491_100),
+    });
+    const out = build({
+      from: "2026-11-12",
+      toInclusive: "2026-11-21",
+      platforms: [
+        zomato({ current: parts(z), previous: null }),
+        swiggy({ current: parts(w), previous: null }),
+      ],
+    });
+    const zom = col(out, "zomato").rows;
+    expect(zom.money_to_bank?.paise).toBe(9_693_900);
+    expect(zom.app_costs?.paise).toBe((zom.total_sales?.paise ?? 0) - 9_693_900);
+    const both = col(out, "both").rows;
+    expect(both.money_to_bank?.paise).toBe(9_693_900 + 6_309_300);
+    expect((both.total_sales?.paise ?? 0) - (both.app_costs?.paise ?? 0)).toBe(
+      both.money_to_bank?.paise,
+    );
   });
 });

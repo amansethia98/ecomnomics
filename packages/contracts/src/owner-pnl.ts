@@ -598,6 +598,67 @@ function appColumn(
   return { column: { ...base, rows }, orderValue };
 }
 
+const FIGURE_STATES = new Set<string>(["exact", "estimated"]);
+
+/** A cell whose figure is shown on the page (exact or estimated, with an amount). */
+function isShown(item: PnlCell | undefined): item is PnlCell & { paise: number } {
+  return item != null && FIGURE_STATES.has(item.state) && item.paise != null;
+}
+
+/**
+ * Makes parts add up to a shown total, moving the difference to the largest part. Each part keeps
+ * its own figure unless it is the largest, and a part that isn't shown is left alone (then the
+ * parts can't be made to add up, so nothing moves).
+ */
+function fitParts(rows: Record<string, PnlCell>, parts: readonly string[], total: number): void {
+  const cells = parts.map((row) => rows[row]);
+  if (!cells.every(isShown)) return;
+  const sum = cells.reduce((acc, item) => acc + (item?.paise ?? 0), 0);
+  const diff = total - sum;
+  if (diff === 0) return;
+  let pick = 0;
+  cells.forEach((item, index) => {
+    if (Math.abs(item?.paise ?? 0) > Math.abs(cells[pick]?.paise ?? 0)) pick = index;
+  });
+  const row = parts[pick];
+  const chosen = row ? rows[row] : undefined;
+  if (!row || !chosen || chosen.paise == null) return;
+  rows[row] = { ...chosen, paise: chosen.paise + diff };
+}
+
+/**
+ * Rounding to whole rupees can leave shown Total sales − shown App costs one rupee off shown Money
+ * to your bank. Money to your bank stays as it is (it must match Payouts), and App costs becomes
+ * shown Total sales − shown Money to bank, so the Check line subtracts exactly. The parts under App
+ * costs then add up to it: platform charges and ads, and under platform charges its four parts,
+ * with any ₹1 on the largest part.
+ */
+function tieAppCosts(column: PnlColumn): void {
+  const rows = column.rows;
+  const sales = rows.total_sales;
+  const money = rows.money_to_bank;
+  const costs = rows.app_costs;
+  if (!isShown(sales) || !isShown(money) || !isShown(costs)) return;
+  const target = sales.paise - money.paise;
+  const orderValue = rows.order_value?.paise ?? null;
+  if (costs.paise !== target) {
+    rows.app_costs = { ...costs, paise: target, per100: per100Of(target, orderValue) };
+  }
+  fitParts(rows, ["platform_charges", "ads"], target);
+  const charges = rows.platform_charges;
+  if (isShown(charges)) {
+    fitParts(rows, ["commission", "fees", "taxes", "tds_tcs"], charges.paise);
+    rows.platform_charges = {
+      ...charges,
+      per100: per100Of(charges.paise, orderValue),
+    };
+  }
+  for (const row of ["commission", "fees", "taxes", "tds_tcs", "ads"]) {
+    const item = rows[row];
+    if (isShown(item)) rows[row] = { ...item, per100: per100Of(item.paise, orderValue) };
+  }
+}
+
 function bothColumn(columns: readonly PnlColumn[], compareOn: boolean, anyLagging: boolean) {
   const rows: Record<string, PnlCell> = {};
   const orderValue = (() => {
@@ -868,6 +929,24 @@ export function buildPnl(input: PnlBuildInput): PnlBlock {
     if (total) ownerRows(total, plans);
   } else {
     for (const column of columns) notApplicable(column);
+  }
+
+  // Tie each app first, then add the apps up again, so Both stays the sum of the shown app
+  // figures (and All outlets, which is Both, follows).
+  for (const column of columns) if (column.app != null) tieAppCosts(column);
+  const both = columns.find((column) => column.key === "both");
+  const appCols = columns.filter((column) => column.app != null);
+  if (both) {
+    const orderValue = both.rows.order_value?.paise ?? null;
+    for (const row of PAYOUT_ROWS) {
+      const own = both.rows[row];
+      const parts = appCols.map((column) => column.rows[row]);
+      if (!own || own.paise == null || !parts.every((item) => item?.paise != null)) continue;
+      const paise = parts.reduce((sum, item) => sum + (item?.paise ?? 0), 0);
+      both.rows[row] = { ...own, paise, per100: per100Of(paise, orderValue) };
+    }
+  } else if (columns.length === 1 && columns[0]) {
+    tieAppCosts(columns[0]);
   }
 
   const source = total ?? columns[0] ?? null;

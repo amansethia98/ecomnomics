@@ -1734,9 +1734,29 @@ describePostgres("live Overview (PostgreSQL)", () => {
           confirmed: 0,
           estimated: 0,
         };
-        // Shown in whole rupees, so Both is the sum of the figures on the page.
-        expect(column.rows[row]?.paise).toBe(wholeRupees(parts.confirmed + parts.estimated));
+        // Shown in whole rupees, so Both is the sum of the figures on the page. App costs and
+        // its parts can move by ₹1 so that shown sales − shown costs = shown bank.
+        const drift = ["platform_charges", "commission", "fees", "taxes", "tds_tcs", "ads"];
+        if (drift.includes(row)) {
+          expect(
+            Math.abs(
+              (column.rows[row]?.paise ?? 0) - wholeRupees(parts.confirmed + parts.estimated),
+            ),
+          ).toBeLessThanOrEqual(100);
+        } else {
+          expect(column.rows[row]?.paise).toBe(wholeRupees(parts.confirmed + parts.estimated));
+        }
         expect(column.rows[row]?.confirmedPaise).toBe(wholeRupees(parts.confirmed));
+      }
+      const shownCell = (row: string) => column.rows[row];
+      if (
+        ["total_sales", "app_costs", "money_to_bank"].every((row) =>
+          ["exact", "estimated"].includes(shownCell(row)?.state ?? ""),
+        )
+      ) {
+        expect((shownCell("total_sales")?.paise ?? 0) - (shownCell("app_costs")?.paise ?? 0)).toBe(
+          shownCell("money_to_bank")?.paise,
+        );
       }
       // Total sales is money to your bank plus every app cost.
       const net = estimate.current.net_payout;
