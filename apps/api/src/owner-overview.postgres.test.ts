@@ -1853,13 +1853,9 @@ describePostgres("live Overview (PostgreSQL)", () => {
       expect(view[3]?.rows.rent?.paise).toBe(wholeRupees(spread(3_100_000)));
       expect(view[2]?.notes).toEqual(["No orders or payouts for this outlet in this range."]);
       expect(view[2]?.rows.order_value?.state).toBe("na");
-      // All outlets adds up the outlet columns as shown (an outlet with no data adds nothing). It
-      // can differ from the restaurant-wide Both figure where outlets cover different days.
+      // All outlets is the restaurant-wide column, so it equals Both and the cards.
       for (const row of ["order_value", "platform_charges", "ads", "money_to_bank"]) {
-        const parts = view.slice(0, 3).map((item) => item.rows[row]?.paise ?? 0);
-        if (view[3]?.rows[row]?.state !== "not-in-yet") {
-          expect(view[3]?.rows[row]?.paise).toBe(parts.reduce((sum, value) => sum + value, 0));
-        }
+        expect(view[3]?.rows[row]).toEqual(wide?.rows[row]);
       }
       // An outlet's column is that outlet's own Charges figures, both apps added.
       for (const [index, id] of [outlet.one, outlet.two].entries()) {

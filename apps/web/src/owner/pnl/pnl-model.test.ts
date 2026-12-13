@@ -87,3 +87,26 @@ it("names the last day for an app that stops part way, and nothing when it is co
   const whole = pnlFixture({ settled: true });
   expect(appLagNotes(whole.platforms, whole.pnl.columns, whole.pnl.toInclusive)).toEqual([]);
 });
+
+it("merges the missing-figures line and the no-comparison line into one, built from the data", () => {
+  const data = pnlFixture({ settled: true, costs: "all" });
+  const columns = data.pnl.columns.map((column) =>
+    column.app === "swiggy"
+      ? {
+          ...column,
+          rows: Object.fromEntries(
+            Object.entries(column.rows).map(([key, cell]) => [
+              key,
+              { ...cell, state: "not-in-yet" as const, paise: null },
+            ]),
+          ),
+        }
+      : column,
+  );
+  const lines = appLagNotes(data.platforms, columns, data.pnl.toInclusive, [
+    { app: "swiggy", lastDay: "2026-12-01" },
+  ]);
+  expect(lines).toEqual([
+    "Swiggy's figures after 1 Dec haven't come in yet, so its column and the totals show Not in yet, and there's no comparison.",
+  ]);
+});

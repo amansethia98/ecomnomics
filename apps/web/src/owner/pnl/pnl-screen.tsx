@@ -235,9 +235,9 @@ export function PnlScreen({
   ];
   const leftOutNote =
     leftOut.length > 0 ? t`${leftOut.join(", ")}: no payout files yet, not included.` : undefined;
-  const lagLines = pnl.lagging.map((item) => item.line);
   // Built from the answer, not the shared server line (which says an app is "left out" here).
-  const missingLines = appLagNotes(data.platforms, pnl.columns, pnl.toInclusive);
+  // An app that is behind gets one line, which also says there's no comparison.
+  const missingLines = appLagNotes(data.platforms, pnl.columns, pnl.toInclusive, pnl.lagging);
   const check = checkLine(columns);
   const anyEstimated = columns.some((column) =>
     Object.values(column.rows).some((cell) => cell.state === "estimated"),
@@ -325,17 +325,24 @@ export function PnlScreen({
                 ...(live ? [data.note] : []),
                 ...adChargeNotes(data.platforms),
                 ...missingLines,
-                ...lagLines,
                 leftOutNote,
               ]}
             />
             <SlideBox>
               {pnl.paidDays ? (
                 <p className="pnl-paid" data-testid="pnl-paid-days">
-                  {t`Every day from ${formatOwnerDateRange(pnl.paidDays.from, pnl.paidDays.toInclusive, "never")} is paid on both apps.`}{" "}
-                  <button type="button" className="pnl-linkbtn" onClick={showPaidDays}>
-                    {t`See the exact P&L for those days ›`}
-                  </button>
+                  {pnl.paidDays.app ? (
+                    <button type="button" className="pnl-linkbtn" onClick={showPaidDays}>
+                      {t`${pnl.paidDays.name ?? ""}'s latest paid days: ${formatOwnerDateRange(pnl.paidDays.from, pnl.paidDays.toInclusive, "never")} ›`}
+                    </button>
+                  ) : (
+                    <>
+                      {t`Every day from ${formatOwnerDateRange(pnl.paidDays.from, pnl.paidDays.toInclusive, "never")} is paid on both apps.`}{" "}
+                      <button type="button" className="pnl-linkbtn" onClick={showPaidDays}>
+                        {t`See the exact P&L for those days ›`}
+                      </button>
+                    </>
+                  )}
                 </p>
               ) : null}
             </SlideBox>

@@ -228,21 +228,54 @@ export function appLagNotes(
   }>,
   columns: readonly PnlColumn[],
   toInclusive: string,
+  /** Apps whose data stops before the range's end while compare is on (no comparison). */
+  lagging: ReadonlyArray<{ app: string; lastDay: string }> = [],
 ): string[] {
   const lines: string[] = [];
   for (const block of platforms) {
     const column = columns.find((item) => item.app === block.platform);
     const order = column?.rows.order_value;
+    const lag = lagging.find((item) => item.app === block.platform);
+    const last = block.lastDaily ?? block.latestDaily ?? null;
     if (order && order.state === "not-in-yet" && order.paise == null) {
+      // One line: the missing figures, and (when compare is on) that there's no comparison.
+      if (lag) {
+        lines.push(
+          block.name +
+            "'s figures after " +
+            dayText(lag.lastDay) +
+            " haven't come in yet, so its column and the totals show Not in yet, and there's no comparison.",
+        );
+      } else {
+        lines.push(
+          block.name +
+            "'s figures for these days haven't come in yet, so its column and the totals show Not in yet.",
+        );
+      }
+      continue;
+    }
+    if (lag) {
       lines.push(
         block.name +
-          "'s figures for these days haven't come in yet, so its column and the totals show Not in yet.",
+          " data is behind (last day " +
+          dayText(lag.lastDay) +
+          "), so there's no comparison",
       );
       continue;
     }
-    const last = block.lastDaily ?? block.latestDaily ?? null;
     if (last && last < toInclusive) {
       lines.push(`${block.name} figures after ${dayText(last)} haven't come in yet.`);
+    }
+  }
+  // A lagging app the loop didn't reach (not in platforms) keeps its own line.
+  for (const lag of lagging) {
+    if (!platforms.some((block) => block.platform === lag.app)) {
+      lines.push(
+        lag.app +
+          " data is behind (last day " +
+          dayText(lag.lastDay) +
+          "), so there's no comparison",
+      );
     }
   }
   return lines;

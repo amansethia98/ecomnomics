@@ -177,8 +177,18 @@ export const PnlBlockSchema = z.object({
   inputs: z.array(PnlInputStatusSchema),
   /** Apps whose data stops before the range's end: change lines and "before" figures are hidden. */
   lagging: z.array(z.object({ app: App, name: z.string(), lastDay: IsoDate, line: z.string() })),
-  /** The latest days every shown app has a payout file for, when some of the range is not. */
-  paidDays: z.object({ from: IsoDate, toInclusive: IsoDate }).nullable(),
+  /**
+   * The latest days every shown app has a payout file for, when some of the range is not. When the
+   * range has no such day, the lagging app's newest paid days instead, with that app named.
+   */
+  paidDays: z
+    .object({
+      from: IsoDate,
+      toInclusive: IsoDate,
+      app: App.optional(),
+      name: z.string().optional(),
+    })
+    .nullable(),
   /**
    * The By-outlet view: one column per picked outlet (its own inputs only) and an "All outlets"
    * column. Null when the restaurant has one outlet.
@@ -337,6 +347,8 @@ type AppBlock = {
   lastDaily?: string | null;
   latestDaily?: string | null;
   payoutEstimate?: PayoutEstimateBlock | null;
+  /** The app's newest paid payout week, even when it lies before the shown range. */
+  latestPaidWeek?: { from: string; toInclusive: string } | null;
 };
 
 export type PnlBuildInput = {
@@ -704,52 +716,11 @@ function lagLine(name: string, lastDay: string): string {
 const NO_OUTLET_DATA = "No orders or payouts for this outlet in this range.";
 
 /**
- * The "All outlets" column adds up the outlet columns as shown (each already in whole rupees), the
- * same way Both adds up the apps, so the statement adds up exactly. An outlet with no data adds
- * nothing. A row that is Not in yet keeps the restaurant-wide cell, and Profit follows Money to
- * your bank so it still adds up from the figures shown.
+ * The "All outlets" column is the restaurant-wide column (Both, or the only app) itself, so it
+ * always equals the Both column and the cards: same rounding, same Not in yet and ≈ rules.
  */
-function allOutletsColumn(total: PnlColumn, outletColumns: readonly PnlColumn[]): PnlColumn {
-  const rows: Record<string, PnlCell> = { ...total.rows };
-  const contributing = outletColumns.filter((column) => column.rows.order_value?.state !== "na");
-  const orderValues = contributing.map((column) => column.rows.order_value?.paise ?? null);
-  const orderValue = orderValues.every((item) => item != null)
-    ? orderValues.reduce<number>((sum, item) => sum + (item ?? 0), 0)
-    : null;
-  const addUp = (
-    pick: (cell: PnlCell) => number | null | undefined,
-    row: string,
-  ): number | null => {
-    const values = contributing.map((column) => {
-      const cell = column.rows[row];
-      return cell ? (pick(cell) ?? null) : null;
-    });
-    if (values.length === 0 || values.some((item) => item == null)) return null;
-    return values.reduce<number>((sum, item) => sum + (item ?? 0), 0);
-  };
-  for (const row of PAYOUT_ROWS) {
-    const own = total.rows[row];
-    if (!own || own.state === "not-in-yet" || own.paise == null) continue;
-    if (contributing.some((column) => column.rows[row]?.state === "not-in-yet")) continue;
-    const paise = addUp((cell) => cell.paise, row);
-    if (paise == null) continue;
-    const confirmed = addUp((cell) => cell.confirmedPaise, row);
-    const previous = addUp((cell) => cell.previousPaise, row);
-    rows[row] = {
-      ...own,
-      paise,
-      confirmedPaise: confirmed ?? own.confirmedPaise,
-      per100: per100Of(paise, orderValue),
-      previousPaise: own.previousPaise == null ? null : (previous ?? own.previousPaise),
-    };
-  }
-  const oldMoney = total.rows.money_to_bank?.paise;
-  const newMoney = rows.money_to_bank?.paise;
-  const profit = total.rows.profit;
-  if (profit && profit.paise != null && oldMoney != null && newMoney != null) {
-    rows.profit = { ...profit, paise: profit.paise + (newMoney - oldMoney) };
-  }
-  return { ...total, key: "outlets", outletId: null, name: "All outlets", notes: [], rows };
+function allOutletsColumn(total: PnlColumn): PnlColumn {
+  return { ...total, key: "outlets", outletId: null, name: "All outlets", notes: [] };
 }
 
 /** The By-outlet view: each picked outlet's own statement column, then an "All outlets" column. */
@@ -792,13 +763,22 @@ function outletView(input: PnlBuildInput, total: PnlColumn | null): PnlBlock["by
     }
     const notes = sub.lagging.map((item) => item.line);
     const days = shownDays(outlet.platforms);
+    const rows = { ...source.rows };
     if (days > 0 && days < wholeDays) {
       notes.unshift(`${outlet.name} has figures for ${days} of ${wholeDays} days.`);
+      // Behind the other outlets: its payout rows read Not in yet, the way a lagging app's do.
+      // The amount it already has stays under the cell.
+      for (const row of PAYOUT_ROWS) {
+        const own = rows[row];
+        if (own && own.state !== "not-in-yet" && own.state !== "na") {
+          rows[row] = { ...own, state: "not-in-yet" };
+        }
+      }
     }
-    return { ...source, ...base, notes };
+    return { ...source, ...base, notes, rows };
   });
   if (columns.length >= 2 && total) {
-    columns.push(allOutletsColumn(total, columns));
+    columns.push(allOutletsColumn(total));
   }
   return { columns };
 }
@@ -872,6 +852,30 @@ export function buildPnl(input: PnlBuildInput): PnlBlock {
       const from = (lo as string[]).sort().at(-1) ?? "";
       const to = (hi as string[]).sort()[0] ?? "";
       if (from !== "" && to !== "" && from <= to) paidDays = { from, toInclusive: to };
+    }
+    if (!paidDays) {
+      // No day in the range is paid on every shown app: point at the lagging app's newest paid
+      // days instead (its newest paid payout week). Left out only when that app has none.
+      const lastOf = (column: PnlColumn) => column.lastDaily ?? "";
+      const behind = shown
+        .filter((column) => {
+          const block = apps.find((item) => item.platform === column.app);
+          const last = block?.lastDaily ?? block?.latestDaily ?? null;
+          return column.confirmedTo == null || (last != null && last < input.toInclusive);
+        })
+        .sort((a, b) => lastOf(a).localeCompare(lastOf(b)));
+      const pick =
+        behind[0] ??
+        [...shown].sort((a, b) => (a.confirmedTo ?? "").localeCompare(b.confirmedTo ?? ""))[0];
+      const week = apps.find((item) => item.platform === pick?.app)?.latestPaidWeek ?? null;
+      if (pick?.app && week) {
+        paidDays = {
+          from: week.from,
+          toInclusive: week.toInclusive,
+          app: pick.app,
+          name: pick.name,
+        };
+      }
     }
   }
 
