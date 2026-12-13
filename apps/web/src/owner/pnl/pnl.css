@@ -1,0 +1,354 @@
+/* P&L (stage 6): the StatementTable block and the page's own lines. Scoped under .owner-dash. */
+.owner-dash .st-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  max-width: 100%;
+}
+.owner-dash .st-tbl {
+  margin-top: 8px;
+  --st-label: minmax(0, 1.5fr);
+}
+.owner-dash .st-hd,
+.owner-dash .st-r {
+  display: grid;
+  grid-template-columns: var(--st-label) repeat(var(--st-cols, 3), minmax(0, 1fr));
+  gap: 0 14px;
+  align-items: start;
+}
+.owner-dash .st-hd {
+  padding: 4px 0 10px;
+  border-bottom: 1px solid rgb(11 27 26 / 0.1);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #2d4543;
+}
+.owner-dash .st-hd > div:not(:first-child) {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  min-width: 0;
+  text-align: right;
+}
+.owner-dash .st-hd .pill {
+  margin-left: auto;
+}
+.owner-dash .st-hd .bh {
+  display: inline-block;
+  font-weight: 700;
+  font-size: 12.5px;
+  padding: 2px 10px;
+  border-radius: 99px;
+  background: rgb(10 122 114 / 0.1);
+  color: #0a7a72;
+  white-space: nowrap;
+}
+.owner-dash .st-hd .st-oh {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 700;
+}
+.owner-dash .st-section {
+  display: block;
+}
+.owner-dash .st-sec {
+  margin-top: 16px;
+  padding: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #47605d;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.owner-dash .st-sec .st-act {
+  font:
+    600 12.5px Figtree,
+    system-ui,
+    sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+  color: #47605d;
+}
+.owner-dash .st-r {
+  padding: 9px 0;
+  border-top: 1px solid rgb(11 27 26 / 0.07);
+}
+.owner-dash .st-r .l {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 20px;
+  color: #0b1b1a;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.owner-dash .st-r .l small {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #47605d;
+  line-height: 16px;
+  margin-top: 1px;
+}
+.owner-dash .st-r .l .week-i {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  vertical-align: middle;
+  margin-left: 6px;
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 1.2px solid rgb(11 27 26 / 0.3);
+  background: none;
+  font:
+    700 9.5px / 13px Figtree,
+    system-ui,
+    sans-serif;
+  color: #47605d;
+}
+.owner-dash .st-r.sub .l {
+  padding-left: 16px;
+  font-weight: 500;
+  color: #2d4543;
+  font-size: 13px;
+}
+.owner-dash .st-r .c {
+  text-align: right;
+  min-width: 0;
+}
+.owner-dash .st-r .c .m {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 20px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  color: #0b1b1a;
+}
+.owner-dash .st-r.sub .c .m {
+  font-size: 13px;
+  font-weight: 600;
+  color: #2d4543;
+}
+.owner-dash .st-r .c .m .ap {
+  font-size: 11px;
+  font-weight: 700;
+  color: #92400e;
+  margin-right: 3px;
+}
+.owner-dash .st-r .c .m.nyi,
+.owner-dash .st-r .c .m.grey {
+  color: #47605d;
+  font-weight: 600;
+}
+.owner-dash .st-r .c .m.miss {
+  color: #8a5a00;
+  font-weight: 700;
+}
+.owner-dash .st-r .c .m.neg {
+  color: #b42318;
+}
+.owner-dash .st-r .c .s {
+  font-size: 11px;
+  color: #47605d;
+  font-weight: 600;
+  line-height: 16px;
+  min-height: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.owner-dash .st-r .c .s.prev {
+  font-weight: 500;
+  color: #6b7f7c;
+}
+.owner-dash .st-r.tot {
+  border-top: 1px solid rgb(11 27 26 / 0.16);
+  background: rgb(10 122 114 / 0.045);
+  border-radius: 10px;
+  padding: 10px 8px;
+  margin: 4px -8px 0;
+}
+.owner-dash .st-r.tot .l {
+  font-weight: 700;
+}
+.owner-dash .st-r.tot .c .m {
+  font-size: 15px;
+}
+.owner-dash .st-r .c.span {
+  grid-column: 2 / -1;
+}
+.owner-dash .st-r .c.span .m {
+  font-size: 13.5px;
+}
+.owner-dash .st-r.tot .c.span .m {
+  font-size: 15px;
+}
+.owner-dash .st-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 14px;
+  font-size: 12px;
+  color: #47605d;
+  font-weight: 500;
+}
+.owner-dash .st-key b {
+  color: #92400e;
+  font-weight: 700;
+}
+.owner-dash .st-key b.grey {
+  color: #47605d;
+}
+.owner-dash .st-notes {
+  margin: 12px 0 0;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #47605d;
+}
+.owner-dash .st-check {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgb(11 27 26 / 0.1);
+  font-size: 12.5px;
+  color: #47605d;
+  line-height: 1.5;
+}
+.owner-dash .st-check b {
+  color: #0b1b1a;
+  font-weight: 600;
+}
+/* Many outlets: the label column stays put while the outlets scroll. */
+.owner-dash .st-tbl.wide {
+  --st-label: minmax(150px, 1.4fr);
+  min-width: calc(170px + var(--st-cols) * 118px);
+}
+.owner-dash .st-tbl.wide .st-r .l {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: rgb(255 255 255 / 0.92);
+}
+.owner-dash .st-tbl.wide .st-r.tot .l {
+  background: #eef6f5;
+}
+/* Page lines */
+.owner-dash .pnl-paid {
+  margin: -4px 0 14px;
+  font-size: 12.5px;
+  color: #47605d;
+  line-height: 1.5;
+}
+.owner-dash .pnl-linkbtn {
+  border: 0;
+  background: none;
+  padding: 0;
+  font:
+    700 12.5px Figtree,
+    system-ui,
+    sans-serif;
+  color: #0a7a72;
+  cursor: pointer;
+}
+.owner-dash .card .ch.pnl-extra {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  font-size: 12px;
+  color: #47605d;
+  font-weight: 600;
+}
+.owner-dash .card .ch.pnl-extra .pnl-add {
+  color: #47605d;
+  font-weight: 700;
+}
+.owner-dash .pnl-prev.on {
+  background: rgb(10 122 114 / 0.1);
+  border-color: rgb(10 122 114 / 0.35);
+  color: #0a7a72;
+}
+/* Loading: cards and rows at the size the figures will have. */
+.owner-dash .pnl-skel {
+  min-height: 118px;
+  background: rgb(11 27 26 / 0.05);
+  border-radius: 16px;
+}
+.owner-dash .pnl-skel-panel {
+  margin-top: 14px;
+}
+.owner-dash .pnl-skel-row {
+  height: 44px;
+  margin: 8px 0;
+  border-radius: 10px;
+  background: rgb(11 27 26 / 0.05);
+}
+@media (max-width: 700px) {
+  .owner-dash .st-hd {
+    position: sticky;
+    top: 0;
+    background: rgb(255 255 255 / 0.85);
+    backdrop-filter: blur(8px);
+    z-index: 2;
+    grid-template-columns: repeat(var(--st-cols, 3), minmax(0, 1fr));
+    padding: 8px 0;
+  }
+  .owner-dash .st-hd > div:first-child {
+    display: none;
+  }
+  .owner-dash .st-r {
+    grid-template-columns: repeat(var(--st-cols, 3), minmax(0, 1fr));
+    gap: 2px 8px;
+  }
+  .owner-dash .st-r .l {
+    grid-column: 1 / -1;
+  }
+  .owner-dash .st-r.sub .l {
+    padding-left: 10px;
+  }
+  .owner-dash .st-r .c .m {
+    font-size: 13px;
+  }
+  .owner-dash .st-r.tot .c .m {
+    font-size: 13.5px;
+  }
+  .owner-dash .st-r .c .s {
+    font-size: 10.5px;
+    white-space: normal;
+    min-height: 15px;
+    line-height: 14px;
+  }
+  .owner-dash .st-r .c.span {
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  /* Four or more columns keep the label column and scroll sideways inside the table. */
+  .owner-dash .st-tbl.wide {
+    min-width: calc(128px + var(--st-cols) * 112px);
+  }
+  .owner-dash .st-tbl.wide .st-hd,
+  .owner-dash .st-tbl.wide .st-r {
+    grid-template-columns: 128px repeat(var(--st-cols), 104px);
+  }
+  .owner-dash .st-tbl.wide .st-hd {
+    position: static;
+  }
+  .owner-dash .st-tbl.wide .st-hd > div:first-child {
+    display: block;
+  }
+  .owner-dash .st-tbl.wide .st-r .l {
+    grid-column: auto;
+    font-size: 12.5px;
+  }
+  .owner-dash .st-tbl.wide .st-r .c.span {
+    grid-column: 2 / -1;
+    text-align: right;
+  }
+}

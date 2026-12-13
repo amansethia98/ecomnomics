@@ -1,0 +1,338 @@
+import type { PnlCell, PnlColumn } from "@rakazo/contracts";
+import { formatOwnerDateRange } from "@rakazo/contracts";
+import { payoutRupees } from "../blocks/payout-estimate";
+
+/**
+ * What the P&L statement shows for each cell. The numbers and states come from the API's pnl
+ * block; this file only turns them into words. No figure is worked out here.
+ */
+
+export type RowSign = "none" | "minus" | "plus";
+
+export type StatementRowDef = {
+  /** The pnl row this row reads. */
+  key: string;
+  label: string;
+  /** The (i) text. */
+  help: string;
+  small?: string;
+  sign: RowSign;
+  indent?: boolean;
+  /** A highlighted total row. */
+  total?: boolean;
+  /** Restaurant-wide rows: in By app one value spans the app columns; By outlet shows each outlet. */
+  span?: boolean;
+  /** A second line for the row's input, such as how to enter it. */
+  id?: string;
+};
+
+export type StatementSectionDef = {
+  key: string;
+  title: string;
+  /** Plain text beside the section title (not a link until the Your costs screen exists). */
+  action?: string;
+  rows: StatementRowDef[];
+};
+
+export const STATEMENT_SECTIONS: readonly StatementSectionDef[] = [
+  {
+    key: "sales",
+    title: "Sales",
+    rows: [
+      {
+        key: "order_value",
+        label: "Order value",
+        small: "what customers ordered, at menu prices",
+        help: "What customers ordered, at menu prices, before any discount.",
+        sign: "none",
+      },
+      {
+        key: "discounts",
+        label: "Less: discounts you paid",
+        small: "offers you funded",
+        help: "The part of the discounts that you paid for, taken from the payout files.",
+        sign: "minus",
+      },
+      {
+        key: "refunds",
+        label: "Less: complaint refunds",
+        small: "taken back for complaints",
+        help: "Money taken back from your payout for customer complaints.",
+        sign: "minus",
+      },
+      {
+        key: "other",
+        label: "Cancelled orders and other",
+        small: "paid for cancelled orders, small adjustments",
+        help: "What is left to make the lines add up: payouts for cancelled orders and small adjustments.",
+        sign: "plus",
+      },
+      {
+        key: "total_sales",
+        label: "Total sales",
+        small: "after discounts and refunds",
+        help: "Money to your bank plus every app cost. What the app earned for you before its charges and ads.",
+        sign: "none",
+        total: true,
+      },
+      {
+        key: "dine_in_sales",
+        label: "Dine-in & takeaway sales",
+        small: "your own entry, both apps together",
+        help: "Sales you made outside Zomato and Swiggy. You enter them yourself. They count towards profit and are never mixed into an app's column.",
+        sign: "none",
+        id: "dine_in_sales_line",
+      },
+    ],
+  },
+  {
+    key: "app-costs",
+    title: "App costs",
+    rows: [
+      {
+        key: "platform_charges",
+        label: "Platform charges",
+        help: "Commission, fees, tax on fees and TDS + TCS, taken by the app.",
+        sign: "minus",
+      },
+      {
+        key: "commission",
+        label: "Commission",
+        help: "The app's share of every order.",
+        sign: "minus",
+        indent: true,
+      },
+      {
+        key: "fees",
+        label: "Fees",
+        help: "Other fees the app charges on orders.",
+        sign: "minus",
+        indent: true,
+      },
+      {
+        key: "taxes",
+        label: "Tax on fees",
+        small: "GST on the apps' fees",
+        help: "GST charged on the app's commission and fees.",
+        sign: "minus",
+        indent: true,
+      },
+      {
+        key: "tds_tcs",
+        label: "TDS + TCS",
+        small: "tax held back, usually claimable",
+        help: "Tax the app holds back from your payout. It is usually claimable later.",
+        sign: "minus",
+        indent: true,
+      },
+      {
+        key: "ads",
+        label: "Ads",
+        small: "taken from your payout, with 18% GST",
+        help: "What the app took from your payouts for ads, with GST.",
+        sign: "minus",
+      },
+      {
+        key: "money_to_bank",
+        label: "Money to your bank",
+        small: "before your own costs, so not profit",
+        help: "What reaches your bank from the app. The same as Net Payout on the Payouts page. It is before your own costs, so it is not profit.",
+        sign: "none",
+        total: true,
+      },
+    ],
+  },
+  {
+    key: "costs",
+    title: "Your costs",
+    action: "Add in Settings ›",
+    rows: [
+      {
+        key: "food_packing",
+        label: "Food & packing cost",
+        small: "enter as % of sales, or ₹ a month",
+        help: "What you spend on ingredients and packaging.",
+        sign: "minus",
+        span: true,
+      },
+      {
+        key: "salaries",
+        label: "Staff salaries",
+        small: "enter as ₹ a month",
+        help: "Monthly pay for your staff.",
+        sign: "minus",
+        span: true,
+      },
+      {
+        key: "rent",
+        label: "Rent",
+        small: "enter as ₹ a month",
+        help: "Monthly rent for the outlet.",
+        sign: "minus",
+        span: true,
+      },
+      {
+        key: "utilities",
+        label: "Electricity, gas & water",
+        small: "enter as ₹ a month",
+        help: "Monthly electricity, gas and water bills.",
+        sign: "minus",
+        span: true,
+      },
+      {
+        key: "other_bills",
+        label: "Other bills",
+        small: "enter as internet, repairs, software · ₹ a month",
+        help: "Anything else you pay every month: internet, repairs, software.",
+        sign: "minus",
+        span: true,
+      },
+      {
+        key: "dine_in_sales",
+        label: "Dine-in & takeaway sales",
+        small: "enter as ₹ a month, or ₹0 if you have none",
+        help: "Sales you make outside Zomato and Swiggy. Enter ₹0 if you have none, so profit can be worked out.",
+        sign: "none",
+        span: true,
+        id: "dine_in_sales_input",
+      },
+    ],
+  },
+  {
+    key: "profit",
+    title: "Profit",
+    rows: [
+      {
+        key: "profit",
+        label: "Profit",
+        small: "money to your bank, plus dine-in and takeaway sales, minus your costs",
+        help: "Money to your bank, plus your dine-in and takeaway sales, minus food and packing, salaries, rent, utilities and other bills. It needs all six entries.",
+        sign: "none",
+        total: true,
+        span: true,
+      },
+    ],
+  },
+];
+
+function dayText(iso: string): string {
+  return formatOwnerDateRange(iso, iso, "never");
+}
+
+/** A rupee figure with the sign the row carries ("−₹290" for a deduction, "+₹9,666" for a plus). */
+export function signedRupees(sign: RowSign, paise: number | null): string {
+  if (paise == null) return "—";
+  if (sign === "none") return payoutRupees(paise);
+  const value = sign === "minus" ? -paise : paise;
+  const text = payoutRupees(Math.abs(value));
+  if (Math.round(Math.abs(value) / 100) === 0) return text;
+  return (value < 0 ? "−" : "+") + text;
+}
+
+export type CellFace = {
+  main: string;
+  /** "" · nyi (Not in yet) · miss (Not added) · grey (Not complete, na) · neg (a loss). */
+  tone: "" | "nyi" | "miss" | "grey" | "neg";
+  /** A leading ≈ for an estimated figure. */
+  approx: boolean;
+  /** The small line under the value. */
+  sub: string | null;
+  /** The small "before" line, when last period is shown. */
+  before: string | null;
+  state: PnlCell["state"];
+};
+
+function appNames(cell: PnlCell): string | null {
+  if (!cell.blockedBy || cell.blockedBy.length === 0) return null;
+  const names = cell.blockedBy.map((app) => (app === "zomato" ? "Zomato" : "Swiggy"));
+  return `${names.join(" and ")} not in yet`;
+}
+
+/** Words for one statement cell. */
+export function cellFace(input: {
+  cell: PnlCell;
+  row: StatementRowDef;
+  column: PnlColumn;
+  rangeDays: number;
+  showPrevious: boolean;
+}): CellFace {
+  const { cell, row, column } = input;
+  const money = (paise: number | null) => signedRupees(row.sign, paise);
+  const base = { approx: false, sub: null, before: null, state: cell.state } as const;
+  switch (cell.state) {
+    case "na":
+      return { ...base, main: "—", tone: "grey" };
+    case "not-added":
+      return { ...base, main: "Not added", tone: "miss" };
+    case "not-complete": {
+      const needs = cell.needs?.length ?? 0;
+      const sub =
+        needs > 0
+          ? `Needs ${needs} of your costs`
+          : cell.coveredFrom
+            ? `From ${dayText(cell.coveredFrom)} only`
+            : (cell.reason ?? null);
+      return { ...base, main: "Not complete", tone: "grey", sub };
+    }
+    case "not-in-yet": {
+      const blocked = appNames(cell);
+      const paid =
+        cell.paise != null && cell.confirmedPaise != null && column.confirmedTo
+          ? `${money(cell.confirmedPaise)} to ${dayText(column.confirmedTo)}`
+          : null;
+      return { ...base, main: "Not in yet", tone: "nyi", sub: blocked ?? paid };
+    }
+    default: {
+      const paise = cell.paise;
+      const lossy = row.sign === "none" && paise != null && paise < 0;
+      let sub: string | null = null;
+      if (row.key === "order_value") {
+        const parts: string[] = [];
+        if (!column.lagging && column.notes.length === 0) parts.push(`${input.rangeDays} days`);
+        if (column.estimatedDays > 0) parts.push(`${column.estimatedDays} estimated`);
+        sub = parts.length > 0 ? parts.join(" · ") : null;
+      } else if (cell.per100 != null) {
+        sub = `₹${cell.per100.toFixed(2)} per ₹100`;
+      }
+      const before =
+        input.showPrevious && cell.previousPaise != null
+          ? `before ${money(cell.previousPaise)}`
+          : null;
+      return {
+        main: money(paise),
+        tone: lossy ? "neg" : "",
+        approx: cell.state === "estimated",
+        sub,
+        before,
+        state: cell.state,
+      };
+    }
+  }
+}
+
+/** The Check line under the table, built from a column that has every figure. */
+export function checkLine(columns: readonly PnlColumn[]): string | null {
+  for (const column of columns) {
+    const sales = column.rows.total_sales;
+    const costs = column.rows.app_costs;
+    const money = column.rows.money_to_bank;
+    if (!sales || !costs || !money) continue;
+    const ready = [sales, costs, money].every(
+      (cell) => (cell.state === "exact" || cell.state === "estimated") && cell.paise != null,
+    );
+    if (!ready) continue;
+    const mark = [sales, costs, money].some((cell) => cell.state === "estimated") ? "≈ " : "";
+    const text = (cell: PnlCell) => mark + payoutRupees(cell.paise);
+    return (
+      column.name +
+      ": total sales " +
+      text(sales) +
+      " − app costs " +
+      text(costs) +
+      " = " +
+      text(money) +
+      ". This is the same as Net Payout on the Payouts page. Money to your bank is not profit: food, staff and rent still come out of it."
+    );
+  }
+  return null;
+}
