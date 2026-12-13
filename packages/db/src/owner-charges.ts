@@ -68,9 +68,15 @@ export type ChargesCycleInput = {
 export function assembleChargeCycles(input: {
   cycles: readonly ChargesCycleInput[];
   outlets: readonly { id: string; name: string }[];
+  /**
+   * From the payout estimate, keyed `outletId|platform|cycleId`: the worked-out ad charge of a
+   * cycle with no ad line yet, or null when it can't be worked out.
+   */
+  cycleAdCharges?: ReadonlyMap<string, number | null>;
 }): ChargesCycle[] {
   const nameOf = new Map(input.outlets.map((outlet) => [outlet.id, outlet.name]));
   const order = new Map(input.outlets.map((outlet, index) => [outlet.id, index]));
+  const { cycleAdCharges } = input;
   const sorted = input.cycles
     .filter((cycle) => cycle.orders)
     .sort(
@@ -130,6 +136,16 @@ export function assembleChargeCycles(input: {
       netPayoutPaise: net,
       paidPaise: status === "paid" ? cycle.paidPaise : null,
       duePaise: status === "pending" ? net : null,
+      ...(ads == null
+        ? {
+            adLineMissing: true,
+            // Not in the estimate's list: no daily ad spend on its days, so nothing to take off.
+            estimatedAdsPaise: (() => {
+              const k = cycle.outletId + "|" + cycle.platform + "|" + cycle.cycleId;
+              return cycleAdCharges?.has(k) ? (cycleAdCharges.get(k) ?? null) : 0;
+            })(),
+          }
+        : {}),
       refLast4: cycle.refLast4 ? cycle.refLast4.slice(-4) : null,
       delivered: sums.delivered,
       cancelled: sums.cancelled,
@@ -456,7 +472,11 @@ export async function readCharges(
       from,
       toInclusive,
       days,
-      cycles: assembleChargeCycles({ cycles, outlets: selectedOutlets }),
+      cycles: assembleChargeCycles({
+        cycles,
+        outlets: selectedOutlets,
+        cycleAdCharges: loaded.cycleAdCharges,
+      }),
       notInYet: missingChargeCycles({
         from,
         toInclusive,

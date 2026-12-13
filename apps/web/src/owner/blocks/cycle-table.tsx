@@ -64,7 +64,12 @@ export function CycleTable({
   const rows = cycles.slice(0, shown);
   const more = cycles.length - rows.length;
   const paidOrDue = (cycle: ChargesCycle) =>
-    cycle.status === "pending" && cycle.duePaise != null ? (
+    cycle.status === "pending" && cycle.adLineMissing ? (
+      // Same as the Payouts due row: the amount due isn't known until the ad line is in.
+      <span className="dim" data-ad-line="missing">
+        {t`Not in file yet`}
+      </span>
+    ) : cycle.status === "pending" && cycle.duePaise != null ? (
       <>
         {payoutRupees(cycle.duePaise)}{" "}
         <span className="est-tag" style={{ marginLeft: 4 }}>
@@ -124,7 +129,9 @@ export function CycleTable({
                   {cycle.status === "pending" ? t`Due` : t`Paid`}
                   <b>
                     {cycle.status === "pending"
-                      ? payoutRupees(cycle.duePaise)
+                      ? cycle.adLineMissing
+                        ? t`Not in file yet`
+                        : payoutRupees(cycle.duePaise)
                       : cycle.paidPaise != null
                         ? payoutRupees(cycle.paidPaise)
                         : "—"}

@@ -89,7 +89,8 @@ it("never shows demo figures when the read fails, and retries on request", async
   await act(async () => {
     button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  expect(fetchMock).toHaveBeenCalledTimes(2);
+  // Each try also reads the other ranges once, so the callout can keep room for their lines.
+  expect(fetchMock).toHaveBeenCalledTimes(2 * (1 + 7));
 });
 
 it("shows the live figures once and asks the API only for the restaurant it opened", async () => {
@@ -99,9 +100,13 @@ it("shows the live figures once and asks the API only for the restaurant it open
   );
   expect(host.querySelector("[data-testid='owner-overview']")).not.toBeNull();
   // The screen's first query matches the default one, so it is not sent twice.
-  expect(fetchMock).toHaveBeenCalledTimes(1);
-  expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-    "/api/v1/restaurants/r-test/overview?preset=last_7&compare=on&grain=day",
+  // The page's own read, plus one read per range for the callout's room (same apps and compare).
+  expect(fetchMock).toHaveBeenCalledTimes(1 + 7);
+  const urls = fetchMock.mock.calls.map((call) => String(call[0]));
+  expect(urls).toContain("/api/v1/restaurants/r-test/overview?preset=last_7&compare=on&grain=day");
+  for (const url of urls) expect(url.startsWith("/api/v1/restaurants/r-test/overview?")).toBe(true);
+  expect(new Set(urls.map((url) => new URL(url, "http://x").searchParams.get("preset"))).size).toBe(
+    7,
   );
 });
 

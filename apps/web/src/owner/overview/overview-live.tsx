@@ -113,10 +113,56 @@ export function LiveOverview({
   }, []);
   const onRetry = useCallback(() => setAttempt((count) => count + 1), []);
 
+  // The callout keeps room for every line any range can show (same apps, outlets and compare),
+  // so changing the range never moves the page under it.
+  const scopeKey = overviewQueryString({ ...query, preset: "last_7", custom: undefined });
+  const [reserve, setReserve] = useState<{ scope: string; answers: OverviewData[] } | null>(null);
+  const customKey = query.preset === "custom" && query.custom ? overviewQueryString(query) : "";
+  useEffect(() => {
+    // `attempt` retries with the page.
+    void attempt;
+    const controller = new AbortController();
+    const headers = new Headers();
+    if (readOnly) headers.set("x-owner-view", "readonly");
+    const get = async (qs: string) => {
+      const response = await fetch(
+        `/api/v1/restaurants/${encodeURIComponent(restaurantId)}/overview?${qs}`,
+        { headers, credentials: "include", signal: controller.signal },
+      );
+      if (!response.ok) throw new Error(String(response.status));
+      return (await response.json()) as OverviewData;
+    };
+    const base = new URLSearchParams(scopeKey);
+    const presets = [
+      "latest_day",
+      "last_7",
+      "last_30",
+      "last_week",
+      "last_month",
+      "this_month",
+      "last_90",
+    ];
+    Promise.all([
+      ...presets.map((preset) => {
+        const params = new URLSearchParams(base);
+        params.set("preset", preset);
+        return get(params.toString());
+      }),
+      ...(customKey ? [get(customKey)] : []),
+    ])
+      .then((answers) => setReserve({ scope: scopeKey + "|" + customKey, answers }))
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setReserve({ scope: scopeKey + "|" + customKey, answers: [] });
+      });
+    return () => controller.abort();
+  }, [restaurantId, readOnly, scopeKey, customKey, attempt]);
+
   if (state.kind === "off") return <>{fallback}</>;
   const inChrome = (node: ReactNode) =>
     sidebarLinks ? <OverviewChrome links={sidebarLinks}>{node}</OverviewChrome> : node;
-  if (state.kind === "loading") {
+  const reserveReady = reserve !== null && reserve.scope === scopeKey + "|" + customKey;
+  if (state.kind === "loading" || (state.kind === "ready" && !reserveReady && reserve === null)) {
     return inChrome(
       <p className="p-8 text-muted-foreground" data-testid="overview-loading">
         {t`Loading figures…`}
@@ -140,6 +186,9 @@ export function LiveOverview({
       sidebarLinks={sidebarLinks}
       initial={initial}
       live={{ onQuery, loading: updating, error: updateFailed, onRetry }}
+      calloutReserve={
+        reserve && reserve.scope === scopeKey + "|" + customKey ? reserve.answers : undefined
+      }
     />
   );
 }

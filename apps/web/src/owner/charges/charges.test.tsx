@@ -29,6 +29,10 @@ vi.mock("@lingui/react", () => ({
   }),
 }));
 
+import type { ChargesCycle } from "@rakazo/contracts";
+import { CycleDetail } from "../blocks/cycle-detail";
+import { CycleTable } from "../blocks/cycle-table";
+import { payoutRupees } from "../blocks/payout-estimate";
 import { ChargesFixtureScreen } from "./charges-screen";
 import "../owner.css";
 import "../owner-dash.css";
@@ -106,4 +110,85 @@ it("shows Not in file yet in the Ads column for a cycle with no ad line, and a r
   const withMissing = rows.filter((row) => row.querySelector("[data-ad-line=missing]"));
   expect(withMissing.length).toBe(missing.length);
   for (const row of rows) expect(row.textContent).not.toContain("—₹");
+});
+
+/** Made-up pending Zomato cycle of Outlet 1 with no ad line yet (net before ads ₹60,030). */
+const pendingNoAdLine: ChargesCycle = {
+  id: "zomato-2026-11-30",
+  app: "zomato",
+  outletName: "Outlet 1",
+  from: "2026-11-30",
+  toInclusive: "2026-12-06",
+  status: "pending",
+  settlementDate: null,
+  orderValuePaise: 9_000_000,
+  discountsPaise: 1_000_000,
+  commissionPaise: 1_200_000,
+  feesPaise: 150_000,
+  taxesPaise: 240_000,
+  tdsPaise: 6_000,
+  tcsPaise: 4_000,
+  chargesPaise: 1_600_000,
+  gstCollectedPaise: 450_000,
+  refundsPaise: 0,
+  adsPaise: null,
+  adLines: [],
+  netPayoutPaise: 6_003_000,
+  paidPaise: null,
+  duePaise: 6_003_000,
+  refLast4: null,
+  delivered: 170,
+  cancelled: 2,
+  adLineMissing: true,
+  estimatedAdsPaise: 1_586_600,
+};
+
+it("shows Not in file yet for Due of a pending cycle with no ad line, and ≈ estimated net payout in its drawer", () => {
+  const host = render(
+    <CycleTable
+      cycles={[pendingNoAdLine]}
+      notInYet={[]}
+      multiOutlet={false}
+      narrow={false}
+      onOpen={() => {}}
+    />,
+  );
+  const cells = [...host.querySelectorAll("tbody td")].map((cell) => cell.textContent);
+  expect(cells).toContain("Not in file yet");
+  expect(host.textContent).not.toContain(payoutRupees(6_003_000));
+
+  const drawer = render(
+    <CycleDetail cycle={pendingNoAdLine} multiOutlet={false} narrow={false} onClose={() => {}} />,
+  );
+  const line = (key: string) => drawer.querySelector(`[data-line=${key}] dd`)?.textContent ?? "";
+  expect(line("net")).toBe(`≈${payoutRupees(6_003_000 - 1_586_600)} ≈ Estimated`);
+  expect(line("paid")).toBe("Not in file yet");
+  expect(drawer.textContent).not.toContain(payoutRupees(6_003_000));
+});
+
+it("shows Not in yet for the net payout when the missing ad charge can't be worked out", () => {
+  const drawer = render(
+    <CycleDetail
+      cycle={{ ...pendingNoAdLine, estimatedAdsPaise: null }}
+      multiOutlet={false}
+      narrow={false}
+      onClose={() => {}}
+    />,
+  );
+  expect(drawer.querySelector("[data-line=net] dd")?.textContent).toBe("Not in yet");
+  expect(drawer.querySelector("[data-line=paid] dd")?.textContent).toBe("Not in file yet");
+});
+
+it("keeps Due and Net payout of a pending cycle whose ad line is in", () => {
+  const withLine = {
+    ...pendingNoAdLine,
+    adsPaise: 1_500_000,
+    netPayoutPaise: 4_503_000,
+    duePaise: 4_503_000,
+  };
+  delete (withLine as { adLineMissing?: boolean }).adLineMissing;
+  const drawer = render(
+    <CycleDetail cycle={withLine} multiOutlet={false} narrow={false} onClose={() => {}} />,
+  );
+  expect(drawer.querySelector("[data-line=paid] dd")?.textContent).toBe(payoutRupees(4_503_000));
 });
