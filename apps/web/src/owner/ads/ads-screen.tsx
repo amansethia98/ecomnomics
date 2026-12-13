@@ -201,13 +201,17 @@ export function adsBiggestDays(
   days: readonly AdsDay[],
   from: string,
   toInclusive: string,
+  /** The days the cards use (like for like); when given, only these days count. */
+  onlyDates?: readonly string[],
 ): { date: string; spend: number; adSales: number | null }[] {
+  const only = onlyDates ? new Set(onlyDates) : null;
   return days
     .filter(
       (row) =>
         row.app === "zomato" &&
         row.date >= from &&
         row.date <= toInclusive &&
+        (!only || only.has(row.date)) &&
         row.spend != null &&
         row.spend > 0,
     )
@@ -721,9 +725,24 @@ export function AdsScreen({
       scope === "swiggy"
         ? t`Swiggy takes ads once a week from your payout, not by day. Not in yet means a week in this range is not paid. When every day is in a paid week, the exact charge shows.`
         : t`What you paid Zomato for ads on these days, before 18% GST. Zomato takes the spend plus 18% from your payout. Swiggy charges ads weekly in your payout, so its cost is not in here.`,
-    sales: t`Sales on orders Zomato and Swiggy say came from your ads. Zomato counts an order when someone saw or opened your ad first. It is the apps' count, not extra sales ads created. Swiggy: ad-click ads only.`,
-    return: t`Sales from ads divided by ad spend for the same days. ₹6 means ₹6 of sales for every ₹1 of ads. Zomato only: Swiggy's ad cost is not in yet. Rebuilt from totals, never averaged.`,
-    orders: t`Orders the apps credit to ads. Zomato and Swiggy ad-click ads added together.`,
+    sales:
+      scope === "swiggy"
+        ? t`Sales on orders Swiggy says came from your ad-click ads. It is Swiggy's count, not extra sales ads created.`
+        : scope === "zomato"
+          ? t`Sales on orders Zomato says came from your ads. Zomato counts an order when someone saw or opened your ad first. It is Zomato's count, not extra sales ads created.`
+          : t`Sales on orders Zomato and Swiggy say came from your ads. Zomato counts an order when someone saw or opened your ad first. It is the apps' count, not extra sales ads created. Swiggy: ad-click ads only.`,
+    return:
+      scope === "swiggy"
+        ? t`Sales from ad clicks divided by Swiggy's ad charges for the same days. ₹6 means ₹6 of sales for every ₹1 of ads. It shows only when every day is in a paid payout week; otherwise the last paid week gives a guide. Rebuilt from totals, never averaged.`
+        : scope === "zomato"
+          ? t`Sales from ads divided by ad spend for the same days. ₹6 means ₹6 of sales for every ₹1 of ads. Rebuilt from totals, never averaged.`
+          : t`Sales from ads divided by ad spend for the same days. ₹6 means ₹6 of sales for every ₹1 of ads. Zomato only: Swiggy's ad cost is not in yet. Rebuilt from totals, never averaged.`,
+    orders:
+      scope === "swiggy"
+        ? t`Orders Swiggy credits to its ad-click ads.`
+        : scope === "zomato"
+          ? t`Orders Zomato credits to your ads.`
+          : t`Orders the apps credit to ads. Zomato and Swiggy ad-click ads added together.`,
   };
   const multiOutlet = data.outlets.length > 1 && (outletIds === null ? true : outletIds.length > 1);
   const outletCount =
@@ -731,9 +750,11 @@ export function AdsScreen({
   const trendInfo = t`Ad Spend draws Zomato's daily spend before GST; Swiggy has no daily ad cost. Sales and Orders from Ads stack Zomato at the bottom and Swiggy on top, the total above each column; a hatched cap means some of that app's days aren't in yet. Return on Ads is one line, each point rebuilt from that period's sums. Weeks start Monday.`;
 
   // In plain words.
+  const zUsed = z?.used;
   const biggest = useMemo(
-    () => adsBiggestDays(block.days, cur.from, end),
-    [block.days, cur.from, end],
+    () => adsBiggestDays(block.days, cur.from, end, zUsed),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [block.days, cur.from, end, zUsed?.join()],
   );
   const plain: string[] = [];
   if (linkedApps.length > 1 && appsWithDays.length === 1 && appsWithDays[0]) {
@@ -1736,7 +1757,8 @@ function ZomatoMoney({
         </>
       ) : null}
       <div className="ch-split-nyi" style={{ fontWeight: 500, marginTop: 8 }}>
-        {t`Zomato's files have no campaign names or types, so ad money is not split further.`}
+        {t`Zomato's files have no campaign names or types, so ad money is not split further.`}{" "}
+        <span className="nyi">{t`Not available`}</span>
       </div>
     </div>
   );
@@ -1816,7 +1838,10 @@ function SwiggyMoney({
           <div className="ch-row" key={row.type} data-type={row.type}>
             <span className="l">
               <i className="sw" style={{ background: colorOf(index) }} aria-hidden="true" />
-              {row.type}
+              {row.type}{" "}
+              <InfoTooltip label={row.type} className="i week-i">
+                {t`What Swiggy took from your payout for this ad type, as its payout file names it, in the paid weeks shown.`}
+              </InfoTooltip>
             </span>
             <span className="v">{payoutRupees(row.amountPaise)}</span>
             <span className="p">{shareOf(row.amountPaise)}</span>

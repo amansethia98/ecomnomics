@@ -14,6 +14,8 @@ export type AdsFixtureOptions = {
   swiggyPaidLag?: number;
   /** Swiggy runs impression ads (default no: all its impression-ad figures are 0). */
   impressionAds?: boolean;
+  /** Zomato daily reports missing this many days counted back from 60 days before the newest. */
+  zomatoGapBack?: number[];
   /** Zomato days with no ad spend, counted back from the newest day (default none). */
   noAdDays?: number[];
 };
@@ -110,7 +112,9 @@ export function adsFixture(options?: AdsFixtureOptions): AdsData {
     let index = 0;
     let back = 199;
     for (let date = addIsoDays(overview.asOf, -199); date <= last; date = addIsoDays(date, 1)) {
-      days.push(fixtureDay(app, date, index, outlets.length, options, back));
+      if (!(app === "zomato" && options?.zomatoGapBack?.includes(back))) {
+        days.push(fixtureDay(app, date, index, outlets.length, options, back));
+      }
       index += 1;
       back -= 1;
     }

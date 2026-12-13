@@ -63,8 +63,11 @@ export function visibleScreens(outletCount: number) {
  * such as Payouts. On /home and the other old-frame pages it is unchanged.
  */
 export function moreMenuScreens(outletCount: number, bare: boolean) {
-  if (!bare) return visibleScreens(outletCount);
-  return OWNER_SCREENS.filter((item) => !("multiOutlet" in item) || outletCount > 1);
+  // The old "Ads & offers" placeholder is replaced by Advertisements and Discounts.
+  if (!bare) return visibleScreens(outletCount).filter((item) => item.id !== "ads-offers");
+  return OWNER_SCREENS.filter(
+    (item) => item.id !== "ads-offers" && (!("multiOutlet" in item) || outletCount > 1),
+  );
 }
 
 export function useScreenLabels(): Record<OwnerScreenId, string> {

@@ -32,6 +32,7 @@ vi.mock("@lingui/react", () => ({
 import { adsFixture } from "./ads-fixture";
 import {
   AdsFixtureScreen,
+  adsBiggestDays,
   adsChartPoints,
   adsGstCheck,
   adsShownGrain,
@@ -199,4 +200,80 @@ it("charts a return from each day's own sales and spend, with a gap where Zomato
   expect(points[0]?.zomato?.orders).toBe(second?.spend);
   expect(timesText(4)).toBe("4.00×");
   expect(adsGstCheck(data.ads.weeks, data.ads.days).matching).toBeGreaterThan(0);
+});
+
+it("builds the biggest spend days and their shares from the same days as the cards", () => {
+  // Zomato's earlier period has gaps, so with compare on the cards use fewer days than the range.
+  const fixture = { zomatoGapBack: [62, 65, 70, 75, 80] };
+  const host = render(
+    <AdsFixtureScreen fixture={fixture} initial={{ preset: "last_90", compare: "on" }} />,
+  );
+  const money = host.querySelector("[data-testid='ads-money'] [data-plat='zomato']");
+  const sub = money?.querySelector(".top .sh")?.textContent ?? "";
+  const cardDays = Number(/(\d+) days/.exec(sub)?.[1]);
+  expect(cardDays).toBeGreaterThan(0);
+  expect(cardDays).toBeLessThan(90);
+  expect(money?.querySelector(".sublab")?.textContent).toContain("of " + cardDays);
+  const rows = [...(money?.querySelectorAll("[data-testid='ads-biggest-days'] .ch-row") ?? [])];
+  expect(rows.length).toBe(6);
+  const shares = rows.map((row) =>
+    Number(/(\d+)%/.exec(row.querySelector(".p")?.textContent ?? "")?.[1]),
+  );
+  expect(shares.every((value) => Number.isFinite(value))).toBe(true);
+  const total = shares.reduce((sum, value) => sum + value, 0);
+  expect(Math.abs(total - 100)).toBeLessThanOrEqual(2);
+  for (const value of shares) expect(value).toBeLessThanOrEqual(100);
+  const plain = host.querySelector("[data-testid='ads-plain']")?.textContent ?? "";
+  const sentence = Number(/biggest spend days[^.]*?made (\d+)% of the spend/.exec(plain)?.[1]);
+  expect(sentence).toBeLessThanOrEqual(100);
+  // Helper: only the given days count.
+  const data = adsFixture(fixture);
+  const all = adsBiggestDays(data.ads.days, "2026-01-01", data.asOf);
+  const some = adsBiggestDays(data.ads.days, "2026-01-01", data.asOf, [data.asOf]);
+  expect(all.length).toBeGreaterThan(1);
+  expect(some.map((row) => row.date)).toEqual([data.asOf]);
+});
+
+it("picks the card (i) texts by the app filter", () => {
+  const info = (host: HTMLElement, key: string) => {
+    const trigger = host
+      .querySelector("[data-card='" + key + "']")
+      ?.querySelector<HTMLElement>("[aria-label^='About ']");
+    if (!trigger) return "";
+    act(() => trigger.focus());
+    const text = document.querySelector("[role='tooltip']")?.textContent ?? "";
+    act(() => trigger.blur());
+    return text;
+  };
+  const both = render(<AdsFixtureScreen fixture={{}} initial={{ preset: "last_30" }} />);
+  expect(info(both, "orders")).toContain("Zomato and Swiggy ad-click ads added together");
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  const swiggy = render(
+    <AdsFixtureScreen
+      fixture={{ platforms: ["swiggy"], swiggyLag: 0 }}
+      initial={{ preset: "last_30" }}
+    />,
+  );
+  expect(info(swiggy, "sales")).toContain("Swiggy says came from your ad-click ads");
+  expect(info(swiggy, "return")).not.toContain("Zomato");
+  expect(info(swiggy, "orders")).toBe("Orders Swiggy credits to its ad-click ads.");
+  expect(swiggy.querySelector("[data-card='sales']")?.textContent).not.toContain("Zomato");
+});
+
+it("shows Not available after the no-campaign-names line and an (i) on each Swiggy ad-type row", () => {
+  const host = render(
+    <AdsFixtureScreen
+      fixture={{ swiggyLag: 0, swiggyPaidLag: 2 }}
+      initial={{ preset: "last_30" }}
+    />,
+  );
+  expect(
+    host.querySelector("[data-testid='ads-money'] [data-plat='zomato'] .ch-split-nyi")?.textContent,
+  ).toMatch(/not split further\. Not available$/);
+  const types = [...host.querySelectorAll("[data-testid='ads-swiggy-types'] [data-type]")].filter(
+    (row) => row.getAttribute("data-type") !== "rest",
+  );
+  expect(types.length).toBeGreaterThan(0);
+  for (const row of types) expect(row.querySelector(".l [aria-label^='About ']")).not.toBeNull();
 });
