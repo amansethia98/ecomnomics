@@ -221,7 +221,7 @@ while (($#)); do
   case "$1" in
     --exclude) exclude="\${2#/}"; shift 2 ;;
     --max-depth) shift 2 ;;
-    --one-way|-R|--) shift ;;
+    --one-way|-R|--|--drive-use-trash=*) shift ;;
     *) paths+=("$1"); shift ;;
   esac
 done
@@ -1141,6 +1141,51 @@ describe("off-site copies", { timeout: 20_000 }, () => {
     const calls = rcloneCalls(f).map((line) => line.split(" ")[0]);
     expect(calls.slice(0, 3)).toEqual(["copy", "check", "copyto"]);
     expect(rcloneCalls(f)[2]).toContain(`${stamp}/SHA256SUMS`);
+  });
+
+  it("keeps the newest complete snapshot of each of the last N days and deletes the rest permanently", () => {
+    const f = fixture();
+    const day = (back: number) =>
+      new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10).replaceAll("-", "");
+    const complete = [
+      day(1) + "T030000Z",
+      day(1) + "T090000Z", // newer copy of the same day: kept
+      day(2) + "T030000Z",
+      day(3) + "T030000Z", // outside a 3-day window (today, 1 and 2 days back)
+    ];
+    for (const stamp of complete) write(path.join(remoteDir(f), stamp, "SHA256SUMS"), "sums");
+    write(path.join(remoteDir(f), day(1) + "T120000Z/rakazo.dump.age"), "partial"); // no SHA256SUMS
+    write(path.join(remoteDir(f), "notes/keep.txt"), "not a snapshot");
+    const result = f.run("infra/compose/backup-prod.sh", [], {
+      RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
+      RAKAZO_BACKUP_OFFSITE_REMOTE: remote,
+      RAKAZO_BACKUP_OFFSITE_KEEP_DAYS: "3",
+    });
+    expect(result.status, result.stderr).toBe(0);
+    const stamp = path.basename(snapshotOf(result));
+    expect(readdirSync(remoteDir(f)).sort()).toEqual(
+      [day(1) + "T090000Z", day(2) + "T030000Z", "notes", stamp].sort(),
+    );
+    const purges = rcloneCalls(f).filter((line) => line.startsWith("purge "));
+    expect(purges.length).toBe(3);
+    for (const line of purges) {
+      expect(line).toContain("--drive-use-trash=false");
+      expect(line).not.toContain(stamp);
+    }
+  });
+
+  it("does not prune by days when the upload check fails", () => {
+    const f = fixture();
+    write(path.join(remoteDir(f), "20200101T000000Z/SHA256SUMS"), "sums");
+    const result = f.run("infra/compose/backup-prod.sh", [], {
+      RAKAZO_BACKUP_AGE_RECIPIENTS: recipients,
+      RAKAZO_BACKUP_OFFSITE_REMOTE: remote,
+      RAKAZO_BACKUP_OFFSITE_KEEP_DAYS: "7",
+      FAIL_RCLONE: "check",
+    });
+    expect(result.status).not.toBe(0);
+    expect(existsSync(path.join(remoteDir(f), "20200101T000000Z"))).toBe(true);
+    expect(rcloneCalls(f).some((line) => /^purge /.test(line))).toBe(false);
   });
 
   it("leaves remote retention to the destination when the off-site keep is 0", () => {
