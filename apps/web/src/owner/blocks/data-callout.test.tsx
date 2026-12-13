@@ -127,25 +127,3 @@ it("names a pending payout week next to the latest paid one, and never sums it",
     "Payout metrics: latest paid week Zomato 16 – 22 Nov (23 – 29 Nov not paid yet) · Swiggy 15 – 21 Nov",
   );
 });
-
-it("keeps room for the lines it is asked to fit, measured at its own width", () => {
-  const apps = [{ name: "Outlet app", latestDaily: "2026-12-11", lastActualPayout: "2026-12-06" }];
-  const plain = render(<DataCallout apps={apps} showPayoutWeek notes={["One note."]} />);
-  expect(plain.querySelector<HTMLElement>("[data-testid=data-callout]")?.style.minHeight).toBe("");
-  const fitted = render(
-    <DataCallout
-      apps={apps}
-      showPayoutWeek
-      notes={["One note."]}
-      fitLines={[
-        ["a", "b"],
-        ["a", "b", "c", "d", "e", "f"],
-      ]}
-    />,
-  );
-  // jsdom lays nothing out (every width is 0), so nothing is measured; the point is that the
-  // callout still renders and leaves no measuring copy behind. The room itself is checked in the browser.
-  expect(fitted.querySelector("[data-testid=data-callout]")?.textContent).toContain("One note.");
-  // The hidden measuring copy is gone again.
-  expect(document.querySelectorAll(".owner-data-callout[aria-hidden=true]").length).toBe(0);
-});

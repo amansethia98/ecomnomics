@@ -2747,3 +2747,7 @@
     width: 100%;
   }
 }
+/* The callout slides between heights (Web Animations, 200ms); clip its lines while it does. */
+.owner-dash .owner-data-callout {
+  overflow: hidden;
+}
