@@ -58,4 +58,16 @@ describe("assembleRefundsDays", () => {
     expect(REFUNDS_KEYS).toContain("non_refunded_complaints");
     expect(REFUNDS_KEYS).not.toContain("ops_sales_paise");
   });
+  it("adds rows of one civil day stored on India midnight and on UTC midnight", () => {
+    const days = assembleRefundsDays([
+      row("swiggy", "delivered_orders", "2026-11-02", 30),
+      row("swiggy", "delivered_orders", "2026-11-02", 30),
+      row("swiggy", "complaints", "2026-11-02", 2),
+      row("swiggy", "complaints", "2026-11-02", 3),
+      row("swiggy", "refunded_complaints", "2026-11-02", 1),
+      row("swiggy", "refunded_complaints", "2026-11-02", 2),
+    ]);
+    expect(days).toHaveLength(1);
+    expect(days[0]).toMatchObject({ orders: 60, complaints: 5, refunded: 3 });
+  });
 });
