@@ -1,4 +1,4 @@
-import type { PayoutCardEstimate, PayoutEstimateApp } from "@rakazo/contracts";
+import type { PayoutCardEstimate, PayoutEstimateApp, PayoutEstimateBlock } from "@rakazo/contracts";
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 
@@ -59,6 +59,10 @@ export function payoutFace(
   const text = payoutValueText(value, unit);
   if (!estimate) return { main: text, second: null, showsChange: true };
   if (estimate.state === "none" || value == null) {
+    return { main: "Not in yet", second: null, showsChange: false };
+  }
+  if ((estimate.adsMissingCycles ?? []).length > 0) {
+    // A cycle's ad charge is missing and can't be worked out: no figure to show, not even ≈.
     return { main: "Not in yet", second: null, showsChange: false };
   }
   if (estimate.state === "not-in-yet") {
@@ -128,6 +132,64 @@ export function carryoverSentence(item: {
   return `${APP_NAME[item.app]} took ${amount} ${item.paise > 0 ? "less" : "more"} ad charge in its ${span} payout`;
 }
 
+function ratioText(ratio: number): string {
+  return (Math.round(ratio * 100) / 100).toFixed(2);
+}
+
+/** "Zomato's ad charge for 30 Nov – 6 Dec isn't in its payout file yet, so it is worked out as ad spend × 1.18" */
+export function adEstimateSentence(item: {
+  app: PayoutEstimateApp;
+  from: string;
+  to: string;
+  ratio: number;
+}): string {
+  const span = formatOwnerDateRange(item.from, item.to, "never");
+  return `${APP_NAME[item.app]}'s ad charge for ${span} isn't in its payout file yet, so it is worked out as ad spend × ${ratioText(item.ratio)}`;
+}
+
+/** A cycle with no ad line and too few earlier ad lines to work one out. */
+export function adMissingSentence(item: {
+  app: PayoutEstimateApp;
+  from: string;
+  to: string;
+}): string {
+  const span = formatOwnerDateRange(item.from, item.to, "never");
+  return `${APP_NAME[item.app]}'s ad charge for ${span} isn't in its payout file yet, and there aren't enough earlier payouts with an ad charge to work it out`;
+}
+
+function adCycleLines(estimate: PayoutCardEstimate): string[] {
+  return [
+    ...(estimate.adsEstimatedCycles ?? []).map((item) => `${adEstimateSentence(item)}.`),
+    ...(estimate.adsMissingCycles ?? []).map((item) => `${adMissingSentence(item)}.`),
+  ];
+}
+
+/**
+ * Callout notes for the shown apps: one line per cycle whose ad charge is worked out (or can't be).
+ * Names, dates and the ratio come from the answer. Empty when nothing applies.
+ */
+export function adChargeNotes(
+  blocks: ReadonlyArray<{
+    platform: PayoutEstimateApp;
+    payoutEstimate?: PayoutEstimateBlock | null;
+  }>,
+): string[] {
+  const lines = blocks.flatMap((block) => {
+    const estimate = block.payoutEstimate;
+    if (!estimate || estimate.days === 0) return [];
+    return [
+      ...(estimate.adsEstimatedCycles ?? []).map(
+        (item) => `${adEstimateSentence({ app: block.platform, ...item })}.`,
+      ),
+      ...(estimate.adsMissingCycles ?? []).map(
+        (item) =>
+          `${adMissingSentence({ app: block.platform, ...item })}, so Net Payout and Ads show Not in yet.`,
+      ),
+    ];
+  });
+  return [...new Set(lines)];
+}
+
 /** Lines for cycles whose bank payment doesn't match orders minus ad invoices (max 3 shown). */
 export function carryoverLines(estimate: PayoutCardEstimate): string[] {
   const items = estimate.carryovers ?? [];
@@ -175,12 +237,15 @@ export function payoutTooltip(options: {
     const what = unit === "pct" ? "Net payout: " : "";
     const weeks =
       estimate.weeks > 0 ? `, worked out from the last ${estimate.weeks} settled payout weeks` : "";
-    lines.push(
-      `${what}${payoutRupees(estimate.confirmed)} confirmed${confirmedSpan(estimate)} + ${payoutRupees(estimate.estimated)} estimated${estimatedSpan(estimate)}${weeks}.`,
-    );
+    if ((estimate.adsMissingCycles ?? []).length === 0) {
+      lines.push(
+        `${what}${payoutRupees(estimate.confirmed)} confirmed${confirmedSpan(estimate)} ${estimate.estimated < 0 ? "−" : "+"} ${payoutRupees(Math.abs(estimate.estimated))} estimated${estimatedSpan(estimate)}${weeks}.`,
+      );
+    }
+    lines.push(...adCycleLines(estimate));
     lines.push(...noneConfirmedLines(estimate));
     lines.push(lastActualLine(estimate));
-    if (estimate.state === "not-in-yet") {
+    if (estimate.state === "not-in-yet" && estimate.failing.length > 0) {
       lines.push(accuracyNote(estimate.failing, options.adAffected ?? false));
     }
     if (options.change) {

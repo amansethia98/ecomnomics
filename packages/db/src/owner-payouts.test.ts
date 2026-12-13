@@ -91,3 +91,58 @@ describe("assemblePayoutBank (kind E)", () => {
     ]);
   });
 });
+
+describe("assemblePayoutBank: a cycle whose ad line isn't in the file yet", () => {
+  const outlets = [{ id: "o1", name: "Outlet 1" }];
+
+  it("flags a due cycle with no ad line, and keeps a real ₹0 line unflagged", () => {
+    const bank = assemblePayoutBank({
+      from: "2026-12-01",
+      toInclusive: "2026-12-07",
+      outlets,
+      cycles: [
+        cycle({
+          cycleId: "no-line",
+          from: "2026-11-30",
+          toInclusive: "2026-12-06",
+          settlementDate: null,
+          settled: false,
+          paidPaise: null,
+          adsPaise: 0,
+          hasAdLine: false,
+        }),
+        cycle({
+          cycleId: "zero-line",
+          platform: "swiggy",
+          from: "2026-11-23",
+          toInclusive: "2026-11-29",
+          settlementDate: null,
+          settled: false,
+          paidPaise: null,
+          adsPaise: 0,
+          hasAdLine: true,
+        }),
+      ],
+    });
+    expect(bank.due).toEqual([
+      expect.objectContaining({ app: "zomato", paise: 6_200_000, adLineMissing: true }),
+      expect.not.objectContaining({ adLineMissing: true }),
+    ]);
+  });
+
+  it("flags a worked-out payment with no ad line; a paid amount in the file needs no flag", () => {
+    const bank = assemblePayoutBank({
+      from: "2026-11-25",
+      toInclusive: "2026-12-01",
+      outlets,
+      cycles: [
+        cycle({ paidPaise: null, adsPaise: 0, hasAdLine: false }),
+        cycle({ cycleId: "c2", platform: "swiggy", adsPaise: 0, hasAdLine: false }),
+      ],
+    });
+    const zomato = bank.rows.find((row) => row.app === "zomato");
+    const swiggy = bank.rows.find((row) => row.app === "swiggy");
+    expect(zomato).toMatchObject({ workedOut: true, adLineMissing: true });
+    expect(swiggy?.adLineMissing).toBeUndefined();
+  });
+});

@@ -199,3 +199,65 @@ describe("adSpendCard", () => {
     expect(adSpendCard([adBlock("zomato", 1_000)]).estimate).toBeUndefined();
   });
 });
+
+describe("payoutCard with a cycle whose ad charge is worked out or missing", () => {
+  const adCycle = { from: "2026-11-30", to: "2026-12-06", ratio: 1.18 };
+
+  it("marks Net Payout, Payout % and Ads estimated; Charges and Order Value stay exact", () => {
+    const blocks = [
+      {
+        platform: "zomato" as const,
+        payoutEstimate: block({ estimatedDays: 0, adsEstimatedCycles: [adCycle] }),
+      },
+    ];
+    for (const metric of ["net_payout", "payout_pct", "ads"] as const) {
+      const card = payoutCard(metric, blocks);
+      expect(card.estimate.state).toBe("estimated");
+      expect(card.estimate.adsEstimatedCycles).toEqual([{ app: "zomato", ...adCycle }]);
+    }
+    for (const metric of ["platform_charges", "order_value", "refunds", "discounts"] as const) {
+      const card = payoutCard(metric, blocks);
+      expect(card.estimate.state).toBe("exact");
+      expect(card.estimate.adsEstimatedCycles).toBeUndefined();
+    }
+  });
+
+  it("follows the pass list for those cards when the app fails it", () => {
+    const passes = { ...block().passes, net_payout: false };
+    const card = payoutCard("net_payout", [
+      {
+        platform: "swiggy",
+        payoutEstimate: block({ estimatedDays: 0, passes, adsEstimatedCycles: [adCycle] }),
+      },
+    ]);
+    expect(card.estimate).toMatchObject({ state: "not-in-yet", failing: ["swiggy"] });
+  });
+
+  it("shows Not in yet (never an unmarked ₹0) when the ad charge can't be worked out", () => {
+    const missing = { from: "2026-11-30", to: "2026-12-06" };
+    const blocks = [
+      {
+        platform: "zomato" as const,
+        payoutEstimate: block({ estimatedDays: 0, adsMissingCycles: [missing] }),
+      },
+    ];
+    for (const metric of ["net_payout", "payout_pct", "ads"] as const) {
+      const card = payoutCard(metric, blocks);
+      expect(card.estimate.state).toBe("not-in-yet");
+      expect(card.estimate.adsMissingCycles).toEqual([{ app: "zomato", ...missing }]);
+      expect(card.estimate.failing).toEqual([]);
+    }
+    expect(payoutCard("platform_charges", blocks).estimate.state).toBe("exact");
+  });
+
+  it("drops the change when the comparison side's ad charge is missing", () => {
+    const card = payoutCard("net_payout", [
+      { platform: "zomato", payoutEstimate: block({ previousAdsMissing: true }) },
+    ]);
+    expect(card.previous).toBeNull();
+    const marked = payoutCard("ads", [
+      { platform: "zomato", payoutEstimate: block({ previousAdsEstimated: true }) },
+    ]);
+    expect(marked.estimate.previousEstimated).toBe(true);
+  });
+});

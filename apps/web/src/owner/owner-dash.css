@@ -1841,6 +1841,10 @@
   color: #47605d;
   line-height: 1.35;
 }
+/* The due row's date range stays on one line ("30 Nov–6 Dec"). */
+.owner-dash .po-brow .po-due-dates {
+  white-space: nowrap;
+}
 .owner-dash .po-brow .a {
   font-weight: 700;
   color: #0b1b1a;
@@ -1873,6 +1877,36 @@
 @media (max-width: 980px) {
   .owner-dash .po-pair {
     grid-template-columns: 1fr;
+  }
+}
+/* Desktop: the due row's amount ("Not in file yet") can squeeze the date column, so the date takes
+   its second line across the whole row instead of wrapping. */
+@media (min-width: 701px) {
+  .owner-dash .po-brow[data-bank-row="due"] {
+    grid-template-columns: 52px auto minmax(0, 1fr);
+    grid-template-areas: "d p a" "c c c";
+    column-gap: 10px;
+    padding: 6px 0;
+  }
+  .owner-dash .po-brow[data-bank-row="due"] .d {
+    grid-area: d;
+  }
+  .owner-dash .po-brow[data-bank-row="due"] .pill {
+    grid-area: p;
+    justify-self: start;
+  }
+  .owner-dash .po-brow[data-bank-row="due"] .a {
+    grid-area: a;
+    justify-self: end;
+  }
+  .owner-dash .po-brow[data-bank-row="due"] .c {
+    grid-area: c;
+  }
+}
+@media (max-width: 360px) {
+  /* Only at the narrowest phones may the due date wrap, and only if it has to. */
+  .owner-dash .po-brow .po-due-dates {
+    white-space: normal;
   }
 }
 @media (max-width: 700px) {
@@ -2712,4 +2746,8 @@
   .owner-dash.ad-page .hd-tools {
     width: 100%;
   }
+}
+/* The callout slides between heights (Web Animations, 200ms); clip its lines while it does. */
+.owner-dash .owner-data-callout {
+  overflow: hidden;
 }

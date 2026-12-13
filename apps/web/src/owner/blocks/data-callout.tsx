@@ -1,5 +1,6 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import type { CSSProperties } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { payoutCalloutLine } from "./payout-estimate";
 
 /** One linked app's latest daily date and latest paid payout week, as ISO civil dates. */
@@ -108,6 +109,28 @@ export function DataCallout({
   /** Extra plain lines, e.g. days left out of both periods. Empty strings are skipped. */
   notes?: readonly (string | undefined)[];
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const lastHeight = useRef<number | null>(null);
+  // The callout is as tall as its current lines. When that height changes (a range, app or
+  // compare change adds or drops a line), it slides from the old height to the new one over
+  // about 200ms, so what is under it moves smoothly instead of jumping. No slide when the
+  // user asks for reduced motion.
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const next = node.getBoundingClientRect().height;
+    const prev = lastHeight.current;
+    lastHeight.current = next;
+    if (prev == null || Math.abs(prev - next) < 0.5) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (typeof node.animate !== "function") return;
+    for (const running of node.getAnimations()) running.cancel();
+    node.animate([{ height: `${prev}px` }, { height: `${next}px` }], {
+      duration: 200,
+      easing: "ease-out",
+    });
+    // Runs after every render; it only acts when the rendered height changed.
+  });
   // No app yet (a filter change waiting for its figures): keep the space, say nothing.
   if (apps.length === 0 && reserveLines === 0) return null;
   const { metricsLine, payoutLine } = buildDataCallout(apps);
@@ -117,7 +140,7 @@ export function DataCallout({
     "--callout-lines-narrow": reserveLinesNarrow ?? reserveLines,
   } as CSSProperties;
   return (
-    <div className="owner-data-callout" data-testid="data-callout" style={style}>
+    <div ref={ref} className="owner-data-callout" data-testid="data-callout" style={style}>
       {apps.length > 0 ? <p data-callout="metrics">{metricsLine}</p> : null}
       {apps.length > 0 && showPayoutWeek ? <p data-callout="payout">{payoutLine}</p> : null}
       {extra.map((note) => (

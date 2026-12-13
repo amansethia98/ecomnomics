@@ -193,3 +193,34 @@ it("names the source in every label and (i), the same as Overview", () => {
   ]);
   expect(openTip(host, "Discounts (payout)")).toContain("Discounts (daily report)");
 });
+
+it("shows Not in file yet for a due week whose ad line isn't in the file, not the amount before ads", () => {
+  const data = payoutsFixture();
+  data.bank.due = [
+    {
+      app: "zomato",
+      cycleFrom: "2026-11-30",
+      cycleTo: "2026-12-06",
+      outletName: "Outlet 1",
+      paise: 6_003_000,
+      adLineMissing: true,
+    },
+    {
+      app: "zomato",
+      cycleFrom: "2026-11-23",
+      cycleTo: "2026-11-29",
+      outletName: "Outlet 1",
+      paise: 4_000_000,
+    },
+  ];
+  const host = render(<PayoutsScreen data={data} showSidebar />);
+  const due = [...host.querySelectorAll("[data-bank-row=due]")].map((row) =>
+    row.textContent?.replace(/\s+/g, " ").trim(),
+  );
+  expect(due[0]).toContain("Not in file yet");
+  expect(due[0]).not.toContain("₹60,030");
+  expect(due[1]).toContain("₹40,000");
+  expect(host.querySelector("[data-ad-line=missing]")?.getAttribute("title")).toContain(
+    "Before the ad charge: ₹60,030",
+  );
+});

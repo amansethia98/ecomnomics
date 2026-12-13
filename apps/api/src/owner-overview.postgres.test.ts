@@ -112,7 +112,9 @@ function week(platform: "zomato" | "swiggy", index: number, f: number) {
     tdsPaise: 500 * f,
     tcsPaise: 400 * f,
     complaintsCancellationChargesPaise: 700 * f,
-    adSpendPaise: z ? null : 3_000 * f,
+    // Zomato's file carries a real ₹0 ad line here, so its figures stay exact. A Zomato week with
+    // no ad line while the daily report shows ad spend would have its ad charge worked out instead.
+    adSpendPaise: z ? 0 : 3_000 * f,
   };
 }
 
@@ -1104,7 +1106,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
       status: "paid",
       orderValuePaise: 7 * 9_000,
       chargesPaise: 7 * 1_470,
-      adsPaise: null,
+      adsPaise: 0,
       netPayoutPaise: 7 * 6_000,
       delivered: 7,
       cancelled: 0,

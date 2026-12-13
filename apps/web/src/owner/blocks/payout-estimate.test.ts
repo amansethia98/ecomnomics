@@ -1,6 +1,13 @@
-import type { PayoutCardEstimate } from "@rakazo/contracts";
+import type { PayoutCardEstimate, PayoutEstimateBlock } from "@rakazo/contracts";
+import { zeroParts } from "@rakazo/contracts";
 import { describe, expect, it } from "vitest";
-import { accuracyNote, payoutCalloutLine, payoutFace, payoutTooltip } from "./payout-estimate";
+import {
+  accuracyNote,
+  adChargeNotes,
+  payoutCalloutLine,
+  payoutFace,
+  payoutTooltip,
+} from "./payout-estimate";
 
 // Made-up figures only.
 function estimate(overrides: Partial<PayoutCardEstimate> = {}): PayoutCardEstimate {
@@ -190,5 +197,79 @@ describe("payout callout line", () => {
     ).toBe(
       "Payout figures: Zomato actual to 29 Nov, Swiggy actual to 21 Nov; later days are estimated.",
     );
+  });
+});
+
+describe("a cycle whose ad charge is worked out or missing", () => {
+  it("says which cycle's ad charge is worked out, and how, in the (i)", () => {
+    const tip = payoutTooltip({
+      base: "Net Payout",
+      unit: "paise",
+      estimate: estimate({
+        confirmed: 6_003_000,
+        estimated: -1_586_600,
+        estimatedFrom: null,
+        estimatedTo: null,
+        weeks: 0,
+        adsEstimatedCycles: [{ app: "zomato", from: "2026-11-30", to: "2026-12-06", ratio: 1.18 }],
+      }),
+    });
+    expect(tip).toContain("₹60,030 confirmed");
+    expect(tip).toContain("− ₹15,866 estimated");
+    expect(tip).toContain(
+      "Zomato's ad charge for 30 Nov – 6 Dec isn't in its payout file yet, so it is worked out as ad spend × 1.18.",
+    );
+  });
+
+  it("shows Not in yet with no ≈ line when the ad charge can't be worked out", () => {
+    const missing = estimate({
+      state: "not-in-yet",
+      adsMissingCycles: [{ app: "zomato", from: "2026-11-30", to: "2026-12-06" }],
+    });
+    expect(payoutFace(missing, 6_003_000, "paise")).toEqual({
+      main: "Not in yet",
+      second: null,
+      showsChange: false,
+    });
+    const tip = payoutTooltip({ base: "Net Payout", unit: "paise", estimate: missing });
+    expect(tip).toContain("there aren't enough earlier payouts with an ad charge to work it out");
+    expect(tip).not.toContain("confirmed +");
+  });
+
+  it("builds the callout lines from the answer, only when they apply", () => {
+    const base = {
+      lastActual: "2026-11-29",
+      weeks: 4,
+      days: 7,
+      estimatedDays: 0,
+      confirmedFrom: "2026-11-30",
+      confirmedTo: "2026-12-06",
+      estimatedFrom: null,
+      estimatedTo: null,
+      passes: {} as PayoutEstimateBlock["passes"],
+      current: zeroParts(),
+      previous: null,
+      previousEstimatedDays: 0,
+      leftOutOutlets: [],
+    };
+    expect(adChargeNotes([{ platform: "zomato", payoutEstimate: base }])).toEqual([]);
+    expect(
+      adChargeNotes([
+        {
+          platform: "swiggy",
+          payoutEstimate: {
+            ...base,
+            adsEstimatedCycles: [{ from: "2026-11-23", to: "2026-11-29", ratio: 1.0449 }],
+          },
+        },
+        {
+          platform: "zomato",
+          payoutEstimate: { ...base, adsMissingCycles: [{ from: "2026-11-30", to: "2026-12-06" }] },
+        },
+      ]),
+    ).toEqual([
+      "Swiggy's ad charge for 23 – 29 Nov isn't in its payout file yet, so it is worked out as ad spend × 1.04.",
+      "Zomato's ad charge for 30 Nov – 6 Dec isn't in its payout file yet, and there aren't enough earlier payouts with an ad charge to work it out, so Net Payout and Ads show Not in yet.",
+    ]);
   });
 });

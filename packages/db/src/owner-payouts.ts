@@ -29,6 +29,8 @@ export type PayoutBankCycle = {
   paidPaise: number | null;
   /** Ad charge for the cycle (invoice plus adjustments). */
   adsPaise: number;
+  /** The file has an ad line for the cycle (a real ₹0 counts). Missing: taken as true. */
+  hasAdLine?: boolean;
   /** Σ of the cycle's current order rows' net payout (before ads); null when it has no rows. */
   orderNetPaise: number | null;
   refLast4: string | null;
@@ -50,6 +52,7 @@ export function assemblePayoutBank(input: {
   const due: PayoutBank["due"] = [];
   for (const cycle of input.cycles) {
     const outletName = nameOf.get(cycle.outletId) ?? "One outlet";
+    const adLineMissing = cycle.hasAdLine === false;
     const workedOut =
       cycle.orderNetPaise == null ? null : Math.round(cycle.orderNetPaise - cycle.adsPaise);
     if (cycle.settlementDate) {
@@ -65,6 +68,7 @@ export function assemblePayoutBank(input: {
         paise,
         workedOut: cycle.paidPaise == null,
         refLast4: cycle.refLast4,
+        ...(cycle.paidPaise == null && adLineMissing ? { adLineMissing: true } : {}),
       });
     } else if (!cycle.settled && workedOut != null) {
       due.push({
@@ -73,6 +77,7 @@ export function assemblePayoutBank(input: {
         cycleTo: cycle.toInclusive,
         outletName,
         paise: workedOut,
+        ...(adLineMissing ? { adLineMissing: true } : {}),
       });
     }
   }
@@ -217,6 +222,7 @@ export async function readPayouts(
       settled: row.settlementStatus.toLowerCase() === "settled",
       paidPaise: row.paidAmountPaise,
       adsPaise: adsPaiseFrom(row.adSpendPaise, adjustBy.get(key(row)) ?? []) ?? 0,
+      hasAdLine: adsPaiseFrom(row.adSpendPaise, adjustBy.get(key(row)) ?? []) != null,
       orderNetPaise: netBy.get(key(row)) ?? null,
       refLast4: row.utrLast4,
     }));

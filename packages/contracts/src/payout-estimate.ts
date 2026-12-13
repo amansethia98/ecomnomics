@@ -143,6 +143,18 @@ export const PAYOUT_CARRYOVER_MIN_PAISE = 500;
 
 const SpanSchema = z.object({ from: IsoDate, to: IsoDate });
 
+/**
+ * A payout cycle with orders but no ad line in its file yet, while the daily report shows ad spend
+ * on its days. Its ad charge is worked out as daily ad spend × `ratio` (Σ ad charge ÷ Σ daily ad
+ * spend of the earlier cycles of the same outlet and app that have an ad line). The real line
+ * replaces it as soon as it is in the file.
+ */
+export const PayoutAdEstimateSchema = SpanSchema.extend({ ratio: z.number() });
+export type PayoutAdEstimate = z.infer<typeof PayoutAdEstimateSchema>;
+
+/** Net Payout, Payout % and Ads: the cards an ad charge moves. */
+export const PAYOUT_AD_METRICS = ["net_payout", "payout_pct", "ads"] as const;
+
 /** One app's payout figures for the shown range (and the like-for-like comparison days). */
 export const PayoutEstimateBlockSchema = z.object({
   /** Newest day settled for every included outlet. Null when no payout file is in. */
@@ -179,6 +191,16 @@ export const PayoutEstimateBlockSchema = z.object({
   previousEstimatedDays: z.number(),
   /** Outlets left out because no estimate can be made for them (no files, or under 2 weeks). */
   leftOutOutlets: z.array(z.string()),
+  /** Shown cycles whose ad charge is worked out from daily ad spend (no ad line in the file yet). */
+  adsEstimatedCycles: z.array(PayoutAdEstimateSchema).optional(),
+  /**
+   * Shown cycles with no ad line and daily ad spend, where too few earlier cycles have an ad line
+   * to work it out. Net Payout, Payout % and Ads are then "Not in yet", never an unmarked ₹0.
+   */
+  adsMissingCycles: z.array(SpanSchema).optional(),
+  /** The comparison days hold a cycle whose ad charge is worked out (or can't be). */
+  previousAdsEstimated: z.boolean().optional(),
+  previousAdsMissing: z.boolean().optional(),
 });
 export type PayoutEstimateBlock = z.infer<typeof PayoutEstimateBlockSchema>;
 
@@ -237,6 +259,12 @@ export const PayoutCardEstimateSchema = z.object({
   /** The comparison side has estimated days too. */
   previousEstimated: z.boolean(),
   leftOutOutlets: z.array(z.string()),
+  /** Net Payout, Payout % and Ads: cycles whose ad charge is worked out from daily ad spend. */
+  adsEstimatedCycles: z
+    .array(PayoutAdEstimateSchema.extend({ app: z.enum(["zomato", "swiggy"]) }))
+    .optional(),
+  /** Net Payout, Payout % and Ads: cycles whose ad charge is not in the file and can't be worked out yet. */
+  adsMissingCycles: z.array(SpanSchema.extend({ app: z.enum(["zomato", "swiggy"]) })).optional(),
 });
 export type PayoutCardEstimate = z.infer<typeof PayoutCardEstimateSchema>;
 
@@ -300,21 +328,39 @@ export function payoutCard(
       (sum, b) => sum + round(total(b.payoutEstimate.previous?.[key] ?? zeroSplit())),
       0,
     );
+  // Net Payout, Payout % and Ads also follow a cycle whose ad charge is worked out (or missing).
+  const adMetric = (PAYOUT_AD_METRICS as readonly string[]).includes(metric);
+  const adsEstimated = adMetric
+    ? shown.flatMap((b) =>
+        (b.payoutEstimate.adsEstimatedCycles ?? []).map((item) => ({ app: b.platform, ...item })),
+      )
+    : [];
+  const adsMissing = adMetric
+    ? shown.flatMap((b) =>
+        (b.payoutEstimate.adsMissingCycles ?? []).map((item) => ({ app: b.platform, ...item })),
+      )
+    : [];
+  const hasAdEstimate = (b: (typeof shown)[number]) =>
+    adsEstimated.some((item) => item.app === b.platform);
   const failing = shown
     .filter(
       (b) =>
-        b.payoutEstimate.estimatedDays > 0 && !(b.payoutEstimate.passes[passKey(metric)] ?? false),
+        (b.payoutEstimate.estimatedDays > 0 || hasAdEstimate(b)) &&
+        !(b.payoutEstimate.passes[passKey(metric)] ?? false),
     )
     .map((b) => b.platform);
-  const anyEstimated = shown.some((b) => b.payoutEstimate.estimatedDays > 0);
+  const anyEstimated =
+    shown.some((b) => b.payoutEstimate.estimatedDays > 0) || adsEstimated.length > 0;
   const state: PayoutCardEstimate["state"] =
     shown.length === 0
       ? "none"
-      : failing.length > 0
+      : failing.length > 0 || adsMissing.length > 0
         ? "not-in-yet"
         : anyEstimated
           ? "estimated"
           : "exact";
+  const previousAdsMissing =
+    adMetric && prevBlocks.some((b) => b.payoutEstimate.previousAdsMissing);
   let value: number | null = null;
   let previous: number | null = null;
   if (shown.length > 0) {
@@ -324,10 +370,13 @@ export function payoutCard(
         0,
       );
       value = pct(confirmed + estimated, orderValue);
-      previous = prevBlocks.length > 0 ? pct(prevTotal(part), prevTotal("order_value")) : null;
+      previous =
+        prevBlocks.length > 0 && !previousAdsMissing
+          ? pct(prevTotal(part), prevTotal("order_value"))
+          : null;
     } else {
       value = shownSplit.reduce((sum, item) => sum + item.whole, 0);
-      previous = prevBlocks.length > 0 ? prevTotal(part) : null;
+      previous = prevBlocks.length > 0 && !previousAdsMissing ? prevTotal(part) : null;
     }
   }
   return {
@@ -371,8 +420,14 @@ export function payoutCard(
       ),
       lastActual: withParts.map((b) => ({ app: b.platform, date: b.payoutEstimate.lastActual })),
       failing,
-      previousEstimated: prevBlocks.some((b) => b.payoutEstimate.previousEstimatedDays > 0),
+      previousEstimated: prevBlocks.some(
+        (b) =>
+          b.payoutEstimate.previousEstimatedDays > 0 ||
+          (adMetric && Boolean(b.payoutEstimate.previousAdsEstimated)),
+      ),
       leftOutOutlets: [...new Set(withParts.flatMap((b) => b.payoutEstimate.leftOutOutlets))],
+      ...(adsEstimated.length > 0 ? { adsEstimatedCycles: adsEstimated } : {}),
+      ...(adsMissing.length > 0 ? { adsMissingCycles: adsMissing } : {}),
     },
   };
 }

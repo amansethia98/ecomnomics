@@ -19,6 +19,7 @@ import { Segmented } from "../blocks/filter-bar";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerPageHeader } from "../blocks/page-header";
 import {
+  adChargeNotes,
   PayoutMetric,
   PayoutSecondLine,
   payoutFace,
@@ -445,7 +446,10 @@ export function OverviewScreen({
             <DataCallout
               apps={scoped.apps}
               showPayoutWeek
-              notes={live ? [data.lagNote, data.note] : []}
+              notes={[
+                ...(live ? [data.lagNote, data.note] : []),
+                ...adChargeNotes(scoped.platforms),
+              ]}
               reserveLines={OVERVIEW_CALLOUT_LINES}
               reserveLinesNarrow={OVERVIEW_CALLOUT_LINES_NARROW}
             />
