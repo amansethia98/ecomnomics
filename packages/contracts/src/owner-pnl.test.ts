@@ -341,8 +341,8 @@ describe("buildPnl: a cycle with no ad line (the Payouts fix, option A)", () => 
       ],
       inputs: ALL_COSTS,
     });
-    expect(col(full, "zomato").rows.profit_before_tax?.state).toBe("not-in-yet");
-    expect(col(full, "zomato").rows.profit_before_tax?.paise).toBeNull();
+    expect(col(full, "zomato").rows.profit?.state).toBe("not-in-yet");
+    expect(col(full, "zomato").rows.profit?.paise).toBeNull();
   });
 
   it("hides the earlier period's ad rows when that period has a missing ad charge", () => {
@@ -398,13 +398,12 @@ describe("buildPnl: owner inputs", () => {
       "not-added",
       "not-added",
       "not-added",
-      "not-added",
     ]);
     const both = col(out, "both").rows;
     expect(both.rent?.state).toBe("not-added");
     expect(both.dine_in_sales?.state).toBe("not-added");
-    expect(both.profit_before_tax?.state).toBe("not-complete");
-    expect(both.profit_before_tax?.needs).toEqual([
+    expect(both.profit?.state).toBe("not-complete");
+    expect(both.profit?.needs).toEqual([
       "dine_in_sales",
       "food_packing",
       "salaries",
@@ -412,9 +411,6 @@ describe("buildPnl: owner inputs", () => {
       "utilities",
       "other_bills",
     ]);
-    expect(both.gross_profit?.needs).toEqual(["dine_in_sales", "food_packing"]);
-    // Net profit also needs interest and income tax.
-    expect(both.net_profit?.needs).toContain("interest_tax");
     // The Profit card says the same.
     expect(out.cards.find((card) => card.key === "profit")?.cell.state).toBe("not-complete");
   });
@@ -423,7 +419,7 @@ describe("buildPnl: owner inputs", () => {
     const out = build({ inputs: ALL_COSTS });
     for (const key of ["zomato", "swiggy"]) {
       const rows = col(out, key).rows;
-      for (const row of ["dine_in_sales", "food_packing", "rent", "profit_before_tax"]) {
+      for (const row of ["dine_in_sales", "food_packing", "rent", "profit"]) {
         expect(rows[row]?.state).toBe("na");
         expect(rows[row]?.paise).toBeNull();
       }
@@ -464,18 +460,10 @@ describe("buildPnl: owner inputs", () => {
     expect(both.other_bills?.paise).toBe(200_000);
     expect(both.dine_in_sales?.paise).toBe(1_000_000);
     const money = both.money_to_bank?.paise ?? 0;
-    expect(both.profit_before_tax?.paise).toBe(
+    expect(both.profit?.paise).toBe(
       money + 1_000_000 - 1_000_000 - 2_000_000 - 1_000_000 - 300_000 - 200_000,
     );
-    expect(both.profit_before_tax?.state).toBe("exact");
-    expect(both.gross_profit?.paise).toBe((both.total_sales?.paise ?? 0) + 1_000_000 - 1_000_000);
-    // Net profit still waits for interest and income tax.
-    expect(both.net_profit?.state).toBe("not-complete");
-    expect(both.net_profit?.needs).toEqual(["interest_tax"]);
-    const withTax = build({ inputs: [...ALL_COSTS, input("interest_tax_month", 600_000)] });
-    expect(col(withTax, "both").rows.net_profit?.paise).toBe(
-      (col(withTax, "both").rows.profit_before_tax?.paise ?? 0) - 200_000,
-    );
+    expect(both.profit?.state).toBe("exact");
   });
 
   it("spreads a monthly amount by the days of each month across a month boundary", () => {
@@ -568,7 +556,7 @@ describe("buildPnl: filters and the cards", () => {
     const out = build({ platforms: [zomato()], inputs: ALL_COSTS });
     expect(out.totalColumn).toBe("zomato");
     expect(col(out, "zomato").isTotal).toBe(true);
-    expect(col(out, "zomato").rows.profit_before_tax?.state).toBe("exact");
+    expect(col(out, "zomato").rows.profit?.state).toBe("exact");
     expect(out.columns.map((item) => item.key)).toEqual(["zomato"]);
   });
 
@@ -631,5 +619,148 @@ describe("buildPnl: the latest days both apps are paid", () => {
       ],
     });
     expect(out.paidDays).toBeNull();
+  });
+});
+
+describe("buildPnl: the By-outlet view", () => {
+  const TWO = ["outlet-1", "outlet-2"];
+  const withOutlets = (over: Partial<PnlBuildInput> = {}) =>
+    build({
+      selectedOutletIds: TWO,
+      allOutletIds: TWO,
+      outlets: [
+        { id: "outlet-1", name: "Outlet 1", platforms: [zomato(), swiggy()] },
+        {
+          id: "outlet-2",
+          name: "Outlet 2",
+          platforms: [zomato({ current: parts(figures(2)), previous: parts(figures(3)) })],
+        },
+      ],
+      ...over,
+    });
+
+  it("has no By-outlet view for a one-outlet restaurant", () => {
+    expect(build().byOutlet).toBeNull();
+    expect(
+      build({ outlets: [{ id: "outlet-1", name: "Outlet 1", platforms: [zomato()] }] }).byOutlet,
+    ).toBeNull();
+  });
+
+  it("gives each outlet its own column from its own payout figures, then All outlets", () => {
+    const view = withOutlets().byOutlet;
+    expect(view?.columns.map((item) => item.key)).toEqual([
+      "outlet:outlet-1",
+      "outlet:outlet-2",
+      "outlets",
+    ]);
+    expect(view?.columns.map((item) => item.name)).toEqual(["Outlet 1", "Outlet 2", "All outlets"]);
+    const [one, two, all] = view?.columns ?? [];
+    // Outlet 1 has both apps: Zomato 100,000 + Swiggy 50,000 of order value.
+    expect(one?.outletId).toBe("outlet-1");
+    expect(one?.rows.order_value?.paise).toBe(150_000);
+    expect(one?.isTotal).toBe(true);
+    // Outlet 2 has Zomato only, at twice the figures; that one app is its restaurant-wide column.
+    expect(two?.rows.order_value?.paise).toBe(200_000);
+    expect(two?.rows.money_to_bank?.paise).toBe(90_000);
+    // The All outlets column is the page's own total column.
+    expect(all?.outletId).toBeNull();
+    expect(all?.rows.order_value?.paise).toBe(col(withOutlets(), "both").rows.order_value?.paise);
+  });
+
+  it("counts an outlet's own inputs only in that outlet, and the all-outlets row only in All outlets", () => {
+    const out = withOutlets({
+      inputs: [
+        input("rent_month", 3_000_000),
+        input("rent_month", 1_800_000, { outletId: "outlet-1" }),
+        input("rent_month", 900_000, { outletId: "outlet-2" }),
+      ],
+    });
+    const [one, two, all] = out.byOutlet?.columns ?? [];
+    expect(one?.rows.rent?.paise).toBe(600_000);
+    expect(two?.rows.rent?.paise).toBe(300_000);
+    // Both outlets have their own row, so the all-outlets row stands for no outlet.
+    expect(all?.rows.rent?.paise).toBe(900_000);
+    // An all-outlets row alone never shows in an outlet's column.
+    const wide = withOutlets({ inputs: [input("rent_month", 3_000_000)] });
+    const [first, , total] = wide.byOutlet?.columns ?? [];
+    expect(first?.rows.rent?.state).toBe("not-added");
+    expect(total?.rows.rent?.paise).toBe(1_000_000);
+  });
+
+  it("works out profit per outlet from that outlet's own inputs", () => {
+    const own = (outletId: string) => [
+      input("food_cost_month", 3_000_000, { outletId }),
+      input("salaries_month", 6_000_000, { outletId }),
+      input("rent_month", 3_000_000, { outletId }),
+      input("electricity_month", 900_000, { outletId }),
+      input("other_month", 600_000, { outletId }),
+      input("dinein_sales_month", 0, { outletId }),
+    ];
+    const out = withOutlets({ inputs: own("outlet-1") });
+    const [one, two] = out.byOutlet?.columns ?? [];
+    // Outlet 1: money 45,000 + 22,500 less 1,000,000 + 2,000,000 + 1,000,000 + 300,000 + 200,000.
+    expect(one?.rows.profit?.paise).toBe(67_500 - 4_500_000);
+    expect(one?.rows.profit?.state).toBe("exact");
+    // Outlet 2 entered nothing: its profit is Not complete, whatever outlet 1 did.
+    expect(two?.rows.profit?.state).toBe("not-complete");
+    expect(two?.rows.profit?.needs).toHaveLength(6);
+  });
+
+  it("says so for an outlet with no data, and when it has fewer days than the range", () => {
+    const out = withOutlets({
+      outlets: [
+        { id: "outlet-1", name: "Outlet 1", platforms: [zomato({ days: 6 })] },
+        { id: "outlet-2", name: "Outlet 2", platforms: [] },
+      ],
+    });
+    const [one, two] = out.byOutlet?.columns ?? [];
+    expect(one?.notes).toEqual(["Outlet 1 has figures for 6 of 10 days."]);
+    expect(two?.notes).toEqual(["No orders or payouts for this outlet in this range."]);
+    expect(two?.rows.order_value?.state).toBe("na");
+    expect(two?.rows.profit?.state).toBe("na");
+  });
+
+  it("names a lagging app on an outlet's column and hides its earlier figures", () => {
+    const out = withOutlets({
+      outlets: [
+        {
+          id: "outlet-1",
+          name: "Outlet 1",
+          platforms: [zomato(), { ...swiggy(), lastDaily: "2026-11-05" }],
+        },
+        { id: "outlet-2", name: "Outlet 2", platforms: [zomato()] },
+      ],
+    });
+    const [one, two] = out.byOutlet?.columns ?? [];
+    expect(one?.notes).toEqual([
+      "Swiggy data is behind (last day 5 Nov), so there's no comparison",
+    ]);
+    expect(one?.rows.order_value?.previousPaise).toBeNull();
+    expect(two?.rows.order_value?.previousPaise).toBe(200_000);
+  });
+
+  it("shows only the picked outlets, with All outlets only when two or more are picked", () => {
+    const out = build({
+      selectedOutletIds: ["outlet-2"],
+      allOutletIds: TWO,
+      outlets: [{ id: "outlet-2", name: "Outlet 2", platforms: [zomato()] }],
+    });
+    expect(out.byOutlet?.columns.map((item) => item.key)).toEqual(["outlet:outlet-2"]);
+  });
+
+  it("leaves profit out of an outlet column when one app of a two-app outlet is picked", () => {
+    const out = withOutlets({
+      filter: "zomato",
+      platforms: [zomato()],
+      outlets: [
+        { id: "outlet-1", name: "Outlet 1", platforms: [zomato()] },
+        { id: "outlet-2", name: "Outlet 2", platforms: [zomato()] },
+      ],
+      inputs: [input("rent_month", 3_000_000, { outletId: "outlet-1" })],
+    });
+    const [one] = out.byOutlet?.columns ?? [];
+    expect(one?.rows.rent?.state).toBe("na");
+    expect(one?.rows.profit?.state).toBe("na");
+    expect(one?.rows.order_value?.paise).toBe(100_000);
   });
 });

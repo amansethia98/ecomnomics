@@ -49,17 +49,13 @@ export const PNL_ROW_KEYS = [
   "rent",
   "utilities",
   "other_bills",
-  "interest_tax",
-  "gross_profit",
-  "profit_before_tax",
-  "net_profit",
+  "profit",
 ] as const;
 export type PnlRowKey = (typeof PNL_ROW_KEYS)[number];
 
 /**
- * The owner inputs the statement reads. Six are needed for profit (five costs and dine-in and
- * takeaway sales); interest and income tax is needed only for Net profit. No migration: they are
- * rows of the existing owner_inputs table under these keys.
+ * The owner inputs the statement reads: the five costs and dine-in and takeaway sales. All six are
+ * needed for Profit. No migration: they are rows of the existing owner_inputs table under these keys.
  */
 export const PNL_INPUT_KEYS = [
   "dine_in_sales",
@@ -68,7 +64,6 @@ export const PNL_INPUT_KEYS = [
   "rent",
   "utilities",
   "other_bills",
-  "interest_tax",
 ] as const;
 export type PnlInputKey = (typeof PNL_INPUT_KEYS)[number];
 
@@ -80,37 +75,21 @@ export const PNL_INPUT_STORED_KEYS: Record<PnlInputKey, readonly string[]> = {
   rent: ["rent_month"],
   utilities: ["electricity_month"],
   other_bills: ["other_month"],
-  interest_tax: ["interest_tax_month"],
 };
 /** Every stored key the P&L reads from owner_inputs. */
 export const PNL_STORED_KEYS: readonly string[] = [
   ...new Set(Object.values(PNL_INPUT_STORED_KEYS).flat()),
 ];
 
-/** The inputs profit needs, per profit row. */
-export const PNL_PROFIT_NEEDS: Record<
-  "gross_profit" | "profit_before_tax" | "net_profit",
-  readonly PnlInputKey[]
-> = {
-  gross_profit: ["dine_in_sales", "food_packing"],
-  profit_before_tax: [
-    "dine_in_sales",
-    "food_packing",
-    "salaries",
-    "rent",
-    "utilities",
-    "other_bills",
-  ],
-  net_profit: [
-    "dine_in_sales",
-    "food_packing",
-    "salaries",
-    "rent",
-    "utilities",
-    "other_bills",
-    "interest_tax",
-  ],
-};
+/** The inputs Profit needs: dine-in and takeaway sales and the five costs. */
+export const PNL_PROFIT_NEEDS: readonly PnlInputKey[] = [
+  "dine_in_sales",
+  "food_packing",
+  "salaries",
+  "rent",
+  "utilities",
+  "other_bills",
+];
 
 export const PNL_CELL_STATES = [
   "exact",
@@ -150,8 +129,10 @@ export const PnlCellSchema = z.object({
 export type PnlCell = z.infer<typeof PnlCellSchema>;
 
 export const PnlColumnSchema = z.object({
-  /** zomato, swiggy, or both (the Both-apps column). */
-  key: z.enum(["zomato", "swiggy", "both"]),
+  /** zomato, swiggy or both (the Both-apps column), or "outlet:<id>" in the By-outlet view. */
+  key: z.string(),
+  /** The outlet this column is for (By-outlet view), else null. */
+  outletId: z.string().nullable(),
   app: App.nullable(),
   /** The restaurant-wide column: Both, or the only app of a one-app restaurant. */
   isTotal: z.boolean(),
@@ -165,6 +146,8 @@ export const PnlColumnSchema = z.object({
   lastDaily: IsoDate.nullable(),
   /** The app's data stops before the range's last day. */
   lagging: z.boolean(),
+  /** Plain lines built from the data (By-outlet view: days covered, a lagging app). */
+  notes: z.array(z.string()),
   rows: z.record(z.string(), PnlCellSchema),
 });
 export type PnlColumn = z.infer<typeof PnlColumnSchema>;
@@ -177,8 +160,6 @@ export const PnlInputStatusSchema = z.object({
   state: z.enum(["added", "not-added", "not-complete"]),
   /** First day the input covers, when it covers only part of the range. */
   coveredFrom: IsoDate.nullable(),
-  /** Only Net profit needs it. */
-  optional: z.boolean(),
 });
 export type PnlInputStatus = z.infer<typeof PnlInputStatusSchema>;
 
@@ -191,13 +172,18 @@ export const PnlBlockSchema = z.object({
   filter: z.enum(["all", "zomato", "swiggy"]),
   columns: z.array(PnlColumnSchema),
   /** The restaurant-wide column the cards and profit read, or null (one app of a two-app filter). */
-  totalColumn: z.enum(["zomato", "swiggy", "both"]).nullable(),
+  totalColumn: z.string().nullable(),
   cards: z.array(z.object({ key: z.enum(PNL_CARD_KEYS), cell: PnlCellSchema })),
   inputs: z.array(PnlInputStatusSchema),
   /** Apps whose data stops before the range's end: change lines and "before" figures are hidden. */
   lagging: z.array(z.object({ app: App, name: z.string(), lastDay: IsoDate, line: z.string() })),
   /** The latest days every shown app has a payout file for, when some of the range is not. */
   paidDays: z.object({ from: IsoDate, toInclusive: IsoDate }).nullable(),
+  /**
+   * The By-outlet view: one column per picked outlet (its own inputs only) and an "All outlets"
+   * column. Null when the restaurant has one outlet.
+   */
+  byOutlet: z.object({ columns: z.array(PnlColumnSchema) }).nullable(),
 });
 export type PnlBlock = z.infer<typeof PnlBlockSchema>;
 
@@ -365,6 +351,8 @@ export type PnlBuildInput = {
   /** The outlets picked, and every active outlet of the restaurant. */
   selectedOutletIds: readonly string[];
   allOutletIds: readonly string[];
+  /** The picked outlets with their own payout blocks, for the By-outlet view. */
+  outlets?: readonly { id: string; name: string; platforms: readonly AppBlock[] }[];
 };
 
 type RowSource = {
@@ -508,6 +496,8 @@ function appColumn(
   const lastDaily = block.lastDaily ?? block.latestDaily ?? null;
   const base = {
     key: block.platform,
+    outletId: null,
+    notes: [] as string[],
     app: block.platform,
     isTotal,
     name: block.name,
@@ -606,6 +596,8 @@ function bothColumn(columns: readonly PnlColumn[], compareOn: boolean, anyLaggin
   };
   const column: PnlColumn = {
     key: "both",
+    outletId: null,
+    notes: [],
     app: null,
     isTotal: true,
     name: "Both apps",
@@ -654,54 +646,31 @@ function ownerRows(column: PnlColumn, plans: Record<PnlInputKey, InputPlan>): vo
   column.rows.utilities = inputCell("utilities", 1);
   column.rows.other_bills = inputCell("other_bills", 1);
 
-  const profit = (
-    key: keyof typeof PNL_PROFIT_NEEDS,
-    start: PnlCell,
-    plus: readonly string[],
-    minus: readonly string[],
-  ): PnlCell => {
-    const needed = PNL_PROFIT_NEEDS[key];
-    const missing = needed.filter((item) => plans[item].state !== "added");
-    if (missing.length > 0) return cell({ state: "not-complete", needs: [...missing] });
-    const parts = [
-      start,
-      ...plus.map((row) => column.rows[row] ?? NA_CELL),
-      ...minus.map((row) => column.rows[row] ?? NA_CELL),
-    ];
-    const blocked = parts.some((item) => item.state === "not-in-yet");
-    const hasAll = parts.every((item) => item.paise != null);
-    const estimated = parts.some((item) => item.state === "estimated");
-    const paise = hasAll
-      ? (start.paise ?? 0) +
-        plus.reduce((sum, row) => sum + (column.rows[row]?.paise ?? 0), 0) -
-        minus.reduce((sum, row) => sum + (column.rows[row]?.paise ?? 0), 0)
-      : null;
-    if (blocked || paise == null) {
-      return cell({ state: "not-in-yet", paise: blocked ? paise : null });
-    }
-    return cell({ state: estimated ? "estimated" : "exact", paise });
-  };
-  const interest = plans.interest_tax;
-  column.rows.interest_tax =
-    interest.state === "added"
-      ? cell({ state: "exact", paise: interest.paise ?? 0 })
-      : cell({
-          state: interest.state === "not-added" ? "not-added" : "not-complete",
-          coveredFrom: interest.coveredFrom,
-        });
-  column.rows.gross_profit = profit("gross_profit", sales, ["dine_in_sales"], ["food_packing"]);
-  column.rows.profit_before_tax = profit(
-    "profit_before_tax",
+  const missing = PNL_PROFIT_NEEDS.filter((item) => plans[item].state !== "added");
+  if (missing.length > 0) {
+    column.rows.profit = cell({ state: "not-complete", needs: [...missing] });
+    return;
+  }
+  // Profit = money to your bank + dine-in and takeaway sales - food and packing, salaries, rent,
+  // utilities and other bills.
+  const minus = ["food_packing", "salaries", "rent", "utilities", "other_bills"];
+  const parts = [
     money,
-    ["dine_in_sales"],
-    ["food_packing", "salaries", "rent", "utilities", "other_bills"],
-  );
-  column.rows.net_profit = profit(
-    "net_profit",
-    money,
-    ["dine_in_sales"],
-    ["food_packing", "salaries", "rent", "utilities", "other_bills", "interest_tax"],
-  );
+    column.rows.dine_in_sales ?? NA_CELL,
+    ...minus.map((row) => column.rows[row] ?? NA_CELL),
+  ];
+  const blocked = parts.some((item) => item.state === "not-in-yet");
+  const hasAll = parts.every((item) => item.paise != null);
+  const estimated = parts.some((item) => item.state === "estimated");
+  const paise = hasAll
+    ? (money.paise ?? 0) +
+      (column.rows.dine_in_sales?.paise ?? 0) -
+      minus.reduce((sum, row) => sum + (column.rows[row]?.paise ?? 0), 0)
+    : null;
+  column.rows.profit =
+    blocked || paise == null
+      ? cell({ state: "not-in-yet", paise: blocked ? paise : null })
+      : cell({ state: estimated ? "estimated" : "exact", paise });
 }
 
 function notApplicable(column: PnlColumn): void {
@@ -712,10 +681,7 @@ function notApplicable(column: PnlColumn): void {
     "rent",
     "utilities",
     "other_bills",
-    "interest_tax",
-    "gross_profit",
-    "profit_before_tax",
-    "net_profit",
+    "profit",
   ]) {
     column.rows[row] = cell({ state: "na" });
   }
@@ -728,6 +694,59 @@ function lagLine(name: string, lastDay: string): string {
     formatOwnerDateRange(lastDay, lastDay, "never") +
     "), so there's no comparison"
   );
+}
+
+const NO_OUTLET_DATA = "No orders or payouts for this outlet in this range.";
+
+/** The By-outlet view: each picked outlet's own statement column, then an "All outlets" column. */
+function outletView(input: PnlBuildInput, total: PnlColumn | null): PnlBlock["byOutlet"] {
+  if (!input.outlets || input.allOutletIds.length < 2) return null;
+  const shownDays = (platforms: readonly AppBlock[]) =>
+    Math.max(0, ...platforms.map((block) => block.payoutEstimate?.days ?? 0));
+  const wholeDays = shownDays(input.platforms);
+  const columns: PnlColumn[] = input.outlets.map((outlet) => {
+    const sub = buildPnl({
+      ...input,
+      platforms: outlet.platforms,
+      // An outlet's column counts only that outlet's own inputs.
+      inputs: input.inputs.filter((row) => row.outletId === outlet.id),
+      selectedOutletIds: [outlet.id],
+      allOutletIds: [outlet.id],
+      outlets: undefined,
+    });
+    const source = sub.columns.find((column) => column.isTotal) ?? sub.columns[0];
+    const base = { key: "outlet:" + outlet.id, outletId: outlet.id, name: outlet.name };
+    // No payout days for any app: nothing to show for this outlet.
+    const hasData = outlet.platforms.some((block) => (block.payoutEstimate?.days ?? 0) > 0);
+    if (!source || !hasData) {
+      const rows: Record<string, PnlCell> = {};
+      for (const row of PNL_ROW_KEYS) rows[row] = cell({ state: "na" });
+      return {
+        ...base,
+        app: null,
+        isTotal: true,
+        estimatedDays: 0,
+        confirmedFrom: null,
+        confirmedTo: null,
+        estimatedFrom: null,
+        estimatedTo: null,
+        lastDaily: null,
+        lagging: false,
+        notes: [NO_OUTLET_DATA],
+        rows,
+      };
+    }
+    const notes = sub.lagging.map((item) => item.line);
+    const days = shownDays(outlet.platforms);
+    if (days > 0 && days < wholeDays) {
+      notes.unshift(outlet.name + " has figures for " + days + " of " + wholeDays + " days.");
+    }
+    return { ...source, ...base, notes };
+  });
+  if (columns.length >= 2 && total) {
+    columns.push({ ...total, key: "outlets", outletId: null, name: "All outlets", notes: [] });
+  }
+  return { columns };
 }
 
 /** The statement for the shown range. */
@@ -772,7 +791,7 @@ export function buildPnl(input: PnlBuildInput): PnlBlock {
   const cardCell = (row: string): PnlCell => source?.rows[row] ?? NA_CELL;
   const profitCell =
     total != null
-      ? cardCell("profit_before_tax")
+      ? cardCell("profit")
       : cell({
           state: "na",
           reason: "Profit is for both apps together. Pick All apps to see it.",
@@ -806,7 +825,6 @@ export function buildPnl(input: PnlBuildInput): PnlBlock {
     key,
     state: plans[key].state,
     coveredFrom: plans[key].coveredFrom,
-    optional: key === "interest_tax",
   }));
   return {
     from: input.from,
@@ -821,5 +839,6 @@ export function buildPnl(input: PnlBuildInput): PnlBlock {
     inputs,
     lagging: laggingApps,
     paidDays,
+    byOutlet: outletView(input, total ?? columns[0] ?? null),
   };
 }

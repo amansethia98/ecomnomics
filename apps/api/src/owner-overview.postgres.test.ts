@@ -1703,7 +1703,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
     const both = data.pnl.columns.find((item) => item.key === "both");
     expect(both?.isTotal).toBe(true);
     expect(data.pnl.inputs.every((item) => item.state === "not-added")).toBe(true);
-    expect(both?.rows.profit_before_tax?.state).toBe("not-complete");
+    expect(both?.rows.profit?.state).toBe("not-complete");
     expect(data.pnl.cards.find((card) => card.key === "profit")?.cell.state).toBe("not-complete");
     // The Overview parts of the answer are the same as Charges on this query.
     expect(data.platforms.map((block) => block.payoutEstimate)).toEqual(
@@ -1749,7 +1749,7 @@ describePostgres("live Overview (PostgreSQL)", () => {
       );
       // The apps carry no restaurant-wide figures.
       expect(column.rows.rent?.state).toBe("na");
-      expect(column.rows.profit_before_tax?.state).toBe("na");
+      expect(column.rows.profit?.state).toBe("na");
     }
     // Both is the apps added together, for every row that is not blocked.
     for (const row of Object.keys(ROW_FROM)) {
@@ -1821,12 +1821,10 @@ describePostgres("live Overview (PostgreSQL)", () => {
       expect(wide?.rows.other_bills?.paise).toBe(spread(620_000));
       expect(wide?.rows.food_packing?.paise).toBe(spread(3_100_000));
       expect(wide?.rows.dine_in_sales?.paise).toBe(spread(1_550_000));
-      expect(priced.pnl.inputs.filter((item) => item.key !== "interest_tax")).toSatisfy(
-        (list: { state: string }[]) => list.every((item) => item.state === "added"),
-      );
+      expect(priced.pnl.inputs.every((item) => item.state === "added")).toBe(true);
       const money = wide?.rows.money_to_bank;
       if (money?.paise != null) {
-        expect(wide?.rows.profit_before_tax?.paise).toBe(
+        expect(wide?.rows.profit?.paise).toBe(
           money.paise +
             spread(1_550_000) -
             spread(3_100_000) -
@@ -1836,12 +1834,56 @@ describePostgres("live Overview (PostgreSQL)", () => {
             spread(620_000),
         );
       } else {
-        expect(wide?.rows.profit_before_tax?.state).toBe("not-in-yet");
+        expect(wide?.rows.profit?.state).toBe("not-in-yet");
       }
-      // Net profit still waits for interest and income tax.
-      expect(wide?.rows.net_profit?.state).toBe("not-complete");
+      // By outlet: restaurant A has 3 outlets (Gamma Lane has no data). The inputs above are
+      // all-outlets rows, so they count in All outlets only; one outlet then gets its own row.
+      const byName = [outlet.one, outlet.two, outlet.empty];
+      const view = priced.pnl.byOutlet?.columns ?? [];
+      expect(view.map((item) => item.key)).toEqual([
+        ...byName.map((id) => "outlet:" + id),
+        "outlets",
+      ]);
+      expect(view[0]?.rows.rent?.state).toBe("not-added");
+      expect(view[3]?.rows.rent?.paise).toBe(spread(3_100_000));
+      expect(view[2]?.notes).toEqual(["No orders or payouts for this outlet in this range."]);
+      expect(view[2]?.rows.order_value?.state).toBe("na");
+      expect(view[3]?.rows.order_value?.paise).toBe(wide?.rows.order_value?.paise);
+      // An outlet's column is that outlet's own Charges figures, both apps added.
+      for (const [index, id] of [outlet.one, outlet.two].entries()) {
+        const own = (await (
+          await get("charges", ids.a.user, query + "&outletIds=" + id)
+        ).json()) as ChargesData;
+        const sum = (key: "order_value" | "net_payout" | "ads") =>
+          own.platforms.reduce((total, block) => {
+            const part = block.payoutEstimate?.current[key];
+            return total + (part ? part.confirmed + part.estimated : 0);
+          }, 0);
+        const column = view[index];
+        expect(column?.outletId).toBe(id);
+        if (column?.rows.order_value?.state !== "not-in-yet") {
+          expect(column?.rows.order_value?.paise).toBe(sum("order_value"));
+        }
+        if (column?.rows.money_to_bank?.paise != null) {
+          expect(column.rows.money_to_bank.paise).toBe(sum("net_payout"));
+        }
+      }
+      await runAsSystem("pnl outlet input", async () => {
+        await ownerDb.ownerInput.create({
+          data: input(restaurant.a, ids.a.space, outlet.one, "rent_month", 1_800_000),
+        });
+      });
+      const split = await read();
+      const splitView = split.pnl.byOutlet?.columns ?? [];
+      expect(splitView[0]?.rows.rent?.paise).toBe(spread(1_800_000));
+      expect(splitView[1]?.rows.rent?.state).toBe("not-added");
+      // Outlet Alpha has its own row; the all-outlets row stands for the other two.
+      expect(splitView[3]?.rows.rent?.paise).toBe(spread(1_800_000) + spread(3_100_000));
+      expect(split.pnl.columns.find((item) => item.key === "both")?.rows.rent?.paise).toBe(
+        spread(1_800_000) + spread(3_100_000),
+      );
       // Only outlet Alpha picked: all-outlets costs can't be split by outlet, so they are not used.
-      const one = await read(query + "&outletIds=" + outlet.one);
+      const one = await read(query + "&outletIds=" + outlet.two);
       expect(one.pnl.columns.find((item) => item.key === "both")?.rows.rent?.state).toBe(
         "not-added",
       );
@@ -2135,5 +2177,27 @@ describePostgres("live Overview (PostgreSQL)", () => {
     expect(data.daily).toHaveLength(90);
     expect(cardOf(data, "orders").value).toBe(25 * 2 * 90 * 10);
     expect(elapsed, `25 outlets × 90 days took ${Math.round(elapsed)} ms`).toBeLessThan(3_000);
+  });
+
+  it("builds the P&L for 25 outlets × 90 days, with a By-outlet column each", async () => {
+    const get = () =>
+      routes.request("/api/v1/restaurants/" + restaurant.c + "/pnl?preset=last_90&compare=off", {
+        headers: { authorization: "Bearer " + ids.c.user },
+      });
+    await get();
+    const started = performance.now();
+    const response = await get();
+    const elapsed = performance.now() - started;
+    expect(response.status).toBe(200);
+    const data = PnlDataSchema.parse(await response.json());
+    expect(data.pnl.byOutlet?.columns).toHaveLength(26);
+    expect(data.pnl.byOutlet?.columns.at(-1)?.name).toBe("All outlets");
+    // This fixture has daily rows and no payout files, so every column reads "no data" here.
+    expect(data.pnl.byOutlet?.columns[0]?.notes).toEqual([
+      "No orders or payouts for this outlet in this range.",
+    ]);
+    expect(elapsed, "25 outlets x 90 days took " + Math.round(elapsed) + " ms").toBeLessThan(
+      10_000,
+    );
   });
 });

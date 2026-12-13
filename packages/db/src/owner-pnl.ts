@@ -56,9 +56,26 @@ export async function readPnl(
   query: OwnerOverviewQuery,
   today = indiaCivilDate(new Date()),
 ): Promise<PnlData> {
-  const loaded = await loadOverview(db, scope, query, today, (input) =>
-    assembleOverviewDetailed({ ...input, charges: true }),
-  );
+  const loaded = await loadOverview(db, scope, query, today, (input) => {
+    const detailed = assembleOverviewDetailed({ ...input, charges: true });
+    // The By-outlet view: each picked outlet runs through the same assembler on the rows already
+    // loaded (nothing more is read), so its payout figures are its own.
+    const outlets =
+      input.outlets.length > 1
+        ? input.outlets
+            .filter((outlet) => input.selectedOutletIds.includes(outlet.id))
+            .map((outlet) => ({
+              id: outlet.id,
+              name: outlet.name,
+              platforms: assembleOverviewDetailed({
+                ...input,
+                selectedOutletIds: [outlet.id],
+                charges: true,
+              }).data.platforms,
+            }))
+        : undefined;
+    return { ...detailed, outlets };
+  });
   const overview = loaded.data;
   const custom =
     query.preset === "custom" && query.from && query.toInclusive
@@ -130,6 +147,7 @@ export async function readPnl(
     inputs,
     selectedOutletIds,
     allOutletIds,
+    outlets: loaded.outlets,
   });
   return { ...overview, pnl };
 }
