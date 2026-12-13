@@ -1,0 +1,635 @@
+import { describe, expect, it } from "vitest";
+import type { OwnerInputRow } from "./owner-inputs.js";
+import type { PnlBuildInput, PnlColumn } from "./owner-pnl.js";
+import { buildPnl, PNL_STORED_KEYS } from "./owner-pnl.js";
+import type { PayoutEstimateBlock } from "./payout-estimate.js";
+
+// Made-up outlets and figures only. The range is 1 Nov to 10 Nov 2026 unless a test says otherwise.
+type Split = { confirmed: number; estimated: number };
+const split = (confirmed: number, estimated = 0): Split => ({ confirmed, estimated });
+
+type Figures = {
+  order_value: Split;
+  discounts: Split;
+  refunds: Split;
+  platform_charges: Split;
+  commission: Split;
+  fees: Split;
+  taxes: Split;
+  tds_tcs: Split;
+  ads: Split;
+  net_payout: Split;
+};
+
+function figures(scale = 1, estimated = false, extra: Partial<Figures> = {}): Figures {
+  const s = (value: number): Split => (estimated ? split(0, value * scale) : split(value * scale));
+  return {
+    order_value: s(100_000),
+    discounts: s(20_000),
+    refunds: s(100),
+    platform_charges: s(25_000),
+    commission: s(19_000),
+    fees: s(2_000),
+    taxes: s(3_900),
+    tds_tcs: s(100),
+    ads: s(12_000),
+    net_payout: s(45_000),
+    ...extra,
+  };
+}
+
+function parts(f: Figures): PayoutEstimateBlock["current"] {
+  return {
+    net_payout: f.net_payout,
+    platform_charges: f.platform_charges,
+    refunds: f.refunds,
+    cancelled_payout: split(0),
+    order_value: f.order_value,
+    ads: f.ads,
+    discounts: f.discounts,
+    commission: f.commission,
+    fees: f.fees,
+    taxes: f.taxes,
+    tds_tcs: f.tds_tcs,
+  };
+}
+
+const ALL_PASS = {
+  net_payout: true,
+  platform_charges: true,
+  refunds: true,
+  cancelled_payout: true,
+  order_value: true,
+  ads: true,
+  payout_pct: true,
+  discounts: true,
+  commission: true,
+  fees: true,
+  taxes: true,
+  tds_tcs: true,
+};
+const SWIGGY_PASS = {
+  ...ALL_PASS,
+  net_payout: false,
+  refunds: false,
+  cancelled_payout: false,
+  ads: false,
+  payout_pct: false,
+  discounts: false,
+  commission: false,
+  fees: false,
+  tds_tcs: false,
+};
+
+function estimateBlock(over: Partial<PayoutEstimateBlock> = {}): PayoutEstimateBlock {
+  return {
+    lastActual: "2026-11-06",
+    weeks: 4,
+    days: 10,
+    estimatedDays: 0,
+    confirmedFrom: "2026-11-01",
+    confirmedTo: "2026-11-10",
+    estimatedFrom: null,
+    estimatedTo: null,
+    passes: ALL_PASS,
+    current: parts(figures()),
+    previous: parts(figures(2)),
+    previousEstimatedDays: 0,
+    leftOutOutlets: [],
+    ...over,
+  };
+}
+
+type AppIn = PnlBuildInput["platforms"][number];
+const zomato = (over: Partial<PayoutEstimateBlock> = {}, last = "2026-11-10"): AppIn => ({
+  platform: "zomato",
+  name: "Zomato",
+  lastDaily: last,
+  payoutEstimate: estimateBlock(over),
+});
+const swiggy = (over: Partial<PayoutEstimateBlock> = {}, last = "2026-11-10"): AppIn => ({
+  platform: "swiggy",
+  name: "Swiggy",
+  lastDaily: last,
+  payoutEstimate: estimateBlock({
+    current: parts(figures(0.5)),
+    previous: parts(figures(1)),
+    ...over,
+  }),
+});
+
+function build(over: Partial<PnlBuildInput> = {}) {
+  return buildPnl({
+    from: "2026-11-01",
+    toInclusive: "2026-11-10",
+    compareFrom: "2026-10-22",
+    compareToInclusive: "2026-10-31",
+    compareOn: true,
+    filter: "all",
+    platforms: [zomato(), swiggy()],
+    inputs: [],
+    selectedOutletIds: ["outlet-1"],
+    allOutletIds: ["outlet-1"],
+    ...over,
+  });
+}
+
+const col = (pnl: ReturnType<typeof build>, key: string): PnlColumn => {
+  const found = pnl.columns.find((item) => item.key === key);
+  if (!found) throw new Error(`no column ${key}`);
+  return found;
+};
+
+let rowId = 0;
+function input(
+  key: string,
+  valueNumeric: number,
+  over: Partial<OwnerInputRow> = {},
+): OwnerInputRow {
+  rowId += 1;
+  return {
+    outletId: null,
+    key,
+    unit: key.endsWith("_pct") ? "pct" : "paise",
+    valueNumeric,
+    valueText: null,
+    effectiveFrom: "2026-01-01",
+    supersededAt: null,
+    ...over,
+    // A distinct id keeps two rows of one key apart in failures.
+    ...(rowId < 0 ? { key } : {}),
+  };
+}
+const ALL_COSTS = [
+  input("food_cost_month", 3_000_000),
+  input("salaries_month", 6_000_000),
+  input("rent_month", 3_000_000),
+  input("electricity_month", 900_000),
+  input("other_month", 600_000),
+  input("dinein_sales_month", 3_000_000),
+];
+
+describe("buildPnl: the statement from the payout figures", () => {
+  it("builds each row from the parts and ties to Net Payout", () => {
+    const zom = col(build({ platforms: [zomato()] }), "zomato").rows;
+    expect(zom.order_value?.paise).toBe(100_000);
+    expect(zom.total_sales?.paise).toBe(82_000);
+    expect(zom.other?.paise).toBe(2_100);
+    expect(zom.platform_charges?.paise).toBe(25_000);
+    expect(zom.app_costs?.paise).toBe(37_000);
+    expect(zom.money_to_bank?.paise).toBe(45_000);
+    // Total sales - app costs = money to your bank.
+    expect((zom.total_sales?.paise ?? 0) - (zom.app_costs?.paise ?? 0)).toBe(
+      zom.money_to_bank?.paise,
+    );
+    expect(zom.total_sales?.per100).toBe(82);
+    expect(zom.money_to_bank?.per100).toBe(45);
+    expect(zom.commission?.paise).toBe(19_000);
+    expect(zom.order_value?.state).toBe("exact");
+  });
+
+  it("keeps a negative refund negative", () => {
+    const f = figures(1, false, { refunds: split(-300) });
+    const out = build({
+      platforms: [zomato({ current: parts(f) })],
+    });
+    const zom = col(out, "zomato").rows;
+    expect(zom.refunds?.paise).toBe(-300);
+    // Net, charges and ads are unchanged, so the balancing line moves by the refund.
+    expect(zom.total_sales?.paise).toBe(82_000);
+    expect(zom.other?.paise).toBe(82_000 - (100_000 - 20_000 + 300));
+  });
+
+  it("marks a row estimated when any day is estimated and the row passes", () => {
+    const out = build({
+      platforms: [
+        zomato({
+          estimatedDays: 3,
+          current: parts({ ...figures(), order_value: split(70_000, 30_000) }),
+        }),
+      ],
+    });
+    const zom = col(out, "zomato").rows;
+    expect(zom.order_value?.state).toBe("estimated");
+    expect(zom.order_value?.paise).toBe(100_000);
+    expect(zom.order_value?.confirmedPaise).toBe(70_000);
+  });
+
+  it("reads Not in yet for a row the app fails, with the estimate and what is confirmed", () => {
+    const out = build({
+      platforms: [
+        swiggy({
+          estimatedDays: 4,
+          passes: SWIGGY_PASS,
+          current: parts({ ...figures(), discounts: split(8_000, 12_000) }),
+        }),
+      ],
+      filter: "swiggy",
+    });
+    const sw = col(out, "swiggy").rows;
+    expect(sw.discounts?.state).toBe("not-in-yet");
+    expect(sw.discounts?.paise).toBe(20_000);
+    expect(sw.discounts?.confirmedPaise).toBe(8_000);
+    expect(sw.discounts?.per100).toBeNull();
+    // Rows the app passes still show figures.
+    expect(sw.order_value?.state).toBe("estimated");
+    expect(sw.taxes?.state).toBe("estimated");
+    // A total needs every row it is built from.
+    expect(sw.total_sales?.state).toBe("not-in-yet");
+    expect(sw.money_to_bank?.state).toBe("not-in-yet");
+  });
+
+  it("adds the Both column from the apps, with per ₹100 from the sums", () => {
+    const out = build();
+    const both = col(out, "both").rows;
+    expect(both.order_value?.paise).toBe(150_000);
+    expect(both.total_sales?.paise).toBe(82_000 + 41_000);
+    expect(both.money_to_bank?.paise).toBe(45_000 + 22_500);
+    expect(both.money_to_bank?.per100).toBe(Math.round((67_500 / 150_000) * 100 * 100) / 100);
+    expect(both.money_to_bank?.state).toBe("exact");
+    expect(col(out, "both").isTotal).toBe(true);
+    expect(out.totalColumn).toBe("both");
+  });
+
+  it("never adds a partial sum: Both is Not in yet when an app is, and names the app", () => {
+    const out = build({
+      platforms: [zomato(), swiggy({ estimatedDays: 4, passes: SWIGGY_PASS })],
+    });
+    const both = col(out, "both").rows;
+    expect(both.money_to_bank?.state).toBe("not-in-yet");
+    expect(both.money_to_bank?.blockedBy).toEqual(["swiggy"]);
+    // The small "Estimated" line is the sum of the apps' figures.
+    expect(both.money_to_bank?.paise).toBe(45_000 + 22_500);
+    expect(both.order_value?.state).toBe("estimated");
+    expect(both.order_value?.blockedBy).toBeUndefined();
+    const cards = Object.fromEntries(out.cards.map((card) => [card.key, card.cell.state]));
+    expect(cards.money_to_bank).toBe("not-in-yet");
+    expect(cards.total_sales).toBe("not-in-yet");
+  });
+
+  it("has no figure for an app that has no payout data in the range", () => {
+    const out = build({
+      platforms: [zomato(), { platform: "swiggy", name: "Swiggy", payoutEstimate: null }],
+    });
+    expect(col(out, "swiggy").rows.order_value?.state).toBe("not-in-yet");
+    expect(col(out, "swiggy").rows.order_value?.paise).toBeNull();
+    expect(col(out, "both").rows.order_value?.paise).toBeNull();
+    expect(col(out, "both").rows.order_value?.state).toBe("not-in-yet");
+  });
+
+  it("shows zero orders as ₹0 with no per ₹100", () => {
+    const zero = figures(0);
+    const out = build({ platforms: [zomato({ current: parts(zero), previous: null })] });
+    const zom = col(out, "zomato").rows;
+    expect(zom.order_value?.paise).toBe(0);
+    expect(zom.order_value?.per100).toBeNull();
+    expect(zom.money_to_bank?.previousPaise).toBeNull();
+  });
+});
+
+describe("buildPnl: a cycle with no ad line (the Payouts fix, option A)", () => {
+  // The cycle's ad charge is worked out: ads +, net payout - on the estimated side.
+  const worked = figures(1, false, {
+    ads: split(8_000, 4_000),
+    net_payout: split(49_000, -4_000),
+  });
+
+  it("marks Ads, App costs and Money to your bank estimated and leaves Total sales exact", () => {
+    const out = build({
+      platforms: [
+        zomato({
+          current: parts(worked),
+          adsEstimatedCycles: [{ from: "2026-11-04", to: "2026-11-10", ratio: 1.18 }],
+        }),
+      ],
+    });
+    const zom = col(out, "zomato").rows;
+    expect(zom.ads?.state).toBe("estimated");
+    expect(zom.ads?.paise).toBe(12_000);
+    expect(zom.ads?.confirmedPaise).toBe(8_000);
+    expect(zom.app_costs?.state).toBe("estimated");
+    expect(zom.money_to_bank?.state).toBe("estimated");
+    expect(zom.money_to_bank?.paise).toBe(45_000);
+    expect(zom.total_sales?.state).toBe("exact");
+    expect(zom.total_sales?.paise).toBe(82_000);
+    expect(zom.order_value?.state).toBe("exact");
+  });
+
+  it("shows Ads, App costs and Money to your bank as Not in yet with no figure when no ratio exists", () => {
+    const out = build({
+      platforms: [
+        zomato({
+          current: parts(figures(1, false, { ads: split(0), net_payout: split(57_000) })),
+          adsMissingCycles: [{ from: "2026-11-04", to: "2026-11-10" }],
+        }),
+      ],
+    });
+    const zom = col(out, "zomato").rows;
+    for (const row of ["ads", "app_costs", "money_to_bank"]) {
+      expect(zom[row]?.state).toBe("not-in-yet");
+      expect(zom[row]?.paise).toBeNull();
+    }
+    expect(zom.total_sales?.state).toBe("exact");
+    expect(zom.platform_charges?.state).toBe("exact");
+    // Profit can't be worked out either, even with every cost added.
+    const full = build({
+      platforms: [
+        zomato({
+          current: parts(figures(1, false, { ads: split(0), net_payout: split(57_000) })),
+          adsMissingCycles: [{ from: "2026-11-04", to: "2026-11-10" }],
+        }),
+      ],
+      inputs: ALL_COSTS,
+    });
+    expect(col(full, "zomato").rows.profit_before_tax?.state).toBe("not-in-yet");
+    expect(col(full, "zomato").rows.profit_before_tax?.paise).toBeNull();
+  });
+
+  it("hides the earlier period's ad rows when that period has a missing ad charge", () => {
+    const out = build({
+      platforms: [zomato({ previousAdsMissing: true })],
+    });
+    const zom = col(out, "zomato").rows;
+    expect(zom.ads?.previousPaise).toBeNull();
+    expect(zom.money_to_bank?.previousPaise).toBeNull();
+    expect(zom.order_value?.previousPaise).toBe(200_000);
+  });
+});
+
+describe("buildPnl: a lagging app has no comparison", () => {
+  it("hides that app's earlier figures and the Both earlier figures, with a data-built line", () => {
+    const out = build({
+      platforms: [zomato(), swiggy({}, "2026-12-01")].map((item, i) =>
+        i === 1 ? { ...item, lastDaily: "2026-11-05" } : item,
+      ),
+    });
+    expect(out.lagging).toEqual([
+      {
+        app: "swiggy",
+        name: "Swiggy",
+        lastDay: "2026-11-05",
+        line: "Swiggy data is behind (last day 5 Nov), so there's no comparison",
+      },
+    ]);
+    expect(col(out, "swiggy").lagging).toBe(true);
+    expect(col(out, "swiggy").rows.order_value?.previousPaise).toBeNull();
+    expect(col(out, "both").rows.order_value?.previousPaise).toBeNull();
+    // The app that isn't behind keeps its comparison.
+    expect(col(out, "zomato").rows.order_value?.previousPaise).toBe(200_000);
+  });
+
+  it("names no lag when compare is off", () => {
+    const out = build({
+      compareOn: false,
+      platforms: [zomato(), { ...swiggy(), lastDaily: "2026-11-05" }],
+    });
+    expect(out.lagging).toEqual([]);
+    expect(col(out, "zomato").rows.order_value?.previousPaise).toBeNull();
+  });
+});
+
+describe("buildPnl: owner inputs", () => {
+  it("reads Not added everywhere and profit Not complete when nothing is entered", () => {
+    const out = build();
+    expect(out.inputs.map((item) => item.state)).toEqual([
+      "not-added",
+      "not-added",
+      "not-added",
+      "not-added",
+      "not-added",
+      "not-added",
+      "not-added",
+    ]);
+    const both = col(out, "both").rows;
+    expect(both.rent?.state).toBe("not-added");
+    expect(both.dine_in_sales?.state).toBe("not-added");
+    expect(both.profit_before_tax?.state).toBe("not-complete");
+    expect(both.profit_before_tax?.needs).toEqual([
+      "dine_in_sales",
+      "food_packing",
+      "salaries",
+      "rent",
+      "utilities",
+      "other_bills",
+    ]);
+    expect(both.gross_profit?.needs).toEqual(["dine_in_sales", "food_packing"]);
+    // Net profit also needs interest and income tax.
+    expect(both.net_profit?.needs).toContain("interest_tax");
+    // The Profit card says the same.
+    expect(out.cards.find((card) => card.key === "profit")?.cell.state).toBe("not-complete");
+  });
+
+  it("keeps dine-in sales and every cost out of the app columns", () => {
+    const out = build({ inputs: ALL_COSTS });
+    for (const key of ["zomato", "swiggy"]) {
+      const rows = col(out, key).rows;
+      for (const row of ["dine_in_sales", "food_packing", "rent", "profit_before_tax"]) {
+        expect(rows[row]?.state).toBe("na");
+        expect(rows[row]?.paise).toBeNull();
+      }
+    }
+    expect(col(out, "both").rows.dine_in_sales?.state).toBe("exact");
+  });
+
+  it("counts ₹0 as added", () => {
+    const out = build({
+      inputs: [
+        ...ALL_COSTS.filter((row) => row.key !== "dinein_sales_month"),
+        input("dinein_sales_month", 0),
+      ],
+    });
+    const status = out.inputs.find((item) => item.key === "dine_in_sales");
+    expect(status?.state).toBe("added");
+    expect(col(out, "both").rows.dine_in_sales?.paise).toBe(0);
+    expect(col(out, "both").rows.dine_in_sales?.state).toBe("exact");
+  });
+
+  it("adds dine-in and takeaway sales together", () => {
+    const out = build({
+      inputs: [input("dinein_sales_month", 3_000_000), input("takeaway_sales_month", 1_500_000)],
+    });
+    // 10 days of November (30 days): (3,000,000 + 1,500,000) / 30 * 10.
+    expect(col(out, "both").rows.dine_in_sales?.paise).toBe(1_500_000);
+  });
+
+  it("computes profit from Money to your bank, dine-in sales and the costs", () => {
+    const out = build({ inputs: ALL_COSTS });
+    const both = col(out, "both").rows;
+    // Over 10 of 30 days: food 1,000,000; salaries 2,000,000; rent 1,000,000; utilities 300,000;
+    // other bills 200,000; dine-in sales 1,000,000.
+    expect(both.food_packing?.paise).toBe(1_000_000);
+    expect(both.salaries?.paise).toBe(2_000_000);
+    expect(both.rent?.paise).toBe(1_000_000);
+    expect(both.utilities?.paise).toBe(300_000);
+    expect(both.other_bills?.paise).toBe(200_000);
+    expect(both.dine_in_sales?.paise).toBe(1_000_000);
+    const money = both.money_to_bank?.paise ?? 0;
+    expect(both.profit_before_tax?.paise).toBe(
+      money + 1_000_000 - 1_000_000 - 2_000_000 - 1_000_000 - 300_000 - 200_000,
+    );
+    expect(both.profit_before_tax?.state).toBe("exact");
+    expect(both.gross_profit?.paise).toBe((both.total_sales?.paise ?? 0) + 1_000_000 - 1_000_000);
+    // Net profit still waits for interest and income tax.
+    expect(both.net_profit?.state).toBe("not-complete");
+    expect(both.net_profit?.needs).toEqual(["interest_tax"]);
+    const withTax = build({ inputs: [...ALL_COSTS, input("interest_tax_month", 600_000)] });
+    expect(col(withTax, "both").rows.net_profit?.paise).toBe(
+      (col(withTax, "both").rows.profit_before_tax?.paise ?? 0) - 200_000,
+    );
+  });
+
+  it("spreads a monthly amount by the days of each month across a month boundary", () => {
+    const out = build({
+      from: "2026-10-29",
+      toInclusive: "2026-11-03",
+      inputs: [
+        input("rent_month", 3_100_000, { effectiveFrom: "2026-10-01" }),
+        input("rent_month", 3_000_000, { effectiveFrom: "2026-11-01" }),
+      ],
+    });
+    // 3 days of October at 3,100,000 / 31 and 3 days of November at 3,000,000 / 30.
+    expect(col(out, "both").rows.rent?.paise).toBe(300_000 + 300_000);
+  });
+
+  it("reads Not complete, with the first covered day, when an input covers part of the range", () => {
+    const out = build({
+      inputs: [input("rent_month", 3_000_000, { effectiveFrom: "2026-11-06" })],
+    });
+    const rent = col(out, "both").rows.rent;
+    expect(rent?.state).toBe("not-complete");
+    expect(rent?.paise).toBeNull();
+    expect(rent?.coveredFrom).toBe("2026-11-06");
+    expect(out.inputs.find((item) => item.key === "rent")?.state).toBe("not-complete");
+  });
+
+  it("ignores a superseded row", () => {
+    const out = build({
+      inputs: [input("rent_month", 3_000_000, { supersededAt: "2026-11-02T00:00:00.000Z" })],
+    });
+    expect(col(out, "both").rows.rent?.state).toBe("not-added");
+  });
+
+  it("uses a percentage of Total sales for food and packing", () => {
+    const out = build({ inputs: [input("food_cost_pct", 30)] });
+    const both = col(out, "both").rows;
+    expect(both.food_packing?.paise).toBe(Math.round(((82_000 + 41_000) * 30) / 100));
+    const changing = build({
+      inputs: [
+        input("food_cost_pct", 30),
+        input("food_cost_pct", 35, { effectiveFrom: "2026-11-05" }),
+      ],
+    });
+    expect(col(changing, "both").rows.food_packing?.state).toBe("not-complete");
+    expect(col(changing, "both").rows.food_packing?.reason).toMatch(/percentage changes/);
+  });
+
+  it("lets an outlet's own row beat the all-outlets row, and counts the all-outlets row once", () => {
+    const two = {
+      selectedOutletIds: ["outlet-1", "outlet-2"],
+      allOutletIds: ["outlet-1", "outlet-2"],
+    };
+    // Outlet 1 has its own rent; the all-outlets row stands for outlet 2.
+    const out = build({
+      ...two,
+      inputs: [
+        input("rent_month", 3_000_000),
+        input("rent_month", 1_800_000, { outletId: "outlet-1" }),
+      ],
+    });
+    expect(col(out, "both").rows.rent?.paise).toBe(Math.round(((3_000_000 + 1_800_000) / 30) * 10));
+    // Only outlet 1 picked: outlet 1's own row is the whole answer.
+    const one = build({
+      selectedOutletIds: ["outlet-1"],
+      allOutletIds: ["outlet-1", "outlet-2"],
+      inputs: [
+        input("rent_month", 3_000_000),
+        input("rent_month", 1_800_000, { outletId: "outlet-1" }),
+      ],
+    });
+    expect(col(one, "both").rows.rent?.paise).toBe(600_000);
+    // Only outlet 2 picked: the all-outlets row can't be split by outlet, so it isn't used.
+    const other = build({
+      selectedOutletIds: ["outlet-2"],
+      allOutletIds: ["outlet-1", "outlet-2"],
+      inputs: [input("rent_month", 3_000_000)],
+    });
+    expect(col(other, "both").rows.rent?.state).toBe("not-added");
+  });
+
+  it("only reads the stored keys it lists", () => {
+    expect(PNL_STORED_KEYS).toContain("dinein_sales_month");
+    expect(PNL_STORED_KEYS).toContain("takeaway_sales_month");
+    expect(PNL_STORED_KEYS).not.toContain("packaging_pct");
+  });
+});
+
+describe("buildPnl: filters and the cards", () => {
+  it("makes the only app of a one-app restaurant the restaurant-wide column", () => {
+    const out = build({ platforms: [zomato()], inputs: ALL_COSTS });
+    expect(out.totalColumn).toBe("zomato");
+    expect(col(out, "zomato").isTotal).toBe(true);
+    expect(col(out, "zomato").rows.profit_before_tax?.state).toBe("exact");
+    expect(out.columns.map((item) => item.key)).toEqual(["zomato"]);
+  });
+
+  it("has no profit for one app of a two-app restaurant", () => {
+    const out = build({ platforms: [zomato()], filter: "zomato", inputs: ALL_COSTS });
+    // The block list is the filter's; a two-app restaurant sees only that app.
+    const profit = out.cards.find((card) => card.key === "profit")?.cell;
+    expect(out.totalColumn).toBeNull();
+    expect(profit?.state).toBe("na");
+    expect(profit?.reason).toMatch(/both apps together/);
+    expect(col(out, "zomato").rows.rent?.state).toBe("na");
+  });
+
+  it("fills the four cards from the restaurant-wide column", () => {
+    const out = build({ inputs: ALL_COSTS });
+    expect(out.cards.map((card) => card.key)).toEqual([
+      "total_sales",
+      "app_costs",
+      "money_to_bank",
+      "profit",
+    ]);
+    expect(out.cards[0]?.cell.paise).toBe(123_000);
+    expect(out.cards[3]?.cell.state).toBe("exact");
+  });
+});
+
+describe("buildPnl: the latest days both apps are paid", () => {
+  it("names the overlap of the apps' confirmed days when part of the range is estimated", () => {
+    const out = build({
+      platforms: [
+        zomato({
+          estimatedDays: 5,
+          confirmedFrom: "2026-11-01",
+          confirmedTo: "2026-11-06",
+          estimatedFrom: "2026-11-07",
+          estimatedTo: "2026-11-10",
+        }),
+        swiggy({
+          estimatedDays: 8,
+          passes: SWIGGY_PASS,
+          confirmedFrom: "2026-11-02",
+          confirmedTo: "2026-11-03",
+          estimatedFrom: "2026-11-04",
+          estimatedTo: "2026-11-10",
+        }),
+      ],
+    });
+    expect(out.paidDays).toEqual({ from: "2026-11-02", toInclusive: "2026-11-03" });
+  });
+
+  it("is empty when every day is paid", () => {
+    expect(build().paidDays).toBeNull();
+  });
+
+  it("is empty when the apps share no paid day", () => {
+    const out = build({
+      platforms: [
+        zomato({ estimatedDays: 2, confirmedFrom: "2026-11-01", confirmedTo: "2026-11-02" }),
+        swiggy({ estimatedDays: 2, confirmedFrom: "2026-11-05", confirmedTo: "2026-11-08" }),
+      ],
+    });
+    expect(out.paidDays).toBeNull();
+  });
+});
