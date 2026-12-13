@@ -37,10 +37,6 @@ import { checkLine, needsText, STATEMENT_SECTIONS } from "./pnl-model";
 import "./pnl.css";
 import { StatementTable } from "./statement-table";
 
-/** Callout lines kept free (data, payout, ad charge, lag, paid days), so nothing moves. */
-const PNL_CALLOUT_LINES = 5;
-const PNL_CALLOUT_LINES_NARROW = 9;
-
 export type PnlLiveQuery = OverviewLiveQuery;
 export type PnlInitial = Partial<PnlLiveQuery> & { view?: "app" | "outlet" };
 
@@ -299,8 +295,6 @@ export function PnlScreen({
                 ...lagLines,
                 leftOutNote,
               ]}
-              reserveLines={PNL_CALLOUT_LINES}
-              reserveLinesNarrow={PNL_CALLOUT_LINES_NARROW}
             />
             {pnl.paidDays ? (
               <p className="pnl-paid" data-testid="pnl-paid-days">
