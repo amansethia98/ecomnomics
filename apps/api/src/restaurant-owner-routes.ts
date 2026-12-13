@@ -15,6 +15,7 @@ import {
   overviewLiveEnabled,
   ownerMetricsErrorMessage,
   PAYOUTS_LIVE_OFF_CODE,
+  PNL_LIVE_OFF_CODE,
   REFUNDS_LIVE_OFF_CODE,
   TOPLINE_LIVE_OFF_CODE,
 } from "@rakazo/contracts";
@@ -37,6 +38,7 @@ import {
   readOwnerProfileForMember,
   readPaymentsForMember,
   readPayoutsForMember,
+  readPnlForMember,
   readRatingsForMember,
   readRefundsForMember,
   readToplineForMember,
@@ -438,6 +440,34 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
     } catch (error) {
       if (error instanceof RestaurantAgentError && error.code === DISCOUNTS_LIVE_OFF_CODE) {
         return ownerError(c, 409, DISCOUNTS_LIVE_OFF_CODE, error.message);
+      }
+      return ownerFailure(c, error);
+    }
+  });
+  // P&L: same query and live switch as Payouts, Charges, Refunds and Discounts. Membership before the switch.
+  app.get("/api/v1/restaurants/:restaurantId/pnl", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    try {
+      const query = OwnerOverviewQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+        preset: c.req.query("preset"),
+        from: c.req.query("from"),
+        toInclusive: c.req.query("toInclusive"),
+        compare: c.req.query("compare"),
+        grain: c.req.query("grain"),
+      });
+      const today = options.overviewToday?.();
+      const result = await readPnlForMember(options.prisma, session.userId, restaurantId, query, {
+        live: (id) => overviewLiveEnabled(options.overviewLiveRestaurants, id),
+        ...(today ? { today } : {}),
+      });
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof RestaurantAgentError && error.code === PNL_LIVE_OFF_CODE) {
+        return ownerError(c, 409, PNL_LIVE_OFF_CODE, error.message);
       }
       return ownerFailure(c, error);
     }

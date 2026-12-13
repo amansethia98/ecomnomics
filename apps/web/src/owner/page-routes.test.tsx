@@ -21,6 +21,7 @@ vi.mock("../lib/i18n", () => ({ setUiLocale: vi.fn() }));
 
 import { OwnerPage } from "./page";
 import { payoutsFixture } from "./payouts/payouts-fixture";
+import { pnlFixture } from "./pnl/pnl-fixture";
 
 // Made-up restaurant. These tests run as a production build would: import.meta.env.DEV is off and
 // no preview restaurant is set, so only routes that ship to owners exist.
@@ -56,7 +57,9 @@ beforeEach(() => {
           ? profile
           : url.includes("/payouts?")
             ? payoutsFixture({ outlets: 3 })
-            : null;
+            : url.includes("/pnl?")
+              ? pnlFixture({ outlets: 3, costs: "all" })
+              : null;
       return new Response(JSON.stringify(body), {
         status: body ? 200 : 409,
         headers: { "content-type": "application/json" },
@@ -100,7 +103,17 @@ it("opens the Payouts page at /restaurants/:id/payouts in a production build", a
   expect(current?.textContent).toBe("Payouts");
 });
 
-it("links Payouts, Discounts, Charges and Refunds from the sidebar, keeping the other unbuilt pages as plain text", async () => {
+it("opens the P&L page at /restaurants/:id/pnl in a production build", async () => {
+  const host = await open("/restaurants/r1/pnl");
+  expect(requested.some((url) => url.startsWith("/api/v1/restaurants/r1/pnl?"))).toBe(true);
+  expect(host.querySelector("[data-testid='pnl-statement']")).not.toBeNull();
+  expect(host.querySelector("header")).toBeNull();
+  expect(host.querySelector(".side .it.on")?.textContent).toBe("P&L");
+  // Three outlets: the By app / By outlet switch is there.
+  expect(host.querySelector("[data-testid='pnl-view']")).not.toBeNull();
+});
+
+it("links Payouts, Discounts, Charges, Refunds and P&L from the sidebar, keeping the other unbuilt pages as plain text", async () => {
   const host = await open("/restaurants/r1/overview");
   const items = [...host.querySelectorAll(".side .it")];
   const payouts = items.find((item) => item.textContent === "Payouts");
@@ -118,7 +131,10 @@ it("links Payouts, Discounts, Charges and Refunds from the sidebar, keeping the 
   const ads = items.find((item) => item.textContent === "Advertisements");
   expect(ads?.tagName).toBe("A");
   expect(ads?.getAttribute("href")).toBe("/restaurants/r1/ads");
-  for (const name of ["P&L", "Accounting Summary", "Compare"]) {
+  const pnl = items.find((item) => item.textContent === "P&L");
+  expect(pnl?.tagName).toBe("A");
+  expect(pnl?.getAttribute("href")).toBe("/restaurants/r1/pnl");
+  for (const name of ["Accounting Summary", "Compare"]) {
     expect(items.find((item) => item.textContent === name)?.tagName).toBe("DIV");
   }
 });

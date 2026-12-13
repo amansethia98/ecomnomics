@@ -48,6 +48,7 @@ export * from "./owner-app.js";
 export * from "./owner-charges.js";
 export * from "./owner-desk.js";
 export * from "./owner-discounts.js";
+export * from "./owner-pnl.js";
 export * from "./owner-refunds.js";
 export * from "./pages.js";
 export * from "./payments.js";

@@ -94,6 +94,10 @@ const OwnerDiscountsPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/discounts/discounts-page").then((module) => module.default))
   : null;
 const OWNER_DISCOUNTS_PATH = "/owner-discounts";
+const OwnerPnlPage = PREVIEW_PAGES
+  ? lazyComponent(() => import("./owner/pnl/pnl-page").then((module) => module.default))
+  : null;
+const OWNER_PNL_PATH = "/owner-pnl";
 const OwnerAdsPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/ads/ads-page").then((module) => module.default))
   : null;
@@ -176,6 +180,10 @@ export function App() {
           ) : OwnerDiscountsPage && window.location.pathname === OWNER_DISCOUNTS_PATH ? (
             <Suspense fallback={<PageLoading />}>
               <OwnerDiscountsPage />
+            </Suspense>
+          ) : OwnerPnlPage && window.location.pathname === OWNER_PNL_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerPnlPage />
             </Suspense>
           ) : OwnerAdsPage && window.location.pathname === OWNER_ADS_PATH ? (
             <Suspense fallback={<PageLoading />}>

@@ -16,6 +16,7 @@ import { overviewFixture } from "./overview/overview-fixture";
 import { LiveOverview } from "./overview/overview-live";
 import { OverviewChrome, OverviewScreen } from "./overview/overview-screen";
 import { LivePayouts } from "./payouts/payouts-live";
+import { LivePnl } from "./pnl/pnl-live";
 import { LiveRefunds } from "./refunds/refunds-live";
 import type { ProfileDraft } from "./settings";
 import { LiveTopline } from "./topline/topline-live";
@@ -136,6 +137,7 @@ export function OwnerPage() {
     Discounts: `${base}/discounts${keep}`,
     Charges: `${base}/charges${keep}`,
     Refunds: `${base}/refunds${keep}`,
+    "P&L": `${base}/pnl${keep}`,
     Settings: `${base}/settings${keep}`,
   };
   const view = effectiveView(parseOwnerView(params, today), profile);
@@ -196,6 +198,7 @@ export function OwnerPage() {
         screen === "charges" ||
         screen === "refunds" ||
         screen === "discounts" ||
+        screen === "pnl" ||
         screen === "ads"
       }
     >
@@ -294,6 +297,17 @@ export function OwnerPage() {
           fallback={
             <OverviewChrome links={sidebarLinks} current="Discounts">
               <p className="p-8 text-body">{t`Discounts figures will appear here once this restaurant's reports are connected.`}</p>
+            </OverviewChrome>
+          }
+        />
+      ) : screen === "pnl" && restaurantId ? (
+        <LivePnl
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          fallback={
+            <OverviewChrome links={sidebarLinks} current="P&L">
+              <p className="p-8 text-body">{t`P&L figures will appear here once this restaurant's reports are connected.`}</p>
             </OverviewChrome>
           }
         />
