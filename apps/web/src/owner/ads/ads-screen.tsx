@@ -1031,7 +1031,7 @@ export function AdsScreen({
                     </InfoTooltip>
                   </div>
                   <div className="ps">
-                    {t`Same days as the cards`} · {formatOwnerDateRange(cur.from, end, "always")}
+                    {t`Same days as the cards`} · {formatOwnerDateRange(cardFrom, cardTo, "always")}
                   </div>
                 </div>
               </div>

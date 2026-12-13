@@ -567,7 +567,11 @@ export function OverviewChart({
             })
           : monthlyAxisLabel(item.start.slice(0, 7), { asOf, toInclusive: item.end }),
   );
-  const placedLabels = layoutAxisLabels(axisLabels, xs, evenSteps ? { evenSteps: true } : {});
+  const placedLabels = layoutAxisLabels(axisLabels, xs, {
+    ...(evenSteps ? { evenSteps: true } : {}),
+    // Daily labels sit centred on their own day (bar or point), first and last included.
+    ...(grain === "day" ? { centered: true } : {}),
+  });
   const height = 262;
   const legendSeries = perOutlet
     ? outletLines.map((line) => ({

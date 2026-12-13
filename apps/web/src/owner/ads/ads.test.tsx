@@ -29,6 +29,7 @@ vi.mock("@lingui/react", () => ({
   }),
 }));
 
+import { estimateAxisLabelWidth } from "../overview/overview-labels";
 import { adsFixture } from "./ads-fixture";
 import {
   AdsFixtureScreen,
@@ -319,4 +320,88 @@ it("limits both Swiggy money spots to the days the cards use when compare drops 
   expect(amount(line)).toBeLessThan(amount(lineOff));
   expect(firstDate(moneyText)).not.toBe("");
   expect(moneyText).not.toBe(moneyOff);
+});
+
+const MON3 = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * Each Daily date label against the bar for the same day: the label's centre (from its x and
+ * anchor) minus the bar's centre. jsdom has no layout, so a start- or end-anchored label's
+ * centre is estimated from its text width.
+ */
+function labelOffsets(host: HTMLElement) {
+  const svg = [...host.querySelectorAll("svg")].find((item) => item.querySelector("[data-column]"));
+  const cols = [...(svg?.querySelectorAll("[data-column]") ?? [])];
+  const labels = [...(svg?.querySelectorAll("text.ax") ?? [])].filter(
+    (t) => Number(t.getAttribute("y")) === 238,
+  );
+  return labels.map((label) => {
+    const text = (label.textContent ?? "").trim();
+    const m = /^(\d+)(?: (\w{3}))?/.exec(text);
+    const dayNum = Number(m?.[1]);
+    const mon = m?.[2];
+    const same = cols.filter(
+      (c) => Number((c.getAttribute("data-column") ?? "").slice(8)) === dayNum,
+    );
+    const col =
+      same.find(
+        (c) => !mon || MON3[Number((c.getAttribute("data-column") ?? "").slice(5, 7)) - 1] === mon,
+      ) ?? same[0];
+    const rects = [...(col?.querySelectorAll("rect") ?? [])];
+    const left = Math.min(...rects.map((r) => Number(r.getAttribute("x"))));
+    const right = Math.max(
+      ...rects.map((r) => Number(r.getAttribute("x")) + Number(r.getAttribute("width"))),
+    );
+    const centre = (left + right) / 2;
+    const x = Number(label.getAttribute("x"));
+    const anchor = label.getAttribute("text-anchor");
+    const width = estimateAxisLabelWidth({ primary: text, secondary: null });
+    const mid = anchor === "start" ? x + width / 2 : anchor === "end" ? x - width / 2 : x;
+    return { text, anchor, offset: mid - centre, hasBar: rects.length > 0 };
+  });
+}
+
+it("centres every Daily date label on its own bar (Ads Last 30)", () => {
+  const host = render(<AdsFixtureScreen fixture={{}} initial={{ preset: "last_30" }} />);
+  const rows = labelOffsets(host);
+  expect(rows.length).toBeGreaterThan(3);
+  for (const row of rows) {
+    expect(row.hasBar, row.text).toBe(true);
+    expect(row.anchor, row.text).toBe("middle");
+    expect(Math.abs(row.offset), row.text + " offset " + row.offset).toBeLessThanOrEqual(1);
+  }
+});
+
+it("shows the days the columns use in the Ads by app subtitle when compare drops days", () => {
+  // Gaps in the earlier period make compare on drop the start of the range, as on Last 90.
+  const fixture = {
+    swiggyLag: 0,
+    swiggyPaidLag: 2,
+    gapBack: Array.from({ length: 30 }, (_, i) => 150 + i),
+  };
+  const subOf = (host: HTMLElement) =>
+    (host.querySelector("[data-testid='ads-by-app'] .ps")?.textContent ?? "").replace(
+      "Same days as the cards · ",
+      "",
+    );
+  const on = render(
+    <AdsFixtureScreen fixture={fixture} initial={{ preset: "last_90", compare: "on" }} />,
+  );
+  const onSub = subOf(on);
+  const notes = [...on.querySelectorAll("[data-testid='ads-by-app'] [data-plat] .top .sh")].map(
+    (e) => e.textContent ?? "",
+  );
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  const off = render(
+    <AdsFixtureScreen fixture={fixture} initial={{ preset: "last_90", compare: "off" }} />,
+  );
+  const offSub = subOf(off);
+  // Compare on drops the start, so the subtitle starts later than the full range.
+  const startOf = (range: string) => range.split(" – ")[0] ?? "";
+  expect(startOf(onSub)).not.toBe(startOf(offSub));
+  // The columns' notes end on the subtitle's last day.
+  const endDay = (onSub.split(" – ").at(-1) ?? "?").replace(/ \d{4}$/, "");
+  expect(notes.length).toBeGreaterThan(0);
+  expect(notes.some((note) => note.includes("to " + endDay))).toBe(true);
 });
