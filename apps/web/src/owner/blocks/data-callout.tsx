@@ -1,6 +1,6 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import type { CSSProperties } from "react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { payoutCalloutLine } from "./payout-estimate";
 
 /** One linked app's latest daily date and latest paid payout week, as ISO civil dates. */
@@ -96,7 +96,6 @@ export function DataCallout({
   notes = [],
   reserveLines = 0,
   reserveLinesNarrow,
-  fitLines,
 }: {
   apps: readonly AppDataSpan[];
   /**
@@ -106,59 +105,32 @@ export function DataCallout({
    */
   reserveLines?: number;
   reserveLinesNarrow?: number;
-  /**
-   * Every callout line the page can show for any range, with the same apps and outlets (and the
-   * lines shown now). The callout keeps room for as many lines as these need at its current
-   * width, so it fits however many lines the data produces and never moves what is under it when
-   * the range changes. Undefined while they are not known yet: the room it already keeps is held.
-   */
-  fitLines?: readonly (readonly string[])[];
   showPayoutWeek?: boolean;
   /** Extra plain lines, e.g. days left out of both periods. Empty strings are skipped. */
   notes?: readonly (string | undefined)[];
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const held = useRef({ width: 0, height: 0 });
-  const [fitHeight, setFitHeight] = useState<number | null>(null);
-  const fitKey = fitLines ? JSON.stringify(fitLines) : "";
-  const fitRef = useRef(fitLines);
-  fitRef.current = fitLines;
-  // Measured before paint: the lines laid out at the callout's own width (so wrapping counts),
-  // in a hidden copy. Held, never shrunk, while the lines for other ranges are still loading.
+  const lastHeight = useRef<number | null>(null);
+  // The callout is as tall as its current lines. When that height changes (a range, app or
+  // compare change adds or drops a line), it slides from the old height to the new one over
+  // about 200ms, so what is under it moves smoothly instead of jumping. No slide when the
+  // user asks for reduced motion.
   useLayoutEffect(() => {
     const node = ref.current;
-    if (!node || fitLines === undefined) return;
-    const measure = () => {
-      const width = node.clientWidth;
-      if (width <= 0) return;
-      const probe = document.createElement("div");
-      probe.className = node.className;
-      probe.setAttribute("aria-hidden", "true");
-      probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;left:-9999px;top:0;width:${width}px;min-height:0`;
-      // Each range's own lines are laid out on their own; the room kept is the tallest range.
-      let height = 0;
-      for (const lines of fitRef.current ?? []) {
-        probe.replaceChildren();
-        for (const line of lines) {
-          const p = document.createElement("p");
-          p.textContent = line;
-          probe.append(p);
-        }
-        node.parentElement?.append(probe);
-        height = Math.max(height, probe.getBoundingClientRect().height);
-        probe.remove();
-      }
-      // While the lines for other ranges load, the room already kept at this width is held.
-      const keep = held.current.width === width ? held.current.height : 0;
-      held.current = { width, height: Math.max(keep, height) };
-      setFitHeight(held.current.height);
-    };
-    measure();
-    window.addEventListener("resize", measure);
-    return () => window.removeEventListener("resize", measure);
-    // fitKey stands for fitLines.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [fitKey, fitLines === undefined]);
+    if (!node) return;
+    const next = node.getBoundingClientRect().height;
+    const prev = lastHeight.current;
+    lastHeight.current = next;
+    if (prev == null || Math.abs(prev - next) < 0.5) return;
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (typeof node.animate !== "function") return;
+    for (const running of node.getAnimations()) running.cancel();
+    node.animate([{ height: `${prev}px` }, { height: `${next}px` }], {
+      duration: 200,
+      easing: "ease-out",
+    });
+    // Runs after every render; it only acts when the rendered height changed.
+  });
   // No app yet (a filter change waiting for its figures): keep the space, say nothing.
   if (apps.length === 0 && reserveLines === 0) return null;
   const { metricsLine, payoutLine } = buildDataCallout(apps);
@@ -166,7 +138,6 @@ export function DataCallout({
   const style = {
     "--callout-lines": reserveLines,
     "--callout-lines-narrow": reserveLinesNarrow ?? reserveLines,
-    ...(fitHeight != null ? { minHeight: Math.ceil(fitHeight) } : {}),
   } as CSSProperties;
   return (
     <div ref={ref} className="owner-data-callout" data-testid="data-callout" style={style}>
