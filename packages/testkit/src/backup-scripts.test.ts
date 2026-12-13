@@ -760,6 +760,52 @@ describe("production backup deployment and archive behavior", () => {
     expect(existsSync(f.snapshots)).toBe(false);
   });
 
+  it("leaves rebuildable browser caches out of the appdata archive and keeps the login state", () => {
+    const f = fixture();
+    const profile = path.join(
+      f.root,
+      "appdata/homes/team-example/.browser-profiles/chromium-bot-example",
+    );
+    const caches = [
+      "Default/Cache",
+      "Default/Code Cache",
+      "Default/GPUCache",
+      "Default/DawnGraphiteCache",
+      "Default/DawnWebGPUCache",
+      "Default/Service Worker/CacheStorage",
+      "component_crx_cache",
+      "WasmTtsEngine",
+      "CertificateRevocation",
+      "OnDeviceHeadSuggestModel",
+    ];
+    const kept = [
+      "Default/Cookies",
+      "Default/Login Data",
+      "Default/Local Storage/leveldb/000003.log",
+      "Default/IndexedDB/example/data",
+      "Default/Preferences",
+      "Default/Secure Preferences",
+      "Default/Network/Cookies",
+      "Default/Service Worker/Database/000003.log",
+      "Default/Sessions/Session_1",
+      "Local State",
+    ];
+    for (const name of caches) write(path.join(profile, name, "block_0001"), "rebuildable");
+    for (const name of kept) write(path.join(profile, name), "example login state");
+    // Same names outside a browser profile, and look-alike names inside one, are kept.
+    write(path.join(f.root, "appdata/homes/team-example/notes/Cache/keep.txt"), "kept");
+    write(path.join(profile, "Default/CacheStorage-notes/keep.txt"), "kept");
+    const result = f.run("infra/compose/backup-prod.sh", [], {});
+    expect(result.status, result.stderr).toBe(0);
+    const snapshot = result.stdout.trim().split("written to ")[1]!;
+    const listing = contents(path.join(snapshot, "appdata.tgz"));
+    for (const name of caches) expect(listing, name).not.toContain("/" + name + "/");
+    for (const name of kept) expect(listing, name).toContain("/" + name);
+    expect(listing).toContain("homes/team-example/notes/Cache/keep.txt");
+    expect(listing).toContain("Default/CacheStorage-notes/keep.txt");
+    expect(listing).toContain("home.txt");
+  });
+
   it("preserves host archiving and the live-file warning allowance from PR #618", () => {
     const f = fixture();
     const result = f.run("infra/compose/backup-prod.sh", [], { CHANGED_TAR: "1" });
