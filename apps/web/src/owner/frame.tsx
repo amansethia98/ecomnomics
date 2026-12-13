@@ -9,6 +9,7 @@ import {
 } from "@rakazo/contracts";
 import { Button, Calendar, Popover, PopoverContent, PopoverTrigger } from "@rakazo/ui-web";
 import {
+  BadgePercent,
   Bot,
   ChefHat,
   Home,
@@ -33,6 +34,7 @@ export const OWNER_SCREENS = [
   // Payouts is a page in the new frame. It is a route and a phone More-menu entry there, but it
   // stays out of the old owner sidebar, so /home renders as before.
   { id: "payouts", icon: Landmark, group: "metrics", newFrameOnly: true },
+  { id: "discounts", icon: BadgePercent, group: "metrics", newFrameOnly: true },
   { id: "charges", icon: Landmark, group: "metrics", newFrameOnly: true },
   { id: "refunds", icon: RotateCcw, group: "metrics", newFrameOnly: true },
   { id: "customers", icon: Users, group: "metrics" },
@@ -71,6 +73,7 @@ export function useScreenLabels(): Record<OwnerScreenId, string> {
     overview: t`Overview`,
     topline: t`Topline`,
     payouts: t`Payouts`,
+    discounts: t`Discounts`,
     charges: t`Charges`,
     refunds: t`Refunds`,
     customers: t`Customers & funnel`,

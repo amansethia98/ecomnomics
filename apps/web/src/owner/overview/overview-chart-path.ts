@@ -26,8 +26,10 @@ type ChargePointFlags = { missing?: boolean; estimated?: boolean };
 
 /** A per-app bucket's value: ₹ for "charges", a plain sum for "count", else a share; NaN when there is none. */
 function chargeValue(metric: string, num: number, den: number): number {
-  if (metric === "charges") return num / 100;
+  if (metric === "charges" || metric === "discounts") return num / 100;
   if (metric === "count") return num;
+  // Discount per order in ₹: paise over orders.
+  if (metric === "discount_avg") return den > 0 ? num / den / 100 : Number.NaN;
   return den > 0 ? (num / den) * 100 : Number.NaN;
 }
 
@@ -277,7 +279,11 @@ export function bucketize(
     | "charges_pct"
     | "commission_pct"
     | "count"
-    | "complaints_pct",
+    | "complaints_pct"
+    | "discounts"
+    | "discount_per100"
+    | "discount_orders_pct"
+    | "discount_avg",
 ): OverviewBucket[] {
   const present = new Set(daily.map((point) => point.date));
   if (
@@ -285,7 +291,11 @@ export function bucketize(
     metric === "charges_pct" ||
     metric === "commission_pct" ||
     metric === "count" ||
-    metric === "complaints_pct"
+    metric === "complaints_pct" ||
+    metric === "discounts" ||
+    metric === "discount_per100" ||
+    metric === "discount_orders_pct" ||
+    metric === "discount_avg"
   ) {
     // Charges: salesPaise carries the part, orders the order value (paise). A share is rebuilt
     // from the summed parts of the bucket, never averaged.

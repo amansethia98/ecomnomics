@@ -58,6 +58,10 @@ export const TREND_METRICS = [
   "commission_pct",
   "count",
   "complaints_pct",
+  "discounts",
+  "discount_per100",
+  "discount_orders_pct",
+  "discount_avg",
 ] as const;
 
 /**
@@ -71,11 +75,27 @@ export function isChargeMetric(metric: TrendMetric): boolean {
     metric === "charges_pct" ||
     metric === "commission_pct" ||
     metric === "count" ||
-    metric === "complaints_pct"
+    metric === "complaints_pct" ||
+    isDiscountMetric(metric)
+  );
+}
+/** Discounts: ₹ stacked columns, ₹ per ₹100 of order value, % of orders, ₹ per order. */
+export function isDiscountMetric(metric: TrendMetric): boolean {
+  return (
+    metric === "discounts" ||
+    metric === "discount_per100" ||
+    metric === "discount_orders_pct" ||
+    metric === "discount_avg"
   );
 }
 export function isPctChargeMetric(metric: TrendMetric): boolean {
-  return metric === "charges_pct" || metric === "commission_pct" || metric === "complaints_pct";
+  return (
+    metric === "charges_pct" ||
+    metric === "commission_pct" ||
+    metric === "complaints_pct" ||
+    metric === "discount_per100" ||
+    metric === "discount_orders_pct"
+  );
 }
 export type TrendMetric = (typeof TREND_METRICS)[number];
 export type TrendGrain = "day" | "week" | "month";

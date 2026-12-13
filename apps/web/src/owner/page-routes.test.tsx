@@ -100,7 +100,7 @@ it("opens the Payouts page at /restaurants/:id/payouts in a production build", a
   expect(current?.textContent).toBe("Payouts");
 });
 
-it("links Payouts, Charges and Refunds from the sidebar, keeping the other unbuilt pages as plain text", async () => {
+it("links Payouts, Discounts, Charges and Refunds from the sidebar, keeping the other unbuilt pages as plain text", async () => {
   const host = await open("/restaurants/r1/overview");
   const items = [...host.querySelectorAll(".side .it")];
   const payouts = items.find((item) => item.textContent === "Payouts");
@@ -112,7 +112,10 @@ it("links Payouts, Charges and Refunds from the sidebar, keeping the other unbui
   const refunds = items.find((item) => item.textContent === "Refunds");
   expect(refunds?.tagName).toBe("A");
   expect(refunds?.getAttribute("href")).toBe("/restaurants/r1/refunds");
-  for (const name of ["Advertisements", "Discounts", "P&L", "Accounting Summary", "Compare"]) {
+  const discounts = items.find((item) => item.textContent === "Discounts");
+  expect(discounts?.tagName).toBe("A");
+  expect(discounts?.getAttribute("href")).toBe("/restaurants/r1/discounts");
+  for (const name of ["Advertisements", "P&L", "Accounting Summary", "Compare"]) {
     expect(items.find((item) => item.textContent === name)?.tagName).toBe("DIV");
   }
 });

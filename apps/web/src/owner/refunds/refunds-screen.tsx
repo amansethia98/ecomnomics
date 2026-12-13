@@ -127,14 +127,14 @@ function writeUrlCard(value: RefundsCardKey) {
 }
 
 /** The change line's colour: green when it moved the good way, red the bad way, grey when flat or neutral. */
-function toneOf(change: number | null, good: "down" | "up" | "neutral"): string {
+export function toneOf(change: number | null, good: "down" | "up" | "neutral"): string {
   const rounded = change == null ? null : roundedChangePct(change);
   if (rounded == null || rounded === 0 || good === "neutral") return "flat";
   return (good === "down" ? rounded < 0 : rounded > 0) ? "up" : "dn";
 }
 
 /** "-56.7%" with its arrow, or null when there is nothing to compare. */
-function changeParts(value: number | null, previous: number | null) {
+export function changeParts(value: number | null, previous: number | null) {
   const change = changePct(value, previous);
   const raw = formatChangePct(change);
   if (raw == null) return null;
@@ -268,7 +268,7 @@ export function refundsChartNote(input: {
   return sentences.join(" ");
 }
 
-type MoneyCell = {
+export type MoneyCell = {
   main: string;
   nyi: boolean;
   tag: boolean;
@@ -946,7 +946,7 @@ function RefundsCardView({
 }
 
 /** One money cell from a payout card (kind H): exact, ≈ Estimated, Not in yet, or no days. */
-function moneyCell(input: {
+export function moneyCell(input: {
   card: { value: number | null; previous: number | null; estimate: PayoutCardEstimate };
   format: (value: number) => string;
   good: "down" | "neutral";

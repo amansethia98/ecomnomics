@@ -9,6 +9,8 @@ export function formatChartValue(value: number | null, metric: TrendMetric): str
   if (value == null || !Number.isFinite(value)) return "—";
   if (metric === "orders" || metric === "count") return formatCount(value);
   if (metric === "complaints_pct") return value.toFixed(2) + "%";
+  if (metric === "discount_per100") return "₹" + value.toFixed(2);
+  if (metric === "discount_orders_pct") return value.toFixed(1) + "%";
   if (metric === "charges_pct" || metric === "commission_pct") return value.toFixed(1) + "%";
   return formatRupeeCard(Math.round(value * 100));
 }

@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { fittedDomain, niceStep, rupeeTick, zeroBasedDomain, zeroBasedNiceDomain } from "./axis";
+import {
+  axisStep,
+  fittedDomain,
+  niceStep,
+  rupeeTick,
+  zeroBasedDomain,
+  zeroBasedNiceDomain,
+} from "./axis";
 
 describe("fittedDomain", () => {
   it("fits AOV that moves a little, without forcing zero", () => {
@@ -72,7 +79,7 @@ describe("zeroBasedNiceDomain", () => {
     if (!(step > 0)) return false;
     const pow = 10 ** Math.floor(Math.log10(step));
     const mult = step / pow;
-    return [1, 2, 5, 10].some((value) => Math.abs(mult - value) < 1e-9);
+    return [1, 2, 2.5, 5, 10].some((value) => Math.abs(mult - value) < 1e-9);
   }
 
   it("gives 0/10K/20K/30K/40K/50K for a 41K data max, not 12K steps", () => {
@@ -87,27 +94,27 @@ describe("zeroBasedNiceDomain", () => {
     const domain = zeroBasedNiceDomain(9);
     expect(domain.min).toBe(0);
     expect(domain.ticks).toEqual([0, 2, 4, 6, 8, 10]);
-    expect(domain.max).toBeGreaterThanOrEqual(9 * 1.08);
+    expect(domain.max).toBeGreaterThanOrEqual(9 * 1.1);
     expect(domain.ticks.every((tick) => Number.isInteger(tick))).toBe(true);
   });
 
-  it("keeps at least 1.08× headroom when the data max is already a round value", () => {
+  it("keeps at least 1.1× headroom when the data max is already a round value", () => {
     for (const dataMax of [10_000, 40_000, 50_000]) {
       const domain = zeroBasedNiceDomain(dataMax);
-      expect(domain.max).toBeGreaterThanOrEqual(dataMax * 1.08);
+      expect(domain.max).toBeGreaterThanOrEqual(dataMax * 1.1);
       expect(domain.max).toBeGreaterThan(dataMax);
       expect(domain.ticks.at(-1)).toBe(domain.max);
     }
   });
 
-  it("stays zero-based with 4–6 1-2-5 gridlines", () => {
+  it("stays zero-based with 4–6 gridlines on 1-2-5 or 2.5 steps", () => {
     for (const dataMax of [1, 3, 9, 41_000, 41_155, 80, 21600, 100_000, 250_000]) {
       const domain = zeroBasedNiceDomain(dataMax);
       expect(domain.min).toBe(0);
       expect(domain.ticks[0]).toBe(0);
       expect(domain.ticks.length).toBeGreaterThanOrEqual(4);
       expect(domain.ticks.length).toBeLessThanOrEqual(6);
-      expect(domain.max).toBeGreaterThanOrEqual(dataMax * 1.08);
+      expect(domain.max).toBeGreaterThanOrEqual(dataMax * 1.1);
       const step = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
       expect(isNiceStep(step)).toBe(true);
       for (let i = 1; i < domain.ticks.length; i += 1) {
@@ -122,6 +129,34 @@ describe("zeroBasedNiceDomain", () => {
     const labels = domain.ticks.map((tick) => rupeeTick(tick, step));
     expect(labels).toEqual(["₹0", "₹10K", "₹20K", "₹30K", "₹40K", "₹50K"]);
     expect(new Set(labels).size).toBe(labels.length);
+  });
+
+  it("tops a ₹98K tallest bar at ₹1.25L in ₹25K steps, not ₹1.5L", () => {
+    const domain = zeroBasedNiceDomain(98_000);
+    expect(domain.min).toBe(0);
+    expect(domain.ticks).toEqual([0, 25_000, 50_000, 75_000, 100_000, 125_000]);
+    expect(domain.max).toBeGreaterThanOrEqual(98_000 * 1.1);
+    const step = (domain.ticks[1] ?? 0) - (domain.ticks[0] ?? 0);
+    expect(domain.ticks.map((tick) => rupeeTick(tick, step))).toEqual([
+      "₹0",
+      "₹25K",
+      "₹50K",
+      "₹75K",
+      "₹1L",
+      "₹1.25L",
+    ]);
+  });
+
+  it("allows 2.5 steps only from 25 up, so small count axes keep whole 1-2-5 steps", () => {
+    expect(axisStep(2.2)).toBe(5);
+    expect(axisStep(0.22)).toBeCloseTo(0.5, 9);
+    expect(axisStep(22)).toBe(25);
+    expect(axisStep(22_000)).toBe(25_000);
+    expect(axisStep(26_000)).toBe(50_000);
+    for (const dataMax of [1, 3, 4, 7, 9, 12, 18]) {
+      const domain = zeroBasedNiceDomain(dataMax);
+      expect(domain.ticks.every((tick) => Number.isInteger(tick))).toBe(true);
+    }
   });
 
   it("fits ₹2.5L with exact lakh ticks", () => {
