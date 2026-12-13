@@ -609,8 +609,13 @@ export function paidViewNote(
   return `Every day from ${formatOwnerDateRange(from, toInclusive, "never")} is in a payout file for ${who}, so every figure is exact.`;
 }
 
-/** The Check line under the table, built from a column that has every figure. */
+/**
+ * The Check line under the table, for every column that has every figure (PLAN §5 item 3):
+ * "Zomato: total sales … − app costs … = …; Swiggy: …; Both apps: …. This is the same …".
+ * Columns without a figure (Not in yet, "—" in an app column) are left out.
+ */
 export function checkLine(columns: readonly PnlColumn[]): string | null {
+  const parts: string[] = [];
   for (const column of columns) {
     const sales = column.rows.total_sales;
     const costs = column.rows.app_costs;
@@ -622,16 +627,19 @@ export function checkLine(columns: readonly PnlColumn[]): string | null {
     if (!ready) continue;
     const mark = [sales, costs, money].some((cell) => cell.state === "estimated") ? `≈${NBSP}` : "";
     const text = (cell: PnlCell) => mark + payoutRupees(cell.paise);
-    return (
+    parts.push(
       column.name +
-      ": total sales " +
-      text(sales) +
-      " − app costs " +
-      text(costs) +
-      " = " +
-      text(money) +
-      ". This is the same as Net Payout on the Payouts page. Money to your bank is not profit: food, staff and rent still come out of it."
+        ": total sales " +
+        text(sales) +
+        " − app costs " +
+        text(costs) +
+        " = " +
+        text(money),
     );
   }
-  return null;
+  if (parts.length === 0) return null;
+  return (
+    parts.join("; ") +
+    ". This is the same as Net Payout on the Payouts page. Money to your bank is not profit: food, staff and rent still come out of it."
+  );
 }

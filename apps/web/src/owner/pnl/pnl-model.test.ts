@@ -246,3 +246,59 @@ it("says which app left more of every ₹100, and why only when discounts explai
     plainWords({ columns: flat, from: "2026-11-12", toInclusive: "2026-11-21", profit: null }),
   ).not.toContain("mostly because");
 });
+
+it("writes the Check line for every column that has a figure", () => {
+  const mk = (
+    key: string,
+    name: string,
+    values: [number, number, number] | null,
+    app: PnlColumn["app"],
+  ) =>
+    columnOf({
+      key,
+      name,
+      app,
+      isTotal: app == null,
+      rows: values
+        ? {
+            total_sales: cellOf(values[0], null),
+            app_costs: cellOf(values[1], null),
+            money_to_bank: cellOf(values[2], null),
+          }
+        : { total_sales: { ...cellOf(0, null, "not-in-yet"), paise: null } },
+    });
+  const line = checkLine([
+    mk("zomato", "Zomato", [17_689_900, 7_996_100, 9_693_900], "zomato"),
+    mk("swiggy", "Swiggy", [12_989_000, 6_679_700, 6_309_300], "swiggy"),
+    mk("both", "Both apps", [30_678_900, 14_675_700, 16_003_200], null),
+  ]);
+  expect(line).toBe(
+    "Zomato: total sales ₹1,76,899 − app costs ₹79,961 = ₹96,939; Swiggy: total sales ₹1,29,890 − app costs ₹66,797 = ₹63,093; Both apps: total sales ₹3,06,789 − app costs ₹1,46,757 = ₹1,60,032. This is the same as Net Payout on the Payouts page. Money to your bank is not profit: food, staff and rent still come out of it.",
+  );
+  // A column that is Not in yet is left out; the others still show.
+  const partial = checkLine([
+    mk("zomato", "Zomato", [17_689_900, 7_996_100, 9_693_900], "zomato"),
+    mk("swiggy", "Swiggy", null, "swiggy"),
+  ]);
+  expect(partial?.startsWith("Zomato:")).toBe(true);
+  expect(partial).not.toContain("Swiggy:");
+});
+
+it("names Dine-in & takeaway sales in the (i) list whenever it is missing", () => {
+  expect(needsText(["dine_in_sales", "food_packing"])?.tip).toContain("Dine-in & takeaway sales");
+  expect(
+    needsText(["dine_in_sales", "food_packing", "salaries", "rent", "utilities", "other_bills"])
+      ?.tip,
+  ).toContain("Dine-in & takeaway sales");
+  expect(
+    needsText([
+      "food_packing",
+      "salaries",
+      "rent",
+      "utilities",
+      "other_bills",
+      "interest_tax",
+      "dine_in_sales",
+    ])?.tip,
+  ).toContain("Dine-in & takeaway sales");
+});
