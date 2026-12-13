@@ -254,6 +254,9 @@ export function appLagNotes(
       }
       continue;
     }
+    if (last && last < toInclusive) {
+      lines.push(block.name + " figures after " + dayText(last) + " haven't come in yet.");
+    }
     if (lag) {
       lines.push(
         block.name +
@@ -261,10 +264,6 @@ export function appLagNotes(
           dayText(lag.lastDay) +
           "), so there's no comparison",
       );
-      continue;
-    }
-    if (last && last < toInclusive) {
-      lines.push(`${block.name} figures after ${dayText(last)} haven't come in yet.`);
     }
   }
   // A lagging app the loop didn't reach (not in platforms) keeps its own line.
