@@ -139,7 +139,12 @@ export const OverviewCardSchema = z.object({
   estimate: PayoutCardEstimateSchema.optional(),
 });
 
-const PlatformSeriesSchema = z.object({ salesPaise: z.number(), orders: z.number() });
+const PlatformSeriesSchema = z.object({
+  salesPaise: z.number(),
+  orders: z.number(),
+  /** The app has no daily report row that day: draw a gap, never ₹0. */
+  missing: z.boolean().optional(),
+});
 
 const PlatformHistorySchema = z.object({
   salesPaise: z.number(),

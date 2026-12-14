@@ -386,6 +386,51 @@ function appNames(cell: PnlCell): string | null {
   return `${names.join(" and ")} not in yet`;
 }
 
+/**
+ * The known part of a Not-in-yet total card: "Zomato ₹2,94,990 so far · Swiggy missing from
+ * 22 Nov". Null unless the card is Not in yet and at least one app has its own figure.
+ */
+export function cardSoFarText(input: {
+  cardKey: string;
+  cell: PnlCell;
+  columns: readonly PnlColumn[];
+  platforms: ReadonlyArray<{
+    platform: string;
+    name: string;
+    lastDaily?: string | null;
+    latestDaily?: string | null;
+    payoutEstimate?: { pendingDays?: string[] } | null;
+  }>;
+  toInclusive: string;
+  rupees: (paise: number | null) => string;
+}): string | null {
+  if (input.cell.state !== "not-in-yet") return null;
+  const apps = input.columns.filter((column) => column.app != null && !column.isTotal);
+  if (apps.length < 2) return null;
+  const known: string[] = [];
+  const gaps: string[] = [];
+  for (const column of apps) {
+    const block = input.platforms.find((item) => item.platform === column.app);
+    const name = block?.name ?? (column.app === "zomato" ? "Zomato" : "Swiggy");
+    const cell = column.rows[input.cardKey];
+    if (cell && (cell.state === "exact" || cell.state === "estimated") && cell.paise != null) {
+      known.push(`${name} ${input.rupees(cell.paise)} so far`);
+      continue;
+    }
+    const pending = block?.payoutEstimate?.pendingDays?.[0];
+    const last = block?.lastDaily ?? block?.latestDaily ?? null;
+    gaps.push(
+      pending
+        ? `${name} missing from ${dayText(pending)}`
+        : last && last < input.toInclusive
+          ? `${name} missing after ${dayText(last)}`
+          : `${name} not in yet`,
+    );
+  }
+  if (known.length === 0 || gaps.length === 0) return null;
+  return [...known, ...gaps].join(" · ");
+}
+
 /** Words for one statement cell. */
 export function cellFace(input: {
   cell: PnlCell;

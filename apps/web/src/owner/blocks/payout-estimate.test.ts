@@ -273,3 +273,37 @@ describe("a cycle whose ad charge is worked out or missing", () => {
     ]);
   });
 });
+
+describe("payout face for per-app missing days", () => {
+  it("shows Not in yet with the known part and the app's missing days", () => {
+    const face = payoutFace(
+      estimate({
+        state: "not-in-yet",
+        pending: [{ app: "swiggy", from: "2026-12-02", to: "2026-12-12" }],
+      }),
+      29_499_012,
+      "paise",
+    );
+    expect(face.main).toBe("Not in yet");
+    expect(face.second?.text).toBe("₹2,94,990 so far · Swiggy not in yet 2 – 12 Dec");
+    expect(face.showsChange).toBe(false);
+  });
+
+  it("leaves the app name out when only that app is shown", () => {
+    const face = payoutFace(
+      estimate({
+        state: "not-in-yet",
+        lastActual: [{ app: "swiggy", date: "2026-11-21" }],
+        pending: [{ app: "swiggy", from: "2026-12-05", to: "2026-12-05" }],
+      }),
+      100_000,
+      "paise",
+    );
+    expect(face.second?.text).toBe("₹1,000 so far · not in yet 5 Dec");
+  });
+
+  it("says there are no payout files for days before the first file", () => {
+    const face = payoutFace(estimate({ state: "none", noFiles: true }), null, "paise");
+    expect(face.main).toBe("No payout files for these days");
+  });
+});

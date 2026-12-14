@@ -387,11 +387,13 @@ export function overviewPoints(
 ): OverviewPoint[] {
   const wanted = new Set(apps);
   const byDay = new Map<string, OverviewPoint>();
+  const seen = new Set<string>();
   for (const fact of facts) {
     if (!days.has(fact.date) || !wanted.has(fact.platform) || fact.value == null) continue;
     const isSales = fact.key === OVERVIEW_SALES_KEY[fact.platform];
     const isOrders = fact.key === OVERVIEW_ORDERS_KEY;
     if (!isSales && !isOrders) continue;
+    seen.add(fact.date + "|" + fact.platform);
     const point = byDay.get(fact.date) ?? emptyPoint(fact.date);
     byDay.set(fact.date, point);
     const outlets = point.outlets ?? {};
@@ -413,6 +415,12 @@ export function overviewPoints(
       point[fact.platform].orders += fact.value;
       part.orders += fact.value;
       part[fact.platform].orders += fact.value;
+    }
+  }
+  // A picked app with no row on a shown day is a gap in its line, not ₹0.
+  for (const point of byDay.values()) {
+    for (const app of apps) {
+      if (!seen.has(point.date + "|" + app)) point[app] = { ...point[app], missing: true };
     }
   }
   const allowed = new Set(outletIds);

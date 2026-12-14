@@ -561,3 +561,46 @@ describe("estimatePayouts accounting parts", () => {
     expect(block.current.cv).toBeUndefined();
   });
 });
+
+describe("per-app payout days (one app's gap never drops the other app's days)", () => {
+  // Made-up: Outlet 1 on both apps; Swiggy's daily reports stop on 5 Nov (a lagging feed).
+  function twoApps(current: readonly string[]) {
+    const zomato = scenario({ app: "zomato" });
+    const swiggy = scenario({ app: "swiggy" });
+    return estimatePayouts({
+      apps: ["zomato", "swiggy"],
+      outlets: [{ id: "o1", name: "Outlet 1" }],
+      spans: [
+        { outletId: "o1", platform: "zomato", first: WEEKS[0] ?? "", latest: "2026-12-13" },
+        { outletId: "o1", platform: "swiggy", first: WEEKS[0] ?? "", latest: "2026-11-05" },
+      ],
+      base: [...zomato.base, ...swiggy.base.filter((fact) => fact.date <= "2026-11-05")],
+      cycles: [...zomato.cycles, ...swiggy.cycles],
+      orders: [...zomato.orders, ...swiggy.orders],
+      current,
+      compare: null,
+      passList: staticPassList(new Map(), STARTING_PASS_TABLE),
+    });
+  }
+
+  it("keeps every Zomato day and marks the lagging app's days it can't work out as pending", () => {
+    const result = twoApps(days("2026-11-02", 14));
+    const zomato = result.blocks.get("zomato");
+    const swiggy = result.blocks.get("swiggy");
+    expect(zomato?.pendingDays).toEqual([]);
+    expect(zomato?.estimatedDays).toBe(7);
+    expect(zomato?.current.net_payout.confirmed).toBe(7 * (6_000 - 1_180));
+    // Swiggy: 2-8 Nov are in its payout file; 9-15 Nov have no file and no daily report.
+    expect(swiggy?.pendingDays).toEqual(days("2026-11-09", 7));
+    expect(swiggy?.noFileDays).toEqual([]);
+    expect(swiggy?.current.net_payout.confirmed).toBeGreaterThan(0);
+    expect(swiggy?.estimatedDays).toBe(0);
+    expect(result.droppedDays).toEqual(days("2026-11-09", 7));
+  });
+
+  it("leaves days before an app.s feed starts out of both lists", () => {
+    const result = twoApps(days("2026-10-01", 3));
+    expect(result.blocks.get("swiggy")?.pendingDays).toEqual([]);
+    expect(result.blocks.get("zomato")?.noFileDays).toEqual([]);
+  });
+});

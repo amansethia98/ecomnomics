@@ -376,7 +376,9 @@ export function OverviewChart({
     const runs: (typeof pts)[] = [];
     let run: typeof pts = [];
     pts.forEach((item, index) => {
-      if ((evenSteps || chargeMetric) && buckets[index]?.missing) {
+      // A day with no value (an app with no report that day) always breaks the line.
+      const gap = buckets[index]?.missing && !Number.isFinite(buckets[index]?.value ?? 0);
+      if (((evenSteps || chargeMetric) && buckets[index]?.missing) || gap) {
         if (run.length > 0) runs.push(run);
         run = [];
         return;
@@ -518,7 +520,9 @@ export function OverviewChart({
           rows: [
             ...drawn.map((item) => ({
               name: item.label,
-              value: formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
+              value: bucketsOf(item.id)[active]?.missing
+                ? "No data"
+                : formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
             })),
             ...(othersLine
               ? [
@@ -900,8 +904,8 @@ export function OverviewChart({
             : null}
           {lineItems.map((item) =>
             pointsFor(bucketsOf(item.id)).map((point, i) =>
-              (evenSteps || chargeMetric) &&
-              bucketsOf(item.id)[i]?.missing ? null : chargeMetric ? (
+              ((evenSteps || chargeMetric) && bucketsOf(item.id)[i]?.missing) ||
+              !Number.isFinite(bucketsOf(item.id)[i]?.value ?? 0) ? null : chargeMetric ? (
                 <circle
                   key={item.id + "-dot-" + i}
                   data-series={item.id}

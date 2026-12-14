@@ -101,7 +101,11 @@ function scale(value: number, num: number, den: number): number {
 }
 
 function scaleSeries(series: PlatformSeries, num: number, den: number): PlatformSeries {
-  return { salesPaise: scale(series.salesPaise, num, den), orders: scale(series.orders, num, den) };
+  return {
+    salesPaise: scale(series.salesPaise, num, den),
+    orders: scale(series.orders, num, den),
+    ...(series.missing ? { missing: true } : {}),
+  };
 }
 
 function scalePoint(point: OverviewPoint, num: number, den: number): OverviewPoint {
@@ -141,6 +145,8 @@ function pickPoint(point: OverviewPoint, platform: OverviewPlatformFilter): Over
     ...point,
     salesPaise: part.salesPaise,
     orders: part.orders,
+    // The picked app has no report that day: the whole line breaks there.
+    ...(part.missing ? { missing: true } : {}),
     zomato: platform === "zomato" ? part : empty,
     swiggy: platform === "swiggy" ? part : empty,
     outlets,

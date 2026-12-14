@@ -261,3 +261,32 @@ describe("payoutCard with a cycle whose ad charge is worked out or missing", () 
     expect(marked.estimate.previousEstimated).toBe(true);
   });
 });
+
+describe("payoutCard per-app missing days", () => {
+  it("is Not in yet when an app has days it can't work out, with the other app's figure so far", () => {
+    const zomato = block({
+      estimatedDays: 0,
+      estimatedFrom: null,
+      estimatedTo: null,
+      pendingDays: [],
+    });
+    const swiggy = block({ pendingDays: ["2026-12-02", "2026-12-03", "2026-12-04"] });
+    const card = payoutCard("net_payout", [
+      { platform: "zomato", payoutEstimate: zomato },
+      { platform: "swiggy", payoutEstimate: swiggy },
+    ]);
+    expect(card.estimate?.state).toBe("not-in-yet");
+    expect(card.estimate?.pending).toEqual([
+      { app: "swiggy", from: "2026-12-02", to: "2026-12-04" },
+    ]);
+    expect(card.value).toBe(80_000);
+  });
+
+  it("says there are no payout files when every shown day is before the first file", () => {
+    const none = block({ days: 0, estimatedDays: 0, noFileDays: ["2026-09-01", "2026-09-02"] });
+    const card = payoutCard("net_payout", [{ platform: "zomato", payoutEstimate: none }]);
+    expect(card.value).toBeNull();
+    expect(card.estimate?.noFiles).toBe(true);
+    expect(card.estimate?.state).toBe("none");
+  });
+});
