@@ -413,3 +413,82 @@ describe("one app on its own: the note and the chip name that app's paired days"
     expect(both.compareLabel).not.toBe(swiggy.compareLabel);
   });
 });
+
+describe("the comparison note is on every page whenever a change % is shown", () => {
+  const run = (
+    range: Range,
+    platform: "all" | OverviewApp,
+    extra: Partial<OverviewAssembleInput>,
+  ) => {
+    const base = input(range, platform);
+    return assembleOverviewDetailed({
+      ...base,
+      request: { ...base.request, compare: "on" },
+      ...extra,
+    }).data;
+  };
+  const shows = (data: OverviewData) =>
+    data.cards.some((card) => card.value != null && card.previous != null);
+
+  for (const range of RANGES) {
+    for (const platform of ["all", "zomato", "swiggy"] as const) {
+      for (const [page, extra] of [
+        ["Overview", { keepLaggingFeeds: true }],
+        ["Charges", { charges: true }],
+      ] as const) {
+        it(
+          range.name +
+            ", " +
+            platform +
+            ", " +
+            page +
+            ": a shown % comes with a Changes compare line",
+          () => {
+            const data = run(range, platform, extra);
+            if (shows(data)) expect(data.note, data.compareLabel).toMatch(/Changes compare /);
+          },
+        );
+      }
+    }
+  }
+
+  it("names the days even when every chosen day has an earlier partner", () => {
+    const notes = RANGES.flatMap((range) =>
+      (["all", "zomato", "swiggy"] as const).map(
+        (platform) => run(range, platform, { keepLaggingFeeds: true }).note,
+      ),
+    );
+    const full = notes.filter((note) => /Changes compare [^()]+ with [^()]+\./.test(note));
+    expect(full.length).toBeGreaterThan(0);
+  });
+
+  it("Topline names the days too", () => {
+    let seen = 0;
+    for (const range of RANGES) {
+      for (const platform of ["all", "zomato", "swiggy"] as const) {
+        const base = input(range, platform);
+        const data = assembleTopline({
+          ...base,
+          request: { ...base.request, compare: "on" },
+          cycles: [],
+          orders: [],
+        });
+        const compared = data.compareLabel && !/^No earlier/.test(data.compareLabel);
+        if (compared) expect(data.note, range.name + " " + platform).toMatch(/Changes compare /);
+        seen += compared ? 1 : 0;
+      }
+    }
+    expect(seen).toBeGreaterThan(0);
+  });
+
+  it("puts a stopped app's last day inside the one bracket", () => {
+    const notes = RANGES.flatMap((range) =>
+      (["all"] as const).map((platform) => run(range, platform, { keepLaggingFeeds: true }).note),
+    );
+    const joined = notes.join(" ");
+    expect(joined).toMatch(
+      /counts in the changes on \d+ days only \([^;()]+ with [^;()]+; its figures stop on [^)]+\)/,
+    );
+    expect(joined).not.toMatch(/\) \(its figures stop on/);
+  });
+});

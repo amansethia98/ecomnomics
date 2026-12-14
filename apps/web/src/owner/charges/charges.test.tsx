@@ -33,7 +33,8 @@ import type { ChargesCycle } from "@rakazo/contracts";
 import { CycleDetail } from "../blocks/cycle-detail";
 import { CycleTable } from "../blocks/cycle-table";
 import { payoutRupees } from "../blocks/payout-estimate";
-import { ChargesFixtureScreen } from "./charges-screen";
+import { chargesFixture } from "./charges-fixture";
+import { ChargesFixtureScreen, ChargesScreen } from "./charges-screen";
 import "../owner.css";
 import "../owner-dash.css";
 
@@ -191,4 +192,35 @@ it("keeps Due and Net payout of a pending cycle whose ad line is in", () => {
     <CycleDetail cycle={withLine} multiOutlet={false} narrow={false} onClose={() => {}} />,
   );
   expect(drawer.querySelector("[data-line=paid] dd")?.textContent).toBe(payoutRupees(4_503_000));
+});
+
+it("Both apps' Platform Charges card is the sum of each app's whole-rupee figure, as on Overview", () => {
+  const data = chargesFixture({ outlets: 1, settled: true });
+  // Made-up paise: Zomato 1,50,794.14 and Swiggy 1,56,414.45 add to 3,07,208.59 but read 1,50,794 + 1,56,414.
+  const paise: Record<string, number> = { zomato: 15_079_414, swiggy: 15_641_445 };
+  const platforms = data.platforms.map((block) => {
+    const estimate = block.payoutEstimate;
+    if (!estimate) return block;
+    return {
+      ...block,
+      payoutEstimate: {
+        ...estimate,
+        current: {
+          ...estimate.current,
+          platform_charges: { confirmed: paise[block.platform] ?? 0, estimated: 0 },
+        },
+      },
+    };
+  });
+  const host = render(
+    <ChargesScreen data={{ ...data, platforms }} compareDefault="off" />,
+    "/owner-charges",
+  );
+  const card = Array.from(host.querySelectorAll("[data-card]")).find(
+    (item) =>
+      (item.textContent ?? "").includes("Platform Charges") &&
+      !(item.textContent ?? "").includes("Charges %"),
+  );
+  expect(card?.textContent).toContain("₹3,07,208");
+  expect(card?.textContent).not.toContain("₹3,07,209");
 });

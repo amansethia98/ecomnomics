@@ -401,3 +401,14 @@ it("keeps the Ads by app subtitle on the full range when earlier days are missin
   expect(notes.length).toBeGreaterThan(0);
   expect(notes.some((note) => note.includes("to " + endDay))).toBe(true);
 });
+
+it("names the compared days for one app even when it has every chosen day", () => {
+  const host = render(
+    <AdsFixtureScreen
+      fixture={{ platforms: ["zomato"] }}
+      initial={{ preset: "last_30", compare: "on" }}
+    />,
+  );
+  const text = (host.textContent ?? "").replace(/\s+/g, " ");
+  expect(text).toMatch(/Changes compare Zomato [^.]+ with [^.]+\./);
+});

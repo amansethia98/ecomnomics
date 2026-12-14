@@ -1006,6 +1006,13 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       `Changes compare ${dayCount(notePairs.length)} only (${spanText(notePairs.map((p) => p[0]))} with ${spanText(notePairs.map((p) => p[1]))}): the other earlier days have no data. The cards cover all the chosen dates.`,
     );
   }
+  // Whenever a change % is shown, the note names the days it compares, also when every chosen day
+  // has a partner (the chip alone is not enough).
+  if (compareOn && notePairs.length > 0 && notePairs.length >= nominalDays.length) {
+    notes.push(
+      `Changes compare ${spanText(notePairs.map((p) => p[0]))} with ${spanText(notePairs.map((p) => p[1]))}.`,
+    );
+  }
   if (compareOn && !noPayout && notePairs.length > 0) {
     const cut = new Set(estimate.compareDroppedDays);
     const payoutPairs = notePairs.filter(([, cmp]) => !cut.has(cmp));
@@ -1027,14 +1034,18 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       const hasAny = pairs.some(([cur, cmp]) => appHasDay(app, cur) || appHasDay(app, cmp));
       if (!hasAny) continue;
       const last = maxIso(spans.filter((span) => span.platform === app).map((span) => span.latest));
-      const stop =
+      // The stop day goes inside the one bracket: "(A with B; its figures stop on C)".
+      const stopText =
         last && last < addIsoDays(range.current.to, -1)
-          ? ` (its figures stop on ${shortDay(last)})`
+          ? "its figures stop on " + shortDay(last)
           : "";
+      const ownPairs = appPairs.get(app) ?? [];
+      const compared =
+        spanText(ownPairs.map((p) => p[0])) + " with " + spanText(ownPairs.map((p) => p[1]));
       notes.push(
         own === 0
-          ? `${APP_NAME[app]} is left out of the changes${stop}, as it has no figures on matching days.`
-          : `${APP_NAME[app]} counts in the changes on ${dayCount(own)} only (${spanText((appPairs.get(app) ?? []).map((p) => p[0]))} with ${spanText((appPairs.get(app) ?? []).map((p) => p[1]))})${stop}, the days it has on both sides.`,
+          ? `${APP_NAME[app]} is left out of the changes${stopText ? " (" + stopText + ")" : ""}, as it has no figures on matching days.`
+          : `${APP_NAME[app]} counts in the changes on ${dayCount(own)} only (${compared}${stopText ? "; " + stopText : ""}), the days it has on both sides.`,
       );
     }
   }
