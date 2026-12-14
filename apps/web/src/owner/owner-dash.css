@@ -2947,7 +2947,19 @@
   .owner-dash .mg .n {
     margin-top: 6px;
     line-height: 1.25;
-    white-space: nowrap;
+    /* A figure never splits; a words-only state ("No payout files for these days") wraps. */
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  /* The same words on a card: a smaller size, so it takes two lines at 320. */
+  .owner-dash .card .v.v-words {
+    font-size: 15px;
+    line-height: 1.3;
+  }
+  /* Words in place of a figure ("No payout files for these days"): smaller, so it takes two lines. */
+  .owner-dash .mg .n.n-words {
+    font-size: 13px;
+    line-height: 1.3;
   }
   .owner-dash .mg .mg-est,
   .owner-dash [data-testid="payouts-by-platform"] .mg .mg-est {
@@ -3193,5 +3205,18 @@
     font-size: 12px;
     line-height: 1.45;
     overflow-wrap: break-word;
+  }
+}
+
+/* 320 px phones: the figure columns of the by-app rows (Charges, Discounts, Refunds, Ads) take only
+   the width of their figures, so the names beside them get the room (names were wrapping to 3 and
+   4 lines). Figures stay right-aligned, so their edges line up as before. */
+@media (max-width: 360px) {
+  .owner-dash .ch-row {
+    column-gap: 8px;
+  }
+  .owner-dash .ch-row .v,
+  .owner-dash .ch-row .p {
+    min-width: 0;
   }
 }

@@ -526,7 +526,17 @@ function PayoutsCardView({
       <div className="t" title={card.label}>
         {card.label}
       </div>
-      <div className={face.main === "Not in yet" ? "v nyi" : "v"}>{face.main}</div>
+      <div
+        className={
+          face.main === "Not in yet"
+            ? "v nyi"
+            : face.main.startsWith("No payout files")
+              ? "v v-words"
+              : "v"
+        }
+      >
+        {face.main}
+      </div>
       <PayoutSecondLine face={face} className="ch">
         {changeLine}
       </PayoutSecondLine>
@@ -572,7 +582,17 @@ function StepRow({
         />
       </span>
       <span className="vv">
-        <span className={face.main === "Not in yet" ? "v nyi" : "v"}>{face.main}</span>
+        <span
+          className={
+            face.main === "Not in yet"
+              ? "v nyi"
+              : face.main.startsWith("No payout files")
+                ? "v v-words"
+                : "v"
+          }
+        >
+          {face.main}
+        </span>
         <PayoutSecondLine face={face} className="est po-est" />
       </span>
     </div>

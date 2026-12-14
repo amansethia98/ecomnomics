@@ -707,7 +707,17 @@ function ChargesCardView({
       <div className="t" title={label}>
         {label}
       </div>
-      <div className={face.main === "Not in yet" ? "v nyi" : "v"}>{face.main}</div>
+      <div
+        className={
+          face.main === "Not in yet"
+            ? "v nyi"
+            : face.main.startsWith("No payout files")
+              ? "v v-words"
+              : "v"
+        }
+      >
+        {face.main}
+      </div>
       <PayoutSecondLine face={face} className="ch">
         {changeLine}
       </PayoutSecondLine>

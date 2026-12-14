@@ -359,7 +359,11 @@ export function PayoutMetric({
       <div className="l">
         <MetricLabel label={label} />
       </div>
-      <div className={emphasis && face.main !== "Not in yet" ? "n g" : "n"}>{face.main}</div>
+      <div
+        className={`${emphasis && face.main !== "Not in yet" ? "n g" : "n"}${face.main.startsWith("No payout files") ? " n-words" : ""}`}
+      >
+        {face.main}
+      </div>
       <PayoutSecondLine face={face} className="est mg-est" />
     </div>
   );
