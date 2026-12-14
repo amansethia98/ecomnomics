@@ -1,4 +1,5 @@
 import {
+  ACCOUNTING_LIVE_OFF_CODE,
   ADS_LIVE_OFF_CODE,
   AGENT_TOKEN_PREFIX,
   CHARGES_LIVE_OFF_CODE,
@@ -30,6 +31,7 @@ import {
   listOwnerRestaurants,
   proposeOpsActionForMember,
   RestaurantAgentError,
+  readAccountingForMember,
   readAdsForMember,
   readChargesForMember,
   readDiscountsForMember,
@@ -473,6 +475,40 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
     } catch (error) {
       if (error instanceof RestaurantAgentError && error.code === PNL_LIVE_OFF_CODE) {
         return ownerError(c, 409, PNL_LIVE_OFF_CODE, error.message);
+      }
+      return ownerFailure(c, error);
+    }
+  });
+  // Accounting Summary: the same query (no comparison) and live switch as P&L. Membership before
+  // the switch.
+  app.get("/api/v1/restaurants/:restaurantId/accounting", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    try {
+      const query = OwnerOverviewQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+        preset: c.req.query("preset"),
+        from: c.req.query("from"),
+        toInclusive: c.req.query("toInclusive"),
+        compare: "off",
+      });
+      const today = options.overviewToday?.();
+      const result = await readAccountingForMember(
+        options.prisma,
+        session.userId,
+        restaurantId,
+        query,
+        {
+          live: (id) => overviewLiveEnabled(options.overviewLiveRestaurants, id),
+          ...(today ? { today } : {}),
+        },
+      );
+      return c.json(result);
+    } catch (error) {
+      if (error instanceof RestaurantAgentError && error.code === ACCOUNTING_LIVE_OFF_CODE) {
+        return ownerError(c, 409, ACCOUNTING_LIVE_OFF_CODE, error.message);
       }
       return ownerFailure(c, error);
     }

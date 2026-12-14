@@ -488,3 +488,48 @@ describe("a cycle with orders but no ad line yet (worked out from daily ad spend
     expect(block.adsEstimatedCycles).toEqual([{ from: PENDING, to: "2026-11-15", ratio: 1.18 }]);
   });
 });
+
+describe("estimatePayouts accounting parts", () => {
+  it("adds food sales, GST and its split, TDS and TCS, exact on settled days and estimated after", () => {
+    const { app, cycles, orders, base } = scenario({});
+    const withParts = orders.map((row) => ({
+      ...row,
+      cvPaise: 8_000,
+      gstCollectedPaise: 400,
+      gstPaid95Paise: 398,
+      gstLeftPaise: 2,
+      tdsPaise: 8,
+      tcsPaise: 1,
+      tdsTcsPaise: 9,
+    }));
+    const range = days("2026-11-06", 7); // 6–8 Nov settled, 9–12 Nov estimated
+    const result = estimatePayouts({
+      apps: [app],
+      outlets: [{ id: "o1", name: "Outlet 1" }],
+      spans: [{ outletId: "o1", platform: app, first: WEEKS[0] ?? "", latest: "2026-12-31" }],
+      base,
+      cycles,
+      orders: withParts,
+      current: range,
+      compare: null,
+      passList: staticPassList(new Map(), STARTING_PASS_TABLE),
+      chargeParts: true,
+      accountingParts: true,
+    });
+    const block = result.blocks.get(app);
+    expect(block?.current.cv).toEqual({ confirmed: 3 * 8_000, estimated: 4 * 8_000 });
+    expect(block?.current.gst_collected?.confirmed).toBe(3 * 400);
+    expect(block?.current.gst_left?.confirmed).toBe(3 * 2);
+    const estimated = block?.current;
+    // Worked-out parts on estimated days keep the split adding up.
+    expect((estimated?.gst_paid_95?.estimated ?? 0) + (estimated?.gst_left?.estimated ?? 0)).toBe(
+      estimated?.gst_collected?.estimated,
+    );
+    expect(block?.passes).toMatchObject({ cv: true, gst_left: true, tds: true });
+  });
+
+  it("leaves the accounting parts out unless asked", () => {
+    const { block } = run({}, days("2026-11-02", 7), null);
+    expect(block.current.cv).toBeUndefined();
+  });
+});

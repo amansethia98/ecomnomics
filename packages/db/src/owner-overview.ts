@@ -4,6 +4,7 @@ import {
   adsPaiseFrom,
   civilDayBounds,
   civilRangeBounds,
+  gstSplitSums,
   indiaCivilDate,
 } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
@@ -81,7 +82,34 @@ type PayoutDaySumRow = {
   fees: number;
   taxes: number;
   tds_tcs: number;
+  cv: number;
+  gst_collected: number;
+  gst_deduction: number;
+  gst_collected_blank: number;
+  tds: number;
+  tcs: number;
 };
+
+/** The Accounting parts of one day's sums; the 9(5) split is the shared gstSplit rule. */
+function accountingDayParts(app: OverviewApp, row: PayoutDaySumRow) {
+  const collected = Number(row.gst_collected);
+  const blank = Number(row.gst_collected_blank);
+  const split = gstSplitSums(app, {
+    collectedPaise: collected,
+    deductionPaise: Number(row.gst_deduction),
+    collectedBlankPaise: blank,
+  });
+  return {
+    cvPaise: Number(row.cv),
+    // Every row's GST counts as collected. Zomato rows with a blank cell are left out of the split
+    // (the reader then marks the range Not available); Swiggy's count as all paid by Swiggy.
+    gstCollectedPaise: collected + blank,
+    gstPaid95Paise: split.paidByAppPaise,
+    gstLeftPaise: split.leftWithYouPaise,
+    tdsPaise: Number(row.tds),
+    tcsPaise: Number(row.tcs),
+  };
+}
 
 function isApp(value: string): value is OverviewApp {
   return value === "zomato" || value === "swiggy";
@@ -278,7 +306,15 @@ export async function loadOverview<T>(
         coalesce(sum("commission_paise"), 0)::float8 AS commission,
         coalesce(sum("platform_fees_paise"), 0)::float8 AS fees,
         coalesce(sum("taxes_paise"), 0)::float8 AS taxes,
-        coalesce(sum(coalesce("tds_paise", 0) + coalesce("tcs_paise", 0)), 0)::float8 AS tds_tcs
+        coalesce(sum(coalesce("tds_paise", 0) + coalesce("tcs_paise", 0)), 0)::float8 AS tds_tcs,
+        coalesce(sum("cv_paise"), 0)::float8 AS cv,
+        coalesce(sum("gst_collected_paise") FILTER (WHERE "gst_deduction_paise" IS NOT NULL), 0)::float8
+          AS gst_collected,
+        coalesce(sum("gst_deduction_paise"), 0)::float8 AS gst_deduction,
+        coalesce(sum("gst_collected_paise") FILTER (WHERE "gst_deduction_paise" IS NULL), 0)::float8
+          AS gst_collected_blank,
+        coalesce(sum("tds_paise"), 0)::float8 AS tds,
+        coalesce(sum("tcs_paise"), 0)::float8 AS tcs
       FROM "payout_orders"
       WHERE "restaurantId" = ${scope.restaurantId}
         AND "spaceId" = ${scope.spaceId}
@@ -356,6 +392,7 @@ export async function loadOverview<T>(
       feesPaise: Number(row.fees),
       taxesPaise: Number(row.taxes),
       tdsTcsPaise: Number(row.tds_tcs),
+      ...accountingDayParts(row.platform as OverviewApp, row),
     }));
   const cycleKey = (row: { outletId: string; platform: string; cycleId: string }) =>
     `${row.outletId}|${row.platform}|${row.cycleId}`;

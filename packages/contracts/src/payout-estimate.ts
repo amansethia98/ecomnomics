@@ -32,13 +32,31 @@ export type PayoutEstimatePart = (typeof PAYOUT_ESTIMATE_PARTS)[number];
  */
 export const PAYOUT_CHARGE_PARTS = ["commission", "fees", "taxes", "tds_tcs"] as const;
 export type PayoutChargePart = (typeof PAYOUT_CHARGE_PARTS)[number];
-export type PayoutAnyPart = PayoutEstimatePart | PayoutChargePart;
+
+/**
+ * The Accounting Summary's parts: food sales after discounts (cv), the customers' GST, how that
+ * GST splits between the app (section 9(5)) and the restaurant (gstSplit in owner-accounting.ts),
+ * and TDS and TCS on their own. Only the Accounting answer carries them.
+ */
+export const PAYOUT_ACCOUNTING_PARTS = [
+  "cv",
+  "gst_collected",
+  "gst_paid_95",
+  "gst_left",
+  "tds",
+  "tcs",
+] as const;
+export type PayoutAccountingPart = (typeof PAYOUT_ACCOUNTING_PARTS)[number];
+export type PayoutAnyPart = PayoutEstimatePart | PayoutChargePart | PayoutAccountingPart;
 
 /** Metrics with a backtest verdict: every additive part plus Payout %. */
 export const PAYOUT_PASS_METRICS = [...PAYOUT_ESTIMATE_PARTS, "payout_pct"] as const;
 /** The charge parts' verdicts (sent on the Charges answer only). */
 export const PAYOUT_CHARGE_PASS_METRICS = PAYOUT_CHARGE_PARTS;
-export type PayoutPassMetric = (typeof PAYOUT_PASS_METRICS)[number] | PayoutChargePart;
+export type PayoutPassMetric =
+  | (typeof PAYOUT_PASS_METRICS)[number]
+  | PayoutChargePart
+  | PayoutAccountingPart;
 
 /**
  * Starting verdicts from the 9 Dec backtest (METRIC-MAP §3). Zomato passes everything;
@@ -47,6 +65,8 @@ export type PayoutPassMetric = (typeof PAYOUT_PASS_METRICS)[number] | PayoutChar
  * Discounts are estimated on the daily report's discount (the "daily-discount base" row of
  * backtest-final.json): Zomato passes, Swiggy fails.
  * Charge parts (9 Dec backtest): Zomato passes all four; Swiggy passes Tax on Fees only.
+ * Accounting parts (14 Dec design): food sales and GST collected follow GST collected (both pass);
+ * the 9(5) split follows "Swiggy GST u/s 9(5)" (Swiggy fails); TDS and TCS follow TDS + TCS.
  */
 export const STARTING_PASS_TABLE: Readonly<
   Record<PayoutEstimateApp, Readonly<Record<PayoutPassMetric, boolean>>>
@@ -64,6 +84,12 @@ export const STARTING_PASS_TABLE: Readonly<
     fees: true,
     taxes: true,
     tds_tcs: true,
+    cv: true,
+    gst_collected: true,
+    gst_paid_95: true,
+    gst_left: true,
+    tds: true,
+    tcs: true,
   },
   swiggy: {
     net_payout: false,
@@ -78,6 +104,12 @@ export const STARTING_PASS_TABLE: Readonly<
     fees: false,
     taxes: true,
     tds_tcs: false,
+    cv: true,
+    gst_collected: true,
+    gst_paid_95: false,
+    gst_left: false,
+    tds: false,
+    tcs: false,
   },
 };
 
@@ -123,6 +155,12 @@ const PartsSchema = z.object({
   fees: SplitSchema.optional(),
   taxes: SplitSchema.optional(),
   tds_tcs: SplitSchema.optional(),
+  cv: SplitSchema.optional(),
+  gst_collected: SplitSchema.optional(),
+  gst_paid_95: SplitSchema.optional(),
+  gst_left: SplitSchema.optional(),
+  tds: SplitSchema.optional(),
+  tcs: SplitSchema.optional(),
 });
 export type PayoutParts = z.infer<typeof PartsSchema>;
 
@@ -184,6 +222,12 @@ export const PayoutEstimateBlockSchema = z.object({
     fees: z.boolean().optional(),
     taxes: z.boolean().optional(),
     tds_tcs: z.boolean().optional(),
+    cv: z.boolean().optional(),
+    gst_collected: z.boolean().optional(),
+    gst_paid_95: z.boolean().optional(),
+    gst_left: z.boolean().optional(),
+    tds: z.boolean().optional(),
+    tcs: z.boolean().optional(),
   }),
   current: PartsSchema,
   /** Comparison days (same count, paired like-for-like). Null when comparison is off or empty. */

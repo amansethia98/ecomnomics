@@ -82,6 +82,7 @@ it("lists the owner screens with a Metrics group", () => {
     "charges",
     "refunds",
     "pnl",
+    "accounting",
     "customers",
     "ads-offers",
     "kitchen",
@@ -388,4 +389,34 @@ it("leaves the old Ads & offers placeholder out of the phone More menu", () => {
     root = null;
     document.body.replaceChildren();
   }
+});
+
+it("shows each outlet's GSTIN box: editable for an owner, read only for staff", () => {
+  const withGstin: OwnerProfile = {
+    ...profile,
+    outlets: profile.outlets.slice(0, 1).map((outlet) => ({ ...outlet, gstin: "22AAAAA0000A1Z5" })),
+    restaurantGstin: null,
+  };
+  const owner = render(
+    <SettingsProfile
+      profile={{ ...withGstin, canEdit: true }}
+      saving={false}
+      onSave={() => undefined}
+    />,
+  );
+  const ownerBox = owner.querySelector<HTMLInputElement>('[data-testid^="gstin-"] input');
+  expect(ownerBox?.value).toBe("22AAAAA0000A1Z5");
+  expect(ownerBox?.readOnly).toBe(false);
+  expect(owner.querySelector('[data-testid="profile-read-only"]')).toBeNull();
+  const staff = render(
+    <SettingsProfile
+      profile={{ ...withGstin, canEdit: false }}
+      saving={false}
+      onSave={() => undefined}
+    />,
+  );
+  const staffBox = staff.querySelector<HTMLInputElement>('[data-testid^="gstin-"] input');
+  expect(staffBox?.value).toBe("22AAAAA0000A1Z5");
+  expect(staffBox?.readOnly).toBe(true);
+  expect(staff.querySelector('[data-testid="profile-read-only"]')).not.toBeNull();
 });

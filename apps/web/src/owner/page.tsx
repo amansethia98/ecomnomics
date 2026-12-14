@@ -16,6 +16,7 @@ import type { OwnerScreenId } from "./frame";
 import { isOwnerScreen, OwnerFrame } from "./frame";
 import { MetricState } from "./marks";
 import "./owner.css";
+import { LiveAccounting } from "./accounting/accounting-live";
 import { LiveAds } from "./ads/ads-live";
 import { LiveCharges } from "./charges/charges-live";
 import { LiveCosts } from "./costs/costs-live";
@@ -149,6 +150,7 @@ export function OwnerPage() {
     Charges: `${base}/charges${keep}`,
     Refunds: `${base}/refunds${keep}`,
     "P&L": `${base}/pnl${keep}`,
+    "Accounting Summary": `${base}/accounting${keep}`,
     Settings: `${base}/settings${keep}`,
   };
   const view = effectiveView(parseOwnerView(params, today), profile);
@@ -211,6 +213,7 @@ export function OwnerPage() {
         screen === "refunds" ||
         screen === "discounts" ||
         screen === "pnl" ||
+        screen === "accounting" ||
         screen === "ads"
       }
     >
@@ -340,6 +343,21 @@ export function OwnerPage() {
           fallback={
             <OverviewChrome links={sidebarLinks} current="P&L">
               <p className="p-8 text-body">{t`P&L figures will appear here once this restaurant's reports are connected.`}</p>
+            </OverviewChrome>
+          }
+        />
+      ) : screen === "accounting" && restaurantId ? (
+        <LiveAccounting
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          pnlLink={`${base}/pnl${keep}`}
+          profileLink={
+            readOnly || profile.canEdit === false ? undefined : `${base}/settings${keep}`
+          }
+          fallback={
+            <OverviewChrome links={sidebarLinks} current="Accounting Summary">
+              <p className="p-8 text-body">{t`Accounting figures will appear here once this restaurant's reports are connected.`}</p>
             </OverviewChrome>
           }
         />

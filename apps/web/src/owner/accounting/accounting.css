@@ -1,0 +1,427 @@
+/* Accounting Summary. The rest is the live CSS and the P&L statement CSS (pnl.css). */
+.owner-dash .acct-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 8px;
+  font-size: 12.5px;
+  color: #47605d;
+  font-weight: 500;
+}
+.owner-dash .acct-meta b {
+  color: #0b1b1a;
+  font-weight: 700;
+}
+.owner-dash .acct-meta span {
+  position: relative;
+}
+.owner-dash .acct-meta span:before {
+  content: "·";
+  position: absolute;
+  left: -9px;
+  color: #9aaeab;
+}
+.owner-dash .acct-meta a {
+  color: #0a7a72;
+  font-weight: 700;
+  text-decoration: none;
+}
+.owner-dash .hd .btn.dl {
+  font-weight: 700;
+  color: #0a7a72;
+}
+.owner-dash .bankp {
+  margin-top: 18px;
+}
+.owner-dash .bank-sum {
+  font-size: 13px;
+  color: #2d4543;
+  margin-top: 6px;
+}
+.owner-dash .bank-sum b {
+  color: #0b1b1a;
+}
+.owner-dash .tblwrap {
+  margin-top: 10px;
+}
+.owner-dash .tbl.bank {
+  width: 100%;
+}
+.owner-dash .tbl.bank td,
+.owner-dash .tbl.bank th {
+  white-space: nowrap;
+}
+.owner-dash .tbl.bank th,
+.owner-dash .tbl.bank td {
+  text-align: left;
+}
+.owner-dash .tbl.bank .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.owner-dash .tbl.bank td.num small {
+  display: block;
+  font-size: 11px;
+  color: #47605d;
+  font-weight: 600;
+}
+.owner-dash .tbl.bank .chk {
+  text-align: right;
+}
+.owner-dash .tbl.bank .ok {
+  color: #0a7a72;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.owner-dash .tbl.bank .amber {
+  color: #8a5a00;
+  font-weight: 700;
+  font-size: 12.5px;
+}
+.owner-dash .tbl.bank .dim {
+  color: #47605d;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.owner-dash .tbl.bank .pill {
+  font-size: 12px;
+}
+@media (max-width: 700px) {
+  .owner-dash .hd-tools {
+    flex-wrap: wrap;
+  }
+  .owner-dash .tbl.bank thead {
+    display: none;
+  }
+  .owner-dash .tbl.bank,
+  .owner-dash .tbl.bank tbody {
+    display: block;
+  }
+  .owner-dash .tbl.bank tr {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 2px 10px;
+    padding: 10px 0;
+    border-top: 1px solid rgb(11 27 26 / 0.07);
+  }
+  .owner-dash .tbl.bank td {
+    display: block;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+  }
+  .owner-dash .tbl.bank td:nth-child(1) {
+    grid-column: 1;
+    font-weight: 700;
+  }
+  .owner-dash .tbl.bank td:nth-child(2) {
+    grid-column: 2;
+    justify-self: start;
+  }
+  .owner-dash .tbl.bank td:nth-child(3) {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    font-size: 12.5px;
+    color: #47605d;
+    align-self: end;
+  }
+  .owner-dash .tbl.bank td:nth-child(3):before {
+    content: "for orders of ";
+  }
+  .owner-dash .tbl.bank td.num {
+    grid-column: 3;
+    grid-row: 1;
+    text-align: right;
+  }
+  .owner-dash .tbl.bank td.chk {
+    grid-column: 3;
+    grid-row: 2;
+    text-align: right;
+  }
+}
+@media (max-width: 360px) {
+  .owner-dash .st-r .c .m {
+    font-size: 12px;
+  }
+  .owner-dash .st-r.tot .c .m {
+    font-size: 12.5px;
+  }
+}
+
+.owner-dash .acct-meta span:first-child:before {
+  content: none;
+}
+.owner-dash .acct-meta b + span:before {
+  content: "·";
+}
+.owner-dash .acct-dl {
+  position: relative;
+}
+.owner-dash .acct-dl-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 230px;
+  background: #fff;
+  border: 1px solid rgb(11 27 26 / 0.12);
+  border-radius: 10px;
+  box-shadow: 0 10px 30px rgb(11 27 26 / 0.12);
+  padding: 6px;
+}
+.owner-dash .acct-dl-menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-weight: 700;
+  font-size: 13px;
+  color: #0b1b1a;
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.owner-dash .acct-dl-menu button:hover,
+.owner-dash .acct-dl-menu button:focus-visible {
+  background: rgb(10 122 114 / 0.08);
+}
+.owner-dash .acct-dl-menu small {
+  display: block;
+  font-weight: 500;
+  font-size: 11.5px;
+  color: #47605d;
+  margin-top: 2px;
+}
+.owner-dash .tbl.bank .bank-outlet {
+  display: block;
+  font-size: 11px;
+  color: #47605d;
+  font-weight: 600;
+  margin-top: 2px;
+}
+.owner-dash .tbl.bank .chk .week-i {
+  margin-left: 4px;
+}
+.owner-dash .st-hd > div:has(.st-ohn) {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+}
+.owner-dash .st-hd .st-ohn {
+  display: block;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #47605d;
+  margin-top: 2px;
+  max-width: 100%;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.owner-dash .acct-links {
+  margin-top: 10px;
+}
+
+/* PDF = this print view: A4 portrait, nothing cut off, no controls. */
+@page {
+  size: A4 portrait;
+  margin: 10mm;
+}
+@media print {
+  html,
+  body {
+    background: #fff;
+  }
+  .owner-dash.acct-page {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+    background: #fff;
+  }
+  .owner-dash.acct-page .app,
+  .owner-dash.acct-page main {
+    background: #fff;
+  }
+  .owner-dash.acct-page *,
+  .owner-dash.acct-page *::before,
+  .owner-dash.acct-page *::after,
+  .owner-dash.acct-page::before,
+  .owner-dash.acct-page::after {
+    background-image: none;
+    box-shadow: none;
+  }
+  .owner-dash.acct-page .st-tbl .st-r .l .i,
+  .owner-dash.acct-page .st-tbl .i,
+  .owner-dash.acct-page .ph .pt .i,
+  .owner-dash.acct-page .grid.g4 .card .i,
+  .owner-dash.acct-page .tbl.bank .i {
+    display: none;
+  }
+  .owner-dash.acct-page .card .sub,
+  .owner-dash.acct-page .card .est-line,
+  .owner-dash.acct-page .card .est-text {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+  .owner-dash.acct-page .app {
+    display: block;
+    min-height: 0;
+  }
+  .owner-dash.acct-page .side,
+  .owner-dash.acct-page .hd-tools,
+  .owner-dash.acct-page .acct-links,
+  .owner-dash.acct-page .seg,
+  .owner-dash.acct-page .owner-live-status,
+  .owner-dash.acct-page .i,
+  .owner-dash.acct-page .week-i,
+  .owner-dash.acct-page .acct-meta a {
+    display: none;
+  }
+  .owner-dash.acct-page main {
+    padding: 0;
+    margin: 0;
+    width: 100%;
+    max-width: none;
+    overflow: visible;
+  }
+  .owner-dash.acct-page .wrap {
+    padding: 0;
+    max-width: none;
+    width: 100%;
+  }
+  .owner-dash.acct-page .hd {
+    display: block;
+    margin: 0 0 6px;
+  }
+  .owner-dash.acct-page .grid.g4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .owner-dash.acct-page .card {
+    break-inside: avoid;
+    box-shadow: none;
+    min-height: 0;
+    padding: 10px;
+  }
+  .owner-dash.acct-page .card .v {
+    font-size: 18px;
+  }
+  .owner-dash.acct-page .panel {
+    box-shadow: none;
+    border: 1px solid rgb(11 27 26 / 0.12);
+    padding: 12px;
+    margin-top: 10px;
+  }
+  .owner-dash.acct-page .st-scroll {
+    overflow: visible;
+  }
+  .owner-dash.acct-page .st-tbl {
+    min-width: 0;
+    width: 100%;
+    font-size: 11.5px;
+  }
+  .owner-dash.acct-page .st-r,
+  .owner-dash.acct-page .st-hd,
+  .owner-dash.acct-page .st-sec {
+    break-inside: avoid;
+  }
+  .owner-dash.acct-page .st-sec {
+    break-after: avoid;
+  }
+  /* A section (heading, rows and its total) stays on one page: "On ads" never ends a page
+     with "Total GST charged to you" alone on the next. */
+  .owner-dash.acct-page .st-section {
+    break-inside: avoid;
+  }
+  .owner-dash.acct-page .st-check,
+  .owner-dash.acct-page .ch-note,
+  .owner-dash.acct-page .st-key {
+    break-inside: avoid;
+  }
+  .owner-dash.acct-page .bankp {
+    break-inside: avoid;
+  }
+  .owner-dash.acct-page .tbl.bank {
+    display: table;
+    font-size: 11.5px;
+  }
+  .owner-dash.acct-page .tbl.bank thead {
+    display: table-header-group;
+  }
+  .owner-dash.acct-page .tbl.bank tbody {
+    display: table-row-group;
+  }
+  .owner-dash.acct-page .tbl.bank tr {
+    display: table-row;
+    break-inside: avoid;
+  }
+  .owner-dash.acct-page .tbl.bank td,
+  .owner-dash.acct-page .tbl.bank th {
+    display: table-cell;
+    padding: 5px 6px;
+  }
+  .owner-dash.acct-page .tbl.bank td:nth-child(3):before {
+    content: none;
+  }
+  .owner-dash.acct-page .tblwrap {
+    overflow: visible;
+  }
+  .owner-dash.acct-page .owner-data-callout {
+    height: auto;
+    break-inside: avoid;
+  }
+}
+
+/* Same line heights as the mock; no comparison chip on this page (one period only). */
+.owner-dash .acct-meta,
+.owner-dash .bank-sum,
+.owner-dash .bankp .ps {
+  line-height: 1.2;
+}
+.owner-dash .tbl.bank th {
+  line-height: 1.2;
+}
+.owner-dash.acct-page .chipsrow [data-chip="compare-space"] {
+  display: none;
+}
+@media (max-width: 700px) {
+  .owner-dash .tbl.bank td {
+    line-height: 1.25;
+  }
+}
+
+.owner-dash .bank-note {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: #47605d;
+  margin: 8px 0 0;
+}
+@media (max-width: 700px) {
+  /* Phone: no separator dots (a wrapped line would start with one); the gap does the job. */
+  .owner-dash .acct-meta {
+    gap: 4px 12px;
+  }
+  .owner-dash .acct-meta span:before,
+  .owner-dash .acct-meta b + span:before {
+    content: none;
+  }
+  /* The empty platform chip keeps its room on desktop only; on a phone it left a gap. */
+  .owner-dash.acct-page .chipsrow .c-off {
+    display: none;
+  }
+}
+/* 361–700px: a second line like "₹10,532 for 1 – 12 Dec" stays on one line (a little tighter type).
+   At 320 it may wrap, as on the P&L page. */
+@media (min-width: 361px) and (max-width: 700px) {
+  .owner-dash.acct-page .st-r .c .s[data-state="not-complete"] {
+    white-space: nowrap;
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
+  .owner-dash.acct-page .st-r:has(.s[data-state="not-complete"]) {
+    gap: 2px 6px;
+  }
+}
