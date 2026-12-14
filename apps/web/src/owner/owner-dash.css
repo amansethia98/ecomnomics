@@ -2805,3 +2805,49 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/*
+ * 1001-1180 px: the sidebar stays, so the content is 770-950 px wide. The 6-card and 5-card rows
+ * fill the width in cards of at least 150 px, and the two app blocks stack, so no figure box is
+ * squeezed below 110 px. 1181 and above is unchanged.
+ */
+@media (min-width: 1001px) and (max-width: 1180px) {
+  .owner-dash .g5,
+  .owner-dash .g6 {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .owner-dash .plats {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 1001-1180 px: the bank card is about 230 px wide, so every payment row takes the two-line layout
+   (date, app and amount; the cycle and reference on the second line) instead of squeezing the cycle
+   text to a letter per line. */
+@media (min-width: 1001px) and (max-width: 1180px) {
+  .owner-dash .po-brow[data-bank-row="zomato"],
+  .owner-dash .po-brow[data-bank-row="swiggy"] {
+    grid-template-columns: 52px auto minmax(0, 1fr);
+    grid-template-areas: "d p a" "c c c";
+    column-gap: 10px;
+    padding: 6px 0;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .d,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .d {
+    grid-area: d;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .pill,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .pill {
+    grid-area: p;
+    justify-self: start;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .a,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .a {
+    grid-area: a;
+    justify-self: end;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .c,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .c {
+    grid-area: c;
+  }
+}
