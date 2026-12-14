@@ -77,7 +77,7 @@ function run(
   });
   const block = result.blocks.get(app);
   if (!block) throw new Error("no block");
-  return { block, droppedDays: result.droppedDays };
+  return { block, droppedDays: result.droppedDays, result };
 }
 
 describe("estimatePayouts (kind H)", () => {
@@ -135,13 +135,41 @@ describe("estimatePayouts (kind H)", () => {
     expect(two.block.current.net_payout.estimated).toBe(7 * (6_000 - 1_180));
   });
 
-  it("stops estimating 21 days after the last actual, and drops those days with their pair", () => {
+  it("stops estimating 21 days after the last actual; the earlier day loses its pair, not the reverse", () => {
     const current = days("2026-11-28", 3); // 20, 21 and 22 days after 8 Nov
     const compare = days("2026-11-02", 3);
-    const { block, droppedDays } = run({}, current, compare);
-    expect(droppedDays).toEqual(["2026-11-30", "2026-11-04"]);
-    expect(block.days).toBe(2);
-    expect(block.previous?.net_payout.confirmed).toBe(2 * (6_000 - 1_180));
+    const { block, result } = run({}, current, compare);
+    expect(result.droppedDays).toEqual(["2026-11-30"]);
+    expect(result.compareDroppedDays).toEqual(["2026-11-04"]);
+    expect(block?.days).toBe(2);
+    expect(block?.previous?.net_payout.confirmed).toBe(2 * (6_000 - 1_180));
+  });
+
+  it("never cuts the current days because the earlier days can't be worked out", () => {
+    // Earlier days before the first payout file: no pair, but every current day still counts.
+    const current = days("2026-11-10", 4);
+    const compare = days("2026-10-01", 4);
+    const { block, result } = run({}, current, compare);
+    expect(result.droppedDays).toEqual([]);
+    expect(result.compareDroppedDays).toEqual(compare);
+    expect(block?.days).toBe(4);
+    expect(block?.previous).toBeNull();
+    expect(block?.matched).toBeNull();
+    const alone = run({}, current, null).block;
+    expect(block?.current.net_payout).toEqual(alone?.current.net_payout);
+  });
+
+  it("works the change out on matched days only when part of the earlier side is missing", () => {
+    const current = days("2026-11-10", 4);
+    const compare = ["2026-10-01", "2026-10-02", "2026-10-06", "2026-10-07"];
+    const { block, result } = run({}, current, compare);
+    expect(block.days).toBe(4);
+    expect(result.compareDroppedDays).toEqual(["2026-10-01", "2026-10-02"]);
+    expect(block.previous).not.toBeNull();
+    // matched is the current side over 12 and 13 Nov only (the days with a usable pair)
+    const twoDays = run({}, current.slice(2), null).block;
+    expect(block.matched?.net_payout).toEqual(twoDays.current.net_payout);
+    expect(block.current.net_payout).toEqual(run({}, current, null).block.current.net_payout);
   });
 
   it("does not estimate days before the first settled day", () => {

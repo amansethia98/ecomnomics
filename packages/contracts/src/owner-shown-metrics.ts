@@ -114,6 +114,10 @@ export type ComparisonRangeResult = {
   droppedDays: string[];
   note: string;
   compareOff: boolean;
+  /** [current day, earlier day] pairs the change is worked out on (set when availableDays is given). */
+  pairs?: Array<[string, string]>;
+  /** True when some current days have no usable earlier day, so the comparison is shorter. */
+  compareCut?: boolean;
 };
 
 /**
@@ -323,6 +327,12 @@ function spanOf(days: readonly string[]): { from: string; to: string } | null {
   return { from: first, to: addIsoDays(last, 1) };
 }
 
+/**
+ * Like-for-like comparison. The chosen period is never cut because of the comparison: it keeps
+ * every day that has data of its own (a day with no data of its own is left out, as before).
+ * Only the comparison side is shortened: an earlier day counts only when it has data and its
+ * paired current day (same position) does too. pairs lists [current, earlier] day pairs.
+ */
 function applyLikeForLike(
   current: { from: string; to: string },
   compare: { from: string; to: string } | null,
@@ -333,49 +343,41 @@ function applyLikeForLike(
   compare: { from: string; to: string } | null;
   droppedDays: string[];
   noEarlier: boolean;
+  pairs: Array<[string, string]> | null;
+  compareCut: boolean;
 } {
   if (!availableDays && !firstDataDay) {
-    return { current, compare, droppedDays: [], noEarlier: false };
+    return { current, compare, droppedDays: [], noEarlier: false, pairs: null, compareCut: false };
   }
   const available = availableDays ? new Set(availableDays) : undefined;
   const curDays = daysBetween(current.from, current.to);
   const cmpDays = compare ? daysBetween(compare.from, compare.to) : [];
-
-  if (compare && cmpDays.length > 0 && firstDataDay && cmpDays.every((day) => day < firstDataDay)) {
-    const keptCurrent = curDays.filter((day) => dayOk(day, available, firstDataDay));
-    return {
-      current: spanOf(keptCurrent) ?? current,
-      compare: null,
-      droppedDays: curDays.filter((day) => !keptCurrent.includes(day)),
-      noEarlier: true,
-    };
-  }
-
-  const keptCurrent: string[] = [];
-  const keptCompare: string[] = [];
   const droppedDays: string[] = [];
-  const limit = Math.max(curDays.length, cmpDays.length);
-  for (let i = 0; i < limit; i++) {
-    const cur = curDays[i];
-    const cmp = cmpDays[i];
-    if (cur && cmp) {
-      const ok = dayOk(cur, available, firstDataDay) && dayOk(cmp, available, firstDataDay);
-      if (ok) {
-        keptCurrent.push(cur);
-        keptCompare.push(cmp);
-      } else {
-        droppedDays.push(cur, cmp);
-      }
-    } else if (cur) {
-      if (dayOk(cur, available, firstDataDay)) keptCurrent.push(cur);
-      else droppedDays.push(cur);
+  const keptCompare: string[] = [];
+  const pairs: Array<[string, string]> = [];
+  let compareCut = false;
+  curDays.forEach((cur, index) => {
+    const curOk = dayOk(cur, available, firstDataDay);
+    if (!curOk) droppedDays.push(cur);
+    const cmp = cmpDays[index];
+    if (!compare || !cmp) return;
+    if (curOk && dayOk(cmp, available, firstDataDay)) {
+      keptCompare.push(cmp);
+      pairs.push([cur, cmp]);
+    } else {
+      droppedDays.push(cmp);
+      compareCut = true;
     }
-  }
+  });
+  // Days before the first stored day have nothing of their own: the chip starts at that day.
+  const ownStart = firstDataDay ? curDays.filter((day) => day >= firstDataDay) : curDays;
   return {
-    current: spanOf(keptCurrent) ?? current,
+    current: spanOf(ownStart) ?? current,
     compare: compare ? spanOf(keptCompare) : null,
     droppedDays,
     noEarlier: Boolean(compare && keptCompare.length === 0),
+    pairs: compare ? pairs : null,
+    compareCut,
   };
 }
 
@@ -439,14 +441,14 @@ function resolvePresetRange(input: ComparisonRangeInput): ComparisonRangeResult 
       droppedDays: adjusted.droppedDays,
       note: "No earlier data to compare",
       compareOff,
+      ...(adjusted.pairs ? { pairs: adjusted.pairs, compareCut: adjusted.compareCut } : {}),
     };
   }
 
   const compareLabel = formatCompareLabel(adjusted.current, adjusted.compare, clamped);
-  const dropNote =
-    adjusted.droppedDays.length > 0
-      ? "Some days are missing on one side, so those days were dropped from both."
-      : "";
+  const dropNote = adjusted.compareCut
+    ? "Some earlier days have no data, so the comparison uses fewer days. The chosen dates are not cut."
+    : "";
   const note = dropNote;
   return {
     current: adjusted.current,
@@ -457,6 +459,7 @@ function resolvePresetRange(input: ComparisonRangeInput): ComparisonRangeResult 
     droppedDays: adjusted.droppedDays,
     note,
     compareOff,
+    ...(adjusted.pairs ? { pairs: adjusted.pairs, compareCut: adjusted.compareCut } : {}),
   };
 }
 

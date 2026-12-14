@@ -325,11 +325,60 @@ describe("comparisonRange preset matrix", () => {
       compare: "on",
       availableDays: days,
     });
-    // 27 Nov and its pair 20 Nov are dropped; outer span stays 25 Nov–1 Dec.
+    // 27 Nov has no data of its own (left out); 20 Nov has none either, so 27 Nov has no pair.
     expect(result.droppedDays).toEqual(expect.arrayContaining(["2026-11-27", "2026-11-20"]));
     expect(result.current).toEqual({ from: "2026-11-25", to: "2026-12-02" });
     expect(result.compare).toEqual({ from: "2026-11-18", to: "2026-11-25" });
-    expect(result.note).toMatch(/dropped/i);
+    expect(result.compareCut).toBe(true);
+    expect(result.note).toMatch(/comparison uses fewer days/i);
+  });
+
+  it("never cuts the chosen period because the earlier side has no data (only the comparison shrinks)", () => {
+    // Data from 15 Aug; Last 90 days to 12 Dec compares with 15 Jun – 13 Sep.
+    const days: string[] = [];
+    for (
+      let d = new Date("2026-08-15T00:00:00Z");
+      d <= new Date("2026-12-12T00:00:00Z");
+      d.setUTCDate(d.getUTCDate() + 1)
+    ) {
+      days.push(d.toISOString().slice(0, 10));
+    }
+    const result = comparisonRange({
+      preset: "last_90",
+      asOf: "2026-12-12",
+      compare: "on",
+      availableDays: days,
+      firstDataDay: "2026-08-15",
+    });
+    expect(result.current).toEqual({ from: "2026-09-14", to: "2026-12-13" });
+    expect(result.currentLabel).toBe("14 Sep – 12 Dec 2026");
+    // Only the earlier side is shortened: 15 Aug – 13 Sep pairs with 14 Nov – 12 Dec.
+    expect(result.compare).toEqual({ from: "2026-08-15", to: "2026-09-14" });
+    expect(result.compareCut).toBe(true);
+    expect(result.pairs?.length).toBe(30);
+    expect(result.pairs?.[0]).toEqual(["2026-11-13", "2026-08-15"]);
+    expect(result.droppedDays.every((day) => day < "2026-09-14")).toBe(true);
+  });
+
+  it("keeps every current day when the earlier month has a gap (Last month)", () => {
+    const days: string[] = [];
+    for (
+      let d = new Date("2026-10-12T00:00:00Z");
+      d <= new Date("2026-11-30T00:00:00Z");
+      d.setUTCDate(d.getUTCDate() + 1)
+    ) {
+      days.push(d.toISOString().slice(0, 10));
+    }
+    const result = comparisonRange({
+      preset: "last_month",
+      asOf: "2026-12-12",
+      compare: "on",
+      availableDays: days,
+    });
+    expect(result.current).toEqual({ from: "2026-11-01", to: "2026-12-01" });
+    expect(result.compare).toEqual({ from: "2026-10-12", to: "2026-10-31" });
+    expect(result.pairs?.length).toBe(19);
+    expect(result.compareLabel).toBe("vs 12 – 30 Oct");
   });
 
   it("says there is no earlier data when the comparison sits before the first data day", () => {

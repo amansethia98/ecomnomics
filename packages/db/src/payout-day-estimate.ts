@@ -111,6 +111,11 @@ export type PayoutEstimateInput = {
   /** Shown days, oldest first. Compare days pair by position; null when comparison is off. */
   current: readonly string[];
   compare: readonly string[] | null;
+  /**
+   * [current day, earlier day] pairs for the change. When absent, compare days pair with current
+   * days by position. The current days are never cut because of a pair.
+   */
+  pairs?: ReadonlyArray<readonly [string, string]>;
   passList: PayoutPassList;
   trailingWeeks?: number;
   minWeeks?: number;
@@ -125,8 +130,10 @@ export type PayoutEstimateInput = {
 
 export type PayoutEstimateResult = {
   blocks: Map<PayoutEstimateApp, PayoutEstimateBlock>;
-  /** Shown days left out of the payout figures (no actual and no estimate possible), with their pairs. */
+  /** Current days left out of the payout figures (no actual and no estimate possible). */
   droppedDays: string[];
+  /** Earlier days that no app could pair with a current day (the comparison is shorter). */
+  compareDroppedDays: string[];
   /** The part of droppedDays that falls before an app's first payout file (nothing is pending there). */
   droppedBeforeFirstFile: string[];
   /** Per app and day for chartDays. A day an included outlet should report but has no value is left out (a gap). */
@@ -635,32 +642,38 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
   const dayOk = (day: string) =>
     models.every((model) => !reportsOn(model, day) || cachedValue(model, day) != null);
 
-  const keptCurrent: string[] = [];
-  const keptCompare: string[] = [];
-  const droppedDays: string[] = [];
+  // The current days keep every day that can be worked out, whatever the comparison holds.
+  const keptCurrent = input.current.filter((day) => dayOk(day));
+  const droppedDays = input.current.filter((day) => !dayOk(day));
+  const keptSet = new Set(keptCurrent);
+  let pairs: Array<readonly [string, string]> = [];
   if (input.compare) {
-    const limit = Math.max(input.current.length, input.compare.length);
-    for (let i = 0; i < limit; i++) {
-      const cur = input.current[i];
-      const cmp = input.compare[i];
-      if (cur && cmp) {
-        if (dayOk(cur) && dayOk(cmp)) {
-          keptCurrent.push(cur);
-          keptCompare.push(cmp);
-        } else droppedDays.push(cur, cmp);
-      } else if (cur) {
-        if (dayOk(cur)) keptCurrent.push(cur);
-        else droppedDays.push(cur);
-      }
+    if (input.pairs) {
+      const compareSet = new Set(input.compare);
+      pairs = input.pairs.filter(([cur, cmp]) => keptSet.has(cur) && compareSet.has(cmp));
+    } else {
+      input.current.forEach((cur, index) => {
+        const cmp = input.compare?.[index];
+        if (cmp && keptSet.has(cur)) pairs.push([cur, cmp]);
+      });
     }
-  } else {
-    for (const day of input.current) (dayOk(day) ? keptCurrent : droppedDays).push(day);
   }
+  // An app counts a pair only when it has figures on both days, so an app missing from one side
+  // (a lagging feed, a day with no file) never compares against a side that holds it.
+  const appDayOk = (app: PayoutEstimateApp, day: string) => {
+    const reporting = models.filter((model) => model.app === app && reportsOn(model, day));
+    return reporting.length > 0 && reporting.every((model) => cachedValue(model, day) != null);
+  };
+  const pairsOf = (app: PayoutEstimateApp) =>
+    pairs.filter(([cur, cmp]) => appDayOk(app, cur) && appDayOk(app, cmp));
+  const pairedCompare = new Set(input.apps.flatMap((app) => pairsOf(app).map(([, cmp]) => cmp)));
+  const compareDroppedDays = (input.compare ?? []).filter((day) => !pairedCompare.has(day));
 
-  const droppedBeforeFirstFile = [...new Set(droppedDays)].filter((day) =>
-    models.some(
-      (model) => reportsOn(model, day) && model.firstSettled != null && day < model.firstSettled,
-    ),
+  const droppedBeforeFirstFile = [...new Set([...droppedDays, ...compareDroppedDays])].filter(
+    (day) =>
+      models.some(
+        (model) => reportsOn(model, day) && model.firstSettled != null && day < model.firstSettled,
+      ),
   );
 
   const blocks = new Map<PayoutEstimateApp, PayoutEstimateBlock>();
@@ -668,6 +681,8 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
     const appModels = models.filter((model) => model.app === app);
     const current = startParts(outParts);
     const previous = startParts(outParts);
+    const matched = startParts(outParts);
+    const appPairs = input.compare ? pairsOf(app) : [];
     const confirmedDays = new Set<string>();
     const estimatedDays = new Set<string>();
     const previousEstimated = new Set<string>();
@@ -723,8 +738,14 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
     );
     if (input.compare) {
       add(
+        matched,
+        appPairs.map(([cur]) => cur),
+        () => {},
+        "current",
+      );
+      add(
         previous,
-        keptCompare,
+        appPairs.map(([, cmp]) => cmp),
         (_model, day, kind) => {
           if (kind === "estimate") previousEstimated.add(day);
         },
@@ -778,9 +799,9 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       passes,
       current: roundParts(current, outParts),
       previous:
-        input.compare && keptCompare.length > 0 && hasFigures
-          ? roundParts(previous, outParts)
-          : null,
+        input.compare && appPairs.length > 0 && hasFigures ? roundParts(previous, outParts) : null,
+      matched:
+        input.compare && appPairs.length > 0 && hasFigures ? roundParts(matched, outParts) : null,
       previousEstimatedDays: previousEstimated.size,
       leftOutOutlets: leftOut.get(app) ?? [],
       ...adCycleFields(appModels, adCycleDays.current, adFlags, Boolean(input.compare)),
@@ -816,5 +837,12 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       });
     }
   }
-  return { blocks, droppedDays, droppedBeforeFirstFile, chartDays, cycleAdCharges };
+  return {
+    blocks,
+    droppedDays,
+    compareDroppedDays,
+    droppedBeforeFirstFile,
+    chartDays,
+    cycleAdCharges,
+  };
 }
