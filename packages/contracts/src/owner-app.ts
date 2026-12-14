@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { GSTIN_SHAPE_MESSAGE, isGstinShape, normaliseGstin } from "./gstin.js";
 import { addIsoDays } from "./metric-dates.js";
 import { weekMonday } from "./ops/format.js";
 import type { OwnerPlatform } from "./owner-metrics.js";
@@ -189,6 +190,8 @@ export interface OwnerOutletProfile {
   id: string;
   name: string;
   city: string;
+  /** The outlet's own GSTIN; null means the restaurant's GSTIN applies. */
+  gstin?: string | null;
   connections: OwnerOutletConnection[];
 }
 
@@ -196,12 +199,23 @@ export interface OwnerProfile {
   restaurant: { id: string; name: string; timezone: string };
   owner: { name: string; email: string; locale: string };
   outlets: OwnerOutletProfile[];
+  /** The restaurant's GSTIN from Licences (read only here): the fallback for outlets without one. */
+  restaurantGstin?: string | null;
 }
+
+/** Blank clears the outlet's own GSTIN (the restaurant's then applies). Shape-checked, not looked up. */
+export const OutletGstinSchema = z
+  .string()
+  .max(40)
+  .nullable()
+  .transform((value) => normaliseGstin(value))
+  .refine((value) => value === null || isGstinShape(value), { message: GSTIN_SHAPE_MESSAGE });
 
 const OutletPatch = z.object({
   id: z.string().trim().min(1).max(200),
   name: z.string().trim().min(1).max(80),
   city: z.string().trim().max(80),
+  gstin: OutletGstinSchema.optional(),
 });
 
 /** Profile fields the owner can change. Platform ids and credentials are not fields. */

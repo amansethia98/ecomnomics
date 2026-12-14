@@ -43,7 +43,10 @@ export function OwnerFilters({
   onCustom,
   onCompare,
   onPlatform,
+  showCompare = true,
 }: {
+  /** Off where the page has one period only (Accounting Summary). */
+  showCompare?: boolean;
   id: string;
   asOf: string;
   showPlatform: boolean;
@@ -162,14 +165,16 @@ export function OwnerFilters({
               </label>
             </div>
           ) : null}
-          <label className="filter-toggle">
-            <input
-              type="checkbox"
-              checked={compare === "on"}
-              onChange={(event) => onCompare(event.target.checked ? "on" : "off")}
-            />{" "}
-            Compare with last period
-          </label>
+          {showCompare ? (
+            <label className="filter-toggle">
+              <input
+                type="checkbox"
+                checked={compare === "on"}
+                onChange={(event) => onCompare(event.target.checked ? "on" : "off")}
+              />{" "}
+              Compare with last period
+            </label>
+          ) : null}
         </div>
       ) : null}
     </div>

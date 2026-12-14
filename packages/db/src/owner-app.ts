@@ -1,5 +1,5 @@
 import type { OwnerProfile, OwnerProfilePatch } from "@rakazo/contracts";
-import { connectionStatus, displayOutletName } from "@rakazo/contracts";
+import { connectionStatus, displayOutletName, normaliseGstin } from "@rakazo/contracts";
 import type { PrismaClient } from "./client.js";
 import { requireRestaurantOwner, requireRestaurantViewer } from "./restaurant-access.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
@@ -44,7 +44,7 @@ async function readProfile(
   restaurantId: string,
   spaceId: string,
 ): Promise<OwnerProfile> {
-  const [user, restaurant, outlets, fetches] = await Promise.all([
+  const [user, restaurant, outlets, fetches, licence] = await Promise.all([
     db.user.findUnique({
       where: { id: userId },
       select: { name: true, email: true, locale: true },
@@ -55,7 +55,14 @@ async function readProfile(
     }),
     db.outlet.findMany({
       where: { restaurantId, spaceId },
-      select: { id: true, name: true, city: true, zomatoResId: true, swiggyRid: true },
+      select: {
+        id: true,
+        name: true,
+        city: true,
+        gstin: true,
+        zomatoResId: true,
+        swiggyRid: true,
+      },
       orderBy: { name: "asc" },
     }),
     db.metricFetch.findMany({
@@ -64,6 +71,7 @@ async function readProfile(
       take: 500,
       select: { outletId: true, platform: true, status: true, observedName: true },
     }),
+    db.ownerLicence.findUnique({ where: { restaurantId }, select: { gstin: true } }),
   ]);
   if (!user || !restaurant) missingRestaurant();
   const latest = new Map<string, string>();
@@ -81,6 +89,7 @@ async function readProfile(
         fetches.find((row) => row.outletId === outlet.id)?.observedName,
       ),
       city: outlet.city,
+      gstin: normaliseGstin(outlet.gstin),
       connections: PLATFORMS.map((platform) => ({
         platform,
         status: connectionStatus({
@@ -89,6 +98,7 @@ async function readProfile(
         }),
       })),
     })),
+    restaurantGstin: normaliseGstin(licence?.gstin),
   };
 }
 
@@ -144,7 +154,12 @@ export async function updateOwnerProfileForMember(
       for (const outlet of patch.outlets ?? []) {
         await tx.outlet.update({
           where: { id: outlet.id },
-          data: { name: outlet.name, city: outlet.city },
+          // Only this outlet's own GSTIN is written; owner_licences is never changed here.
+          data: {
+            name: outlet.name,
+            city: outlet.city,
+            ...(outlet.gstin !== undefined ? { gstin: outlet.gstin } : {}),
+          },
         });
       }
     });

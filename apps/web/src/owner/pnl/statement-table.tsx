@@ -15,7 +15,7 @@ const NA: PnlCell = {
   previousPaise: null,
 };
 
-function ColumnHead({ column }: { column: PnlColumn }) {
+function ColumnHead({ column, note }: { column: PnlColumn; note?: string | null }) {
   if (column.app) {
     const zomato = column.app === "zomato";
     return (
@@ -27,11 +27,21 @@ function ColumnHead({ column }: { column: PnlColumn }) {
   }
   if (column.outletId == null) return <span className="bh">{column.name}</span>;
   return (
-    <span className="st-oh" title={column.name}>
-      {column.name}
-    </span>
+    <>
+      <span className="st-oh" title={column.name}>
+        {column.name}
+      </span>
+      {note ? <small className="st-ohn">{note}</small> : null}
+    </>
   );
 }
+
+/** Words one cell (P&L uses cellFace; other statements pass their own). */
+export type StatementFace<C extends PnlColumn> = (input: {
+  cell: C["rows"][string] | undefined;
+  row: StatementRowDef;
+  column: C;
+}) => CellFace;
 
 function Value({ face, addLink }: { face: CellFace; addLink?: string }) {
   return (
@@ -67,17 +77,25 @@ function Value({ face, addLink }: { face: CellFace; addLink?: string }) {
  * rows (your costs and profit) show one value across the app columns, or each outlet's own.
  * Every state a cell can be in is worded in pnl-model.ts, never here.
  */
-export function StatementTable({
+export function StatementTable<C extends PnlColumn = PnlColumn>({
   columns,
   sections,
   view,
   rangeDays,
   showPrevious,
   actionLink,
+  face,
+  ariaLabel = "Profit and loss statement",
+  columnNote,
 }: {
   /** Where a section's action ("Add in Settings ›") goes. Plain text without it. */
   actionLink?: string;
-  columns: readonly PnlColumn[];
+  /** Words each cell; default is the P&L's cellFace. */
+  face?: StatementFace<C>;
+  ariaLabel?: string;
+  /** A small line under an outlet column's name (Accounting: the outlet's GSTIN). */
+  columnNote?: (column: C) => string | null;
+  columns: readonly C[];
   sections: readonly StatementSectionDef[];
   view: "app" | "outlet";
   rangeDays: number;
@@ -90,7 +108,7 @@ export function StatementTable({
       <div
         className={`st-tbl${wide ? " wide" : ""}`}
         role="table"
-        aria-label="Profit and loss statement"
+        aria-label={ariaLabel}
         data-view={view}
         data-cols={columns.length}
         style={{ "--st-cols": columns.length } as React.CSSProperties}
@@ -99,7 +117,7 @@ export function StatementTable({
           <div role="columnheader">Item</div>
           {columns.map((column) => (
             <div key={column.key} role="columnheader" data-col={column.key}>
-              <ColumnHead column={column} />
+              <ColumnHead column={column} note={columnNote?.(column)} />
             </div>
           ))}
         </div>
@@ -131,6 +149,7 @@ export function StatementTable({
                 rangeDays={rangeDays}
                 showPrevious={showPrevious}
                 costsLink={actionLink}
+                faceOf={face}
               />
             ))}
           </div>
@@ -140,7 +159,7 @@ export function StatementTable({
   );
 }
 
-function Row({
+function Row<C extends PnlColumn>({
   row,
   columns,
   total,
@@ -148,24 +167,28 @@ function Row({
   rangeDays,
   showPrevious,
   costsLink,
+  faceOf,
 }: {
   costsLink?: string;
+  faceOf?: StatementFace<C>;
   row: StatementRowDef;
-  columns: readonly PnlColumn[];
-  total: PnlColumn | undefined;
+  columns: readonly C[];
+  total: C | undefined;
   view: "app" | "outlet";
   rangeDays: number;
   showPrevious: boolean;
 }) {
   const spanned = Boolean(row.span) && view === "app";
-  const face = (column: PnlColumn) =>
-    cellFace({
-      cell: column.rows[row.key] ?? NA,
-      row,
-      column,
-      rangeDays,
-      showPrevious,
-    });
+  const face = (column: C) =>
+    faceOf
+      ? faceOf({ cell: column.rows[row.key] as C["rows"][string] | undefined, row, column })
+      : cellFace({
+          cell: column.rows[row.key] ?? NA,
+          row,
+          column,
+          rangeDays,
+          showPrevious,
+        });
   // A "Not added" cell opens Settings > Your costs on that cost's row.
   const addLink = costsLink ? costsLinkFor(costsLink, row.key) : undefined;
   const className = `st-r${row.indent ? " sub" : ""}${row.total ? " tot" : ""}`;

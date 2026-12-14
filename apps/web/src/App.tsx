@@ -98,6 +98,12 @@ const OwnerPnlPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/pnl/pnl-page").then((module) => module.default))
   : null;
 const OWNER_PNL_PATH = "/owner-pnl";
+const OwnerAccountingPage = PREVIEW_PAGES
+  ? lazyComponent(() =>
+      import("./owner/accounting/accounting-page").then((module) => module.default),
+    )
+  : null;
+const OWNER_ACCOUNTING_PATH = "/owner-accounting";
 const OwnerCostsPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/costs/costs-page").then((module) => module.default))
   : null;
@@ -188,6 +194,10 @@ export function App() {
           ) : OwnerPnlPage && window.location.pathname === OWNER_PNL_PATH ? (
             <Suspense fallback={<PageLoading />}>
               <OwnerPnlPage />
+            </Suspense>
+          ) : OwnerAccountingPage && window.location.pathname === OWNER_ACCOUNTING_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerAccountingPage />
             </Suspense>
           ) : OwnerCostsPage && window.location.pathname === OWNER_COSTS_PATH ? (
             <Suspense fallback={<PageLoading />}>

@@ -7,10 +7,13 @@ import type { ReactNode } from "react";
 export function OwnerPageHeader({
   title,
   subtitle = "Business performance overview",
+  meta,
   children,
 }: {
   title: string;
   subtitle?: string;
+  /** A small line under the subtitle (Accounting: restaurant, apps, outlets, GSTIN, made on). */
+  meta?: ReactNode;
   children?: ReactNode;
 }) {
   return (
@@ -22,6 +25,7 @@ export function OwnerPageHeader({
             {subtitle}
           </div>
         ) : null}
+        {meta}
       </div>
       {children ? <div className="hd-tools">{children}</div> : null}
     </div>

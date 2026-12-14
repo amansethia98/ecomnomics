@@ -154,7 +154,10 @@ it("links Payouts, Discounts, Charges, Refunds and P&L from the sidebar, keeping
   const pnl = items.find((item) => item.textContent === "P&L");
   expect(pnl?.tagName).toBe("A");
   expect(pnl?.getAttribute("href")).toBe("/restaurants/r1/pnl");
-  for (const name of ["Accounting Summary", "Compare"]) {
+  const accounting = items.find((item) => item.textContent === "Accounting Summary");
+  expect(accounting?.tagName).toBe("A");
+  expect(accounting?.getAttribute("href")).toBe("/restaurants/r1/accounting");
+  for (const name of ["Compare"]) {
     expect(items.find((item) => item.textContent === name)?.tagName).toBe("DIV");
   }
 });

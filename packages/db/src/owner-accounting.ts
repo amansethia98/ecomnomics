@@ -115,7 +115,11 @@ export async function readAccounting(
   const nameOf = new Map((loaded.outlets ?? []).map((outlet) => [outlet.id, outlet.name] as const));
   const shownName = (id: string, fallback: string) => nameOf.get(id) ?? fallback;
 
-  const [licence, adsInputs, blankRows, cycleRows] = await Promise.all([
+  const [restaurantRow, licence, adsInputs, blankRows, cycleRows] = await Promise.all([
+    db.restaurant.findFirst({
+      where: { id: scope.restaurantId, spaceId: scope.spaceId },
+      select: { name: true },
+    }),
     db.ownerLicence.findUnique({
       where: { restaurantId: scope.restaurantId },
       select: { gstin: true },
@@ -264,6 +268,7 @@ export async function readAccounting(
   const zomatoBlank = (ids: readonly string[]) => ids.some((id) => (blankBy.get(id) ?? 0) > 0);
 
   const accounting = buildAccounting({
+    restaurantName: restaurantRow?.name ?? "",
     from,
     toInclusive,
     asOf: overview.asOf,

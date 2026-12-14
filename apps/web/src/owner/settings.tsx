@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ConnectionStatus, OwnerProfile } from "@rakazo/contracts";
+import { GSTIN_SHAPE_MESSAGE, isGstinShape, normaliseGstin } from "@rakazo/contracts";
 import { Button, Input, SectionHeading } from "@rakazo/ui-web";
 import { useEffect, useId, useState } from "react";
 import { StatusPill } from "./marks";
@@ -8,7 +9,14 @@ export interface ProfileDraft {
   ownerName: string;
   locale: "en" | "hi";
   restaurantName: string;
-  outlets: { id: string; name: string; city: string }[];
+  /** gstin: the outlet's own; blank means the restaurant's GSTIN (from Licences) applies. */
+  outlets: { id: string; name: string; city: string; gstin: string }[];
+}
+
+/** A GSTIN box is fine when blank or the 15-character shape (spaces and case don't matter). */
+export function gstinError(value: string): string | null {
+  const gstin = normaliseGstin(value);
+  return gstin === null || isGstinShape(gstin) ? null : GSTIN_SHAPE_MESSAGE;
 }
 
 export function draftFromProfile(profile: OwnerProfile): ProfileDraft {
@@ -20,6 +28,7 @@ export function draftFromProfile(profile: OwnerProfile): ProfileDraft {
       id: outlet.id,
       name: outlet.name,
       city: outlet.city,
+      gstin: outlet.gstin ?? "",
     })),
   };
 }
@@ -62,6 +71,14 @@ export function SettingsProfile({
     });
   };
   const dirty = !sameDraft(draft, saved);
+  const badGstin = draft.outlets.some((outlet) => gstinError(outlet.gstin) !== null);
+  const setGstin = (id: string, gstin: string) => {
+    setDraft({
+      ...draft,
+      outlets: draft.outlets.map((outlet) => (outlet.id === id ? { ...outlet, gstin } : outlet)),
+    });
+  };
+  const restaurantGstin = profile.restaurantGstin ?? null;
   useEffect(() => {
     onDirty?.(dirty);
   }, [dirty, onDirty]);
@@ -70,7 +87,14 @@ export function SettingsProfile({
       className="mx-auto flex max-w-3xl flex-col gap-8"
       onSubmit={(event) => {
         event.preventDefault();
-        if (dirty) onSave(draft);
+        if (!dirty || badGstin) return;
+        onSave({
+          ...draft,
+          outlets: draft.outlets.map((outlet) => ({
+            ...outlet,
+            gstin: normaliseGstin(outlet.gstin) ?? "",
+          })),
+        });
       }}
     >
       <section className="flex flex-col gap-4">
@@ -146,6 +170,12 @@ export function SettingsProfile({
                 <p className="text-body-sm text-muted-foreground">
                   {t`Names come from Zomato and Swiggy.`}
                 </p>
+                <GstinBox
+                  outletId={outlet.id}
+                  value={row?.gstin ?? ""}
+                  fallback={restaurantGstin}
+                  onChange={(next) => setGstin(outlet.id, next)}
+                />
                 <div className="flex flex-wrap gap-2">
                   {outlet.connections.map((connection) => (
                     <ConnectionMark
@@ -169,12 +199,58 @@ export function SettingsProfile({
           <Button type="button" variant="outline" disabled={saving} onClick={() => setDraft(saved)}>
             {t`Cancel`}
           </Button>
-          <Button type="submit" disabled={saving}>
+          <Button type="submit" disabled={saving || badGstin}>
             {t`Save changes`}
           </Button>
         </div>
       ) : null}
     </form>
+  );
+}
+
+/**
+ * The outlet's GSTIN (GST is filed per GSTIN). Blank uses the restaurant's GSTIN from Licences,
+ * which is shown as the fallback. Only the shape is checked; nothing is looked up.
+ */
+function GstinBox({
+  outletId,
+  value,
+  fallback,
+  onChange,
+}: {
+  outletId: string;
+  value: string;
+  fallback: string | null;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useLingui();
+  const id = useId();
+  const hintId = useId();
+  const error = gstinError(value);
+  return (
+    <div className="flex max-w-md flex-col gap-1.5 text-body-sm" data-testid={`gstin-${outletId}`}>
+      <label htmlFor={id}>{t`GSTIN`}</label>
+      <Input
+        id={id}
+        value={value}
+        maxLength={20}
+        autoCapitalize="characters"
+        spellCheck={false}
+        placeholder={fallback ?? t`15 letters and numbers`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={hintId}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      <p id={hintId} className={error ? "text-destructive" : "text-muted-foreground"}>
+        {error
+          ? error
+          : normaliseGstin(value)
+            ? t`This outlet's own GSTIN. Shown on the Accounting Summary.`
+            : fallback
+              ? t`Blank: the restaurant's GSTIN ${fallback} (from Licences) is used.`
+              : t`Blank: not added yet. The Accounting Summary shows "GSTIN not added".`}
+      </p>
+    </div>
   );
 }
 

@@ -82,6 +82,7 @@ it("lists the owner screens with a Metrics group", () => {
     "charges",
     "refunds",
     "pnl",
+    "accounting",
     "customers",
     "ads-offers",
     "kitchen",

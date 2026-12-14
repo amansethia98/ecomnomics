@@ -15,11 +15,19 @@
  *   figure only when every app has one.
  */
 import * as z from "zod";
+import { effectiveGstin } from "./gstin.js";
 import { addIsoDays } from "./metric-dates.js";
 import { largestRemainderRupees } from "./owner-desk.js";
 import { OverviewDataSchema } from "./owner-overview.js";
 import { PnlCellSchema, PnlColumnSchema } from "./owner-pnl.js";
 import type { PayoutEstimateBlock, PayoutParts } from "./payout-estimate.js";
+
+export {
+  effectiveGstin,
+  GSTIN_SHAPE_MESSAGE,
+  isGstinShape,
+  normaliseGstin,
+} from "./gstin.js";
 
 const IsoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, { error: "Use a date as YYYY-MM-DD." });
 const App = z.enum(["zomato", "swiggy"]);
@@ -101,33 +109,7 @@ export function gstSplitSums(
 // ---------------------------------------------------------------------------------------------
 // (c) GSTIN: shape only, per outlet with the restaurant's as the fallback.
 
-const GSTIN_SHAPE = /^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/;
-
 /** Capitals, no spaces. Blank is null (cleared). */
-export function normaliseGstin(value: string | null | undefined): string | null {
-  const text = (value ?? "").replace(/\s+/g, "").toUpperCase();
-  return text === "" ? null : text;
-}
-
-/** 15 characters: 2 digits, 5 letters, 4 digits, a letter, a letter or digit, Z, a letter or digit. */
-export function isGstinShape(value: string): boolean {
-  return GSTIN_SHAPE.test(value);
-}
-
-export const GSTIN_SHAPE_MESSAGE =
-  "A GSTIN has 15 letters and numbers, like 22AAAAA0000A1Z5. Check it.";
-
-/** The GSTIN an outlet files under: its own, else the restaurant's. */
-export function effectiveGstin(
-  outletGstin: string | null | undefined,
-  restaurantGstin: string | null | undefined,
-): { gstin: string | null; source: "outlet" | "restaurant" | null } {
-  const own = normaliseGstin(outletGstin);
-  if (own) return { gstin: own, source: "outlet" };
-  const fallback = normaliseGstin(restaurantGstin);
-  if (fallback) return { gstin: fallback, source: "restaurant" };
-  return { gstin: null, source: null };
-}
 
 // ---------------------------------------------------------------------------------------------
 // The statement rows
@@ -380,6 +362,8 @@ export const AccountingBlockSchema = z.object({
   monthSuggestion: z.object({ from: IsoDate, toInclusive: IsoDate, label: z.string() }).nullable(),
   /** The day the answer was made (IST). */
   madeOn: IsoDate,
+  /** For the page's top line and the download. */
+  restaurantName: z.string(),
   byOutlet: z.object({ columns: z.array(AccountingColumnSchema) }).nullable(),
 });
 export type AccountingBlock = z.infer<typeof AccountingBlockSchema>;
@@ -414,6 +398,7 @@ export type AccountingPaymentInput = {
 };
 
 export type AccountingBuildInput = {
+  restaurantName?: string;
   from: string;
   toInclusive: string;
   /** The newest daily-report day (Overview's asOf), for the month suggestion. */
@@ -815,6 +800,7 @@ export function buildAccounting(input: AccountingBuildInput): AccountingBlock {
     gstins: [...input.gstins],
     monthSuggestion,
     madeOn: input.today,
+    restaurantName: input.restaurantName ?? "",
     byOutlet,
   };
 }

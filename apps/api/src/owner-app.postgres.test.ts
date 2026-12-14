@@ -155,6 +155,7 @@ describePostgres("owner profile read (PostgreSQL)", () => {
         id: outletA,
         name: "Indiranagar",
         city: "Bengaluru",
+        gstin: null,
         connections: [
           { platform: "zomato", status: "connected" },
           { platform: "swiggy", status: "login_needs_attention" },
@@ -162,6 +163,7 @@ describePostgres("owner profile read (PostgreSQL)", () => {
       },
     ]);
     expect(body.owner).toMatchObject({ name: "Ravi Kumar" });
+    expect(body.restaurantGstin).toBeNull();
   });
 
   it("hides the restaurant from another tenant", async () => {
@@ -206,5 +208,95 @@ describePostgres("owner profile read (PostgreSQL)", () => {
     const body = await response.json();
     expect(body.restaurant.name).toBe("Kesar Kitchen demo");
     expect(body.outlets[0].connections[1].status).toBe("login_needs_attention");
+  });
+
+  it("saves an outlet's own GSTIN, shows the restaurant's as the fallback, and leaves Licences alone", async () => {
+    await runAsSystem("owner licence fixture", () =>
+      ownerDb.ownerLicence.create({
+        data: {
+          restaurantId: restaurantA,
+          spaceId: ids.a.space,
+          reference: "LIC-TEST-1",
+          expiresOn: new Date("2027-03-31T00:00:00.000Z"),
+          gstin: "22AAAAA0000A1Z5",
+        },
+      }),
+    );
+    const before = await readOwnerProfileForMember(db, ids.a.user, restaurantA);
+    expect(before.restaurantGstin).toBe("22AAAAA0000A1Z5");
+    const response = await routes.request(`/api/v1/restaurants/${restaurantA}/profile`, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${ids.a.user}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        outlets: [
+          { id: outletA, name: "Indiranagar", city: "Bengaluru", gstin: "22aaaaa0001a1z5" },
+        ],
+      }),
+    });
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.outlets[0].gstin).toBe("22AAAAA0001A1Z5");
+    const licence = await runAsSystem("owner licence read", () =>
+      ownerDb.ownerLicence.findUnique({ where: { restaurantId: restaurantA } }),
+    );
+    expect(licence?.gstin).toBe("22AAAAA0000A1Z5");
+    expect(licence?.reference).toBe("LIC-TEST-1");
+    expect(licence?.expiresOn?.toISOString().slice(0, 10)).toBe("2027-03-31");
+
+    const cleared = await routes.request(`/api/v1/restaurants/${restaurantA}/profile`, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${ids.a.user}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        outlets: [{ id: outletA, name: "Indiranagar", city: "Bengaluru", gstin: "" }],
+      }),
+    });
+    expect((await cleared.json()).outlets[0].gstin).toBeNull();
+  });
+
+  it("refuses a GSTIN that is not the 15-character shape", async () => {
+    const response = await routes.request(`/api/v1/restaurants/${restaurantA}/profile`, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${ids.a.user}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        outlets: [{ id: outletA, name: "Indiranagar", city: "Bengaluru", gstin: "22AAAAA0000A1Z" }],
+      }),
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it("Accounting Summary: membership before the live switch", async () => {
+    const stranger = await routes.request(`/api/v1/restaurants/${restaurantA}/accounting`, {
+      headers: { authorization: `Bearer ${ids.b.user}` },
+    });
+    expect(stranger.status).toBe(404);
+    const off = await routes.request(`/api/v1/restaurants/${restaurantA}/accounting`, {
+      headers: { authorization: `Bearer ${ids.a.user}` },
+    });
+    expect(off.status).toBe(409);
+    expect((await off.json()).code).toBe("accounting_live_off");
+    const live = restaurantOwnerRoutes({
+      prisma: db,
+      overviewLiveRestaurants: restaurantA,
+      overviewToday: () => "2026-12-14",
+      getSession: async (headers) => {
+        const token = headers.get("authorization")?.replace("Bearer ", "");
+        return token === ids.a.user ? { userId: token } : null;
+      },
+    });
+    const response = await live.request(
+      `/api/v1/restaurants/${restaurantA}/accounting?preset=last_month`,
+      { headers: { authorization: `Bearer ${ids.a.user}` } },
+    );
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.accounting.from).toMatch(/^2026-1[12]-01$/);
+    expect(body.accounting.payments).toEqual([]);
+    expect(body.accounting.gstins).toEqual([
+      expect.objectContaining({
+        outletId: outletA,
+        gstin: "22AAAAA0000A1Z5",
+        source: "restaurant",
+      }),
+    ]);
   });
 });
