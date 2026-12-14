@@ -361,6 +361,8 @@ export function AdsScreen({
   }, [onQuery, preset, custom, compare, platform, outletIds, shownGrain]);
 
   const compareOff = compare === "off" || range.compareOff;
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const noEarlier = range.compareLabel === "No earlier data to compare";
   const compareWindow = !compareOff && !noEarlier && cmp ? cmp : null;
   const end = cur.toInclusive;
@@ -384,6 +386,9 @@ export function AdsScreen({
   const nowCards = adsCardValues({ zomato: z?.current, swiggy: s?.current });
   const beforeCards = compareWindow
     ? adsCardValues({ zomato: z?.previous, swiggy: s?.previous })
+    : null;
+  const matchedCards = compareWindow
+    ? adsCardValues({ zomato: z?.matched, swiggy: s?.matched })
     : null;
 
   // The days the cards use: with compare on, like for like can drop days at the start (or holes).
@@ -592,7 +597,7 @@ export function AdsScreen({
     if (!compareWindow || appsWithDays.length === 0) return undefined;
     const pieces = appsWithDays.map((app) => {
       const item = perApp.get(app);
-      const now = item?.current;
+      const now = item?.matched;
       const before = item?.previous;
       if (!now?.first || !now.last || !before?.first || !before.last) return "";
       return (
@@ -634,13 +639,19 @@ export function AdsScreen({
     nyi: boolean;
     value: number | null;
     previous: number | null;
+    matched?: number | null;
     good: "up" | "down" | "neutral";
     sub: string | null;
   };
   const zNow = z?.current;
   const sNow = s?.current;
   const cards: Card[] = ADS_CARD_KEYS.map((key) => {
-    const base = { key, nyi: false, previous: beforeCards ? beforeCards[key] : null };
+    const base = {
+      key,
+      nyi: false,
+      previous: beforeCards ? beforeCards[key] : null,
+      matched: matchedCards ? matchedCards[key] : null,
+    };
     if (key === "spend") {
       if (scope === "swiggy") {
         const value = charges.whole ? charges.paise : null;
@@ -650,6 +661,7 @@ export function AdsScreen({
           nyi: value == null,
           value,
           previous: value != null && chargesBefore?.whole ? chargesBefore.paise : null,
+          matched: null,
           good: "neutral",
           sub:
             charges.days === 0
@@ -795,8 +807,16 @@ export function AdsScreen({
         ? t`Zomato ads cost ${spendText} before GST and Zomato credits them with ${salesText} of sales, about ₹${aboutNow(zRet)} for every ₹1 spent (it was ₹${aboutBefore(before)} before).`
         : t`Zomato ads cost ${spendText} before GST and Zomato credits them with ${salesText} of sales, about ₹${aboutNow(zRet)} for every ₹1 spent.`,
     );
-    const spendChange = changeParts(zNow.sums.spend, z?.previous?.sums.spend ?? null);
-    const salesChange = changeParts(zNow.sums.adSales, z?.previous?.sums.adSales ?? null);
+    const spendChange = changeParts(
+      zNow.sums.spend,
+      z?.previous?.sums.spend ?? null,
+      z?.matched?.sums.spend,
+    );
+    const salesChange = changeParts(
+      zNow.sums.adSales,
+      z?.previous?.sums.adSales ?? null,
+      z?.matched?.sums.adSales,
+    );
     if (spendChange?.change != null && salesChange?.change != null) {
       const word = (change: number) => (change < 0 ? t`fell` : t`rose`);
       plain.push(
@@ -889,8 +909,8 @@ export function AdsScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={scopedNow.platformLabel}
@@ -925,6 +945,7 @@ export function AdsScreen({
                   nyi={card.nyi}
                   value={card.value}
                   previous={card.previous}
+                  matched={card.matched}
                   good={card.good}
                   sub={card.sub}
                   selected={selected === card.key}
@@ -1142,6 +1163,7 @@ function AdsCardView({
   nyi,
   value,
   previous,
+  matched,
   good,
   sub,
   selected,
@@ -1156,6 +1178,7 @@ function AdsCardView({
   nyi: boolean;
   value: number | null;
   previous: number | null;
+  matched?: number | null;
   good: "up" | "down" | "neutral";
   sub: string | null;
   selected: boolean;
@@ -1164,7 +1187,7 @@ function AdsCardView({
   onSelect: () => void;
 }) {
   const { t } = useLingui();
-  const parts = changeParts(value, previous);
+  const parts = changeParts(value, previous, matched);
   const tone = toneOf(parts?.change ?? null, good);
   const changeLine =
     value == null ? null : !compareOff && !noEarlier && parts ? (
@@ -1308,6 +1331,8 @@ function ZomatoColumn({
   if (!totals || totals.used.length === 0) return <NoDays app="zomato" latest={latest} />;
   const now = totals.current;
   const before = totals.previous;
+  // The change compares only the paired days; the figures cover every chosen day.
+  const base = totals.matched ?? now;
   const ratio = (item: AdsTotals | null, key: keyof AdsTotals["pairs"]) =>
     item ? adsRatio(item.pairs[key]) : null;
   const share = (item: AdsTotals | null) =>
@@ -1331,7 +1356,7 @@ function ZomatoColumn({
       <div className="ch-top">
         <span className="ch-big">{rupees(now.sums.spend)}</span>
         <span className="ch-sub" style={{ margin: 0 }}>
-          <Change value={now.sums.spend} previous={before?.sums.spend ?? null} good="neutral" />
+          <Change value={base.sums.spend} previous={before?.sums.spend ?? null} good="neutral" />
         </span>
       </div>
       <div className="ch-sub">
@@ -1345,7 +1370,7 @@ function ZomatoColumn({
           info={t`Sales on orders Zomato says came from your ads (someone saw or opened your ad first). It is Zomato's count, not extra sales ads created.`}
           value={rupees(now.sums.adSales)}
         >
-          <Change value={now.sums.adSales} previous={before?.sums.adSales ?? null} good="up" />
+          <Change value={base.sums.adSales} previous={before?.sums.adSales ?? null} good="up" />
         </Row>
         <Row
           id="ad_orders"
@@ -1354,7 +1379,7 @@ function ZomatoColumn({
           value={t`${count(now.sums.adOrders)} of ${count(now.ordersWith.adOrders)}`}
           share={pct(share(now))}
         >
-          <Change value={share(now)} previous={share(before)} good="up" />
+          <Change value={share(base)} previous={share(before)} good="up" />
         </Row>
         <Row
           id="ad_return"
@@ -1362,7 +1387,7 @@ function ZomatoColumn({
           info={t`Sales from ads divided by ad spend for the same days, rebuilt from the totals, never averaged.`}
           value={timesText(ratio(now, "ret"))}
         >
-          <Change value={ratio(now, "ret")} previous={ratio(before, "ret")} good="up" />
+          <Change value={ratio(base, "ret")} previous={ratio(before, "ret")} good="up" />
         </Row>
         <Row
           id="cost_per_order"
@@ -1371,7 +1396,7 @@ function ZomatoColumn({
           value={rupees(ratio(now, "costPerOrder"))}
         >
           <Change
-            value={ratio(now, "costPerOrder")}
+            value={ratio(base, "costPerOrder")}
             previous={ratio(before, "costPerOrder")}
             good="down"
           />
@@ -1382,7 +1407,7 @@ function ZomatoColumn({
           info={t`Ad spend divided by all Zomato sales, times 100.`}
           value={rupees2(per100(now) == null ? null : (per100(now) ?? 0) * 100)}
         >
-          <Change value={per100(now)} previous={per100(before)} good="down" />
+          <Change value={per100(base)} previous={per100(before)} good="down" />
         </Row>
         <Row
           id="with_gst"
@@ -1391,7 +1416,7 @@ function ZomatoColumn({
           value={rupees(now.sums.spend == null ? null : now.sums.spend * (1 + ADS_GST_RATE))}
         >
           <Change
-            value={now.sums.spend == null ? null : now.sums.spend * (1 + ADS_GST_RATE)}
+            value={base.sums.spend == null ? null : base.sums.spend * (1 + ADS_GST_RATE)}
             previous={before?.sums.spend == null ? null : before.sums.spend * (1 + ADS_GST_RATE)}
             good="neutral"
           />
@@ -1410,7 +1435,7 @@ function ZomatoColumn({
           info={t`Ad spend divided by the days with any ad spend.`}
           value={rupees(perAdDay(now))}
         >
-          <Change value={perAdDay(now)} previous={perAdDay(before)} good="neutral" />
+          <Change value={perAdDay(base)} previous={perAdDay(before)} good="neutral" />
         </Row>
         <Row
           id="ad_day_sales"
@@ -1419,7 +1444,7 @@ function ZomatoColumn({
           value={rupees(now.adDaySales)}
           share={t`${now.adDays} of ${spendDays} days`}
         >
-          <Change value={now.adDaySales} previous={before?.adDaySales ?? null} good="up" />
+          <Change value={base.adDaySales} previous={before?.adDaySales ?? null} good="up" />
         </Row>
         <Row
           id="lift"
@@ -1481,6 +1506,8 @@ function SwiggyColumn({
     );
   const now = totals.current;
   const before = totals.previous;
+  // The change compares only the paired days; the figures cover every chosen day.
+  const base = totals.matched ?? now;
   const share = (item: AdsTotals | null) =>
     item && item.sums.adOrders != null && item.ordersWith.adOrders > 0
       ? (item.sums.adOrders / item.ordersWith.adOrders) * 100
@@ -1523,7 +1550,7 @@ function SwiggyColumn({
           info={t`Sales on orders Swiggy says came from your ad-click ads.`}
           value={rupees(now.sums.adSales)}
         >
-          <Change value={now.sums.adSales} previous={before?.sums.adSales ?? null} good="up" />
+          <Change value={base.sums.adSales} previous={before?.sums.adSales ?? null} good="up" />
         </Row>
         <Row
           id="cpc_orders"
@@ -1532,7 +1559,7 @@ function SwiggyColumn({
           value={t`${count(now.sums.adOrders)} of ${count(now.ordersWith.adOrders)}`}
           share={pct(share(now))}
         >
-          <Change value={share(now)} previous={share(before)} good="up" />
+          <Change value={share(base)} previous={share(before)} good="up" />
         </Row>
         <Row
           id="swiggy_return"
@@ -1556,7 +1583,7 @@ function SwiggyColumn({
           info={t`Ad-click sales divided by ad-click orders.`}
           value={rupees(avgSale(now))}
         >
-          <Change value={avgSale(now)} previous={avgSale(before)} good="up" />
+          <Change value={avgSale(base)} previous={avgSale(before)} good="up" />
         </Row>
         <Row
           id="menu_visits"
@@ -1564,7 +1591,7 @@ function SwiggyColumn({
           info={t`Times people opened your menu from an ad-click ad.`}
           value={count(now.sums.menuOpens)}
         >
-          <Change value={now.sums.menuOpens} previous={before?.sums.menuOpens ?? null} good="up" />
+          <Change value={base.sums.menuOpens} previous={before?.sums.menuOpens ?? null} good="up" />
         </Row>
         <Row
           id="cba"

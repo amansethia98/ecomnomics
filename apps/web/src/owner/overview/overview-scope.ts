@@ -55,7 +55,13 @@ function payoutCardFrom(
   if (!metric || !blocks.some((block) => block.payoutEstimate)) return null;
   const result = payoutCard(metric, blocks, { shown: true });
   const { empty: _empty, waiting: _waiting, ...rest } = template;
-  return { ...rest, value: result.value, previous: result.previous, estimate: result.estimate };
+  return {
+    ...rest,
+    value: result.value,
+    previous: result.previous,
+    ...(result.matched !== undefined ? { matched: result.matched } : {}),
+    estimate: result.estimate,
+  };
 }
 
 /**
@@ -76,6 +82,7 @@ function adSpendFrom(
     tooltip: names.tooltip,
     value: result.value,
     previous: result.previous,
+    ...(result.matched !== undefined ? { matched: result.matched } : {}),
     ...(result.estimate ? { estimate: result.estimate } : {}),
   };
 }
@@ -196,6 +203,13 @@ function scalePlatform(block: PlatformBlock, num: number, den: number): Platform
     grossSalesPaise,
     payoutPct: payoutPct(netPayoutPaise, grossSalesPaise) ?? 0,
     previous,
+    ...(block.matched
+      ? {
+          matched: Object.fromEntries(
+            Object.entries(block.matched).map(([key, value]) => [key, scale(value, num, den)]),
+          ) as typeof block.matched,
+        }
+      : {}),
     ...(block.payoutEstimate
       ? {
           payoutEstimate: {
@@ -204,6 +218,9 @@ function scalePlatform(block: PlatformBlock, num: number, den: number): Platform
             previous: block.payoutEstimate.previous
               ? scaleParts(block.payoutEstimate.previous, num, den)
               : null,
+            ...(block.payoutEstimate.matched
+              ? { matched: scaleParts(block.payoutEstimate.matched, num, den) }
+              : {}),
           },
         }
       : {}),
@@ -227,6 +244,18 @@ function sumPrev(blocks: readonly PlatformBlock[], key: keyof PlatformBlock["pre
   return blocks.reduce((total, block) => total + addShown(key, block.previous[key]), 0);
 }
 
+/** Compare on: the current figure over only the paired days (the change % base). */
+function sumMatched(
+  blocks: readonly PlatformBlock[],
+  key: keyof PlatformBlock["previous"],
+): number | null {
+  if (!blocks.some((block) => block.matched)) return null;
+  return blocks.reduce(
+    (total, block) => total + (block.matched ? addShown(key, block.matched[key]) : 0),
+    0,
+  );
+}
+
 function cardsFromPlatforms(
   templates: readonly OverviewCard[],
   blocks: readonly PlatformBlock[],
@@ -240,27 +269,47 @@ function cardsFromPlatforms(
   const ordersPrev = sumPrev(blocks, "orders");
   const net = sum(blocks, "netPayoutPaise");
   const netPrev = sumPrev(blocks, "netPayoutPaise");
-  const values: Record<string, { value: number | null; previous: number | null }> = {
-    sales: { value: sales, previous: salesPrev },
-    orders: { value: orders, previous: ordersPrev },
-    aov: { value: aovPaise(sales, orders), previous: aovPaise(salesPrev, ordersPrev) },
-    net_payout: { value: net, previous: netPrev },
+  const m = (key: keyof PlatformBlock["previous"]) => sumMatched(blocks, key);
+  const salesM = m("salesPaise");
+  const ordersM = m("orders");
+  const netM = m("netPayoutPaise");
+  const grossM = m("grossSalesPaise");
+  const values: Record<
+    string,
+    { value: number | null; previous: number | null; matched: number | null }
+  > = {
+    sales: { value: sales, previous: salesPrev, matched: salesM },
+    orders: { value: orders, previous: ordersPrev, matched: ordersM },
+    aov: {
+      value: aovPaise(sales, orders),
+      previous: aovPaise(salesPrev, ordersPrev),
+      matched: salesM == null || ordersM == null ? null : aovPaise(salesM, ordersM),
+    },
+    net_payout: { value: net, previous: netPrev, matched: netM },
     platform_charges: {
       value: sum(blocks, "chargesPaise"),
       previous: sumPrev(blocks, "chargesPaise"),
+      matched: m("chargesPaise"),
     },
     discounts: {
       value: sum(blocks, "discountsPaise"),
       previous: sumPrev(blocks, "discountsPaise"),
+      matched: m("discountsPaise"),
     },
-    refunds: { value: sum(blocks, "refundsPaise"), previous: sumPrev(blocks, "refundsPaise") },
+    refunds: {
+      value: sum(blocks, "refundsPaise"),
+      previous: sumPrev(blocks, "refundsPaise"),
+      matched: m("refundsPaise"),
+    },
     cancelled_payout: {
       value: sum(blocks, "cancelledPayoutPaise"),
       previous: sumPrev(blocks, "cancelledPayoutPaise"),
+      matched: m("cancelledPayoutPaise"),
     },
     payout_pct: {
       value: payoutPct(net, sum(blocks, "grossSalesPaise")),
       previous: payoutPct(netPrev, sumPrev(blocks, "grossSalesPaise")),
+      matched: netM == null || grossM == null ? null : payoutPct(netM, grossM),
     },
   };
   return templates.map((card) => {
@@ -274,7 +323,9 @@ function cardsFromPlatforms(
     if (payout) return payout;
     if (card.empty) return card;
     const next = values[card.key];
-    return next ? { ...card, value: next.value, previous: next.previous } : card;
+    return next
+      ? { ...card, value: next.value, previous: next.previous, matched: next.matched }
+      : card;
   });
 }
 
@@ -305,7 +356,12 @@ function liveCardsFromPlatforms(
         return { ...template, value: null, previous: null, empty: "no-payout", waiting: true };
       }
       const { empty: _empty, ...rest } = template;
-      return { ...rest, value: fromWeek.value, previous: fromWeek.previous };
+      return {
+        ...rest,
+        value: fromWeek.value,
+        previous: fromWeek.previous,
+        matched: fromWeek.matched ?? null,
+      };
     }
     // Nothing to show yet (e.g. the app just switched and its figures are still loading): a
     // plain dash, never the old figures' "Not in yet" or estimate line.

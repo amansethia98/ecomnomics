@@ -36,8 +36,8 @@ import {
 import { InfoTooltip } from "../overview/info-tooltip";
 import type { PlatformBlock } from "../overview/overview-model";
 import {
+  cardChangePct,
   changeArrow,
-  changePct,
   formatChangePct,
   lastUpdatedLabel,
   OVERVIEW_PRESET_LABELS,
@@ -176,6 +176,8 @@ export function PayoutsScreen({
     platforms.map((block) => block.platform),
   );
   const compareOff = compare === "off" || range.compareOff;
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const noEarlier = range.compareLabel === "No earlier data to compare";
   const lit = new Set(CARD_STEPS[selected]);
   const multiOutlet = data.outlets.length > 1;
@@ -238,8 +240,8 @@ export function PayoutsScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={scopedNow.platformLabel}
@@ -453,7 +455,7 @@ export function PayoutsScreen({
 }
 
 function changeText(card: PayoutsCard): { pct: number | null; text: string | null } {
-  const pct = changePct(card.value, card.previous);
+  const pct = cardChangePct(card);
   return { pct, text: formatChangePct(pct) };
 }
 

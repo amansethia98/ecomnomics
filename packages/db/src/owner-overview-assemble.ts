@@ -426,7 +426,7 @@ export function overviewPoints(
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-type DailySums = {
+export type DailySums = {
   sales: number | null;
   orders: number | null;
   ads: number | null;
@@ -453,6 +453,53 @@ export function sumDaily(
     else if (fact.key === OVERVIEW_DISCOUNT_KEY) sums.discounts = addTo(sums.discounts, fact.value);
   }
   return sums;
+}
+
+/** Σ of several DailySums; a figure stays null only when every part is null. */
+export function addDailySums(list: readonly DailySums[]): DailySums {
+  const out: DailySums = { sales: null, orders: null, ads: null, discounts: null };
+  for (const item of list) {
+    for (const k of ["sales", "orders", "ads", "discounts"] as const) {
+      const v = item[k];
+      if (v != null) out[k] = (out[k] ?? 0) + v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Like-for-like per app: a [current, earlier] pair counts for an app only when that app has a
+ * delivered-orders row on both days for every outlet that should report then. An app missing
+ * from one side is left out of the change on those days, never mixed in.
+ */
+export function appDayPairs(
+  pairs: ReadonlyArray<readonly [string, string]>,
+  facts: readonly OverviewDailyFact[],
+  spans: readonly OverviewFeedSpan[],
+  apps: readonly OverviewApp[],
+): {
+  appPairs: Map<OverviewApp, Array<readonly [string, string]>>;
+  appHasDay: (app: OverviewApp, day: string) => boolean;
+} {
+  const hasRow = new Set<string>();
+  for (const fact of facts) {
+    if (fact.key === OVERVIEW_ORDERS_KEY && fact.value != null) {
+      hasRow.add(`${fact.outletId}|${fact.platform}|${fact.date}`);
+    }
+  }
+  const appHasDay = (app: OverviewApp, day: string) => {
+    const due = spans.filter(
+      (span) => span.platform === app && span.first <= day && day <= span.latest,
+    );
+    return due.length > 0 && due.every((span) => hasRow.has(`${span.outletId}|${app}|${day}`));
+  };
+  const appPairs = new Map(
+    apps.map((app) => [
+      app,
+      pairs.filter(([cur, cmp]) => appHasDay(app, cur) && appHasDay(app, cmp)),
+    ]),
+  );
+  return { appPairs, appHasDay };
 }
 
 export type PaidWeek = {
@@ -720,36 +767,10 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   const pairs = compareOn
     ? (range.pairs ?? []).filter(([cur, cmp]) => currentDays.has(cur) && compareDays.has(cmp))
     : [];
-  const hasRow = new Set<string>();
-  for (const fact of facts) {
-    if (fact.key === OVERVIEW_ORDERS_KEY && fact.value != null) {
-      hasRow.add(`${fact.outletId}|${fact.platform}|${fact.date}`);
-    }
-  }
-  const appHasDay = (app: OverviewApp, day: string) => {
-    const due = spans.filter(
-      (span) => span.platform === app && span.first <= day && day <= span.latest,
-    );
-    return due.length > 0 && due.every((span) => hasRow.has(`${span.outletId}|${app}|${day}`));
-  };
-  const appPairs = new Map(
-    allApps.map((app) => [
-      app,
-      pairs.filter(([cur, cmp]) => appHasDay(app, cur) && appHasDay(app, cmp)),
-    ]),
-  );
+  const { appPairs, appHasDay } = appDayPairs(pairs, facts, spans, allApps);
   const pairedDays = (app: OverviewApp, side: 0 | 1) =>
     new Set((appPairs.get(app) ?? []).map((pair) => pair[side]));
-  const addSums = (list: DailySums[]): DailySums => {
-    const out: DailySums = { sales: null, orders: null, ads: null, discounts: null };
-    for (const item of list) {
-      for (const k of ["sales", "orders", "ads", "discounts"] as const) {
-        const v = item[k];
-        if (v != null) out[k] = (out[k] ?? 0) + v;
-      }
-    }
-    return out;
-  };
+  const addSums = addDailySums;
   const before = compareOn
     ? addSums(apps.map((app) => sumDaily(facts, pairedDays(app, 1), [app])))
     : null;

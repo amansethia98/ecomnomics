@@ -38,8 +38,8 @@ import type {
   TrendMetric,
 } from "./overview-model";
 import {
+  cardChangePct,
   changeArrow,
-  changePct,
   changeTone,
   compareWords,
   compareWordsFull,
@@ -175,6 +175,8 @@ export function OverviewScreen({
     () => comparisonRange({ preset, asOf: data.asOf, compare, custom }),
     [preset, data.asOf, compare, custom],
   );
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
 
   const isLive = Boolean(live);
   const scopedNow = useMemo(
@@ -288,7 +290,7 @@ export function OverviewScreen({
       grain === "day"
         ? range.currentLabel
         : formatOwnerDateRange(grainRange.from, grainRange.toInclusive, "always"),
-    compareLabel: range.compareLabel,
+    compareLabel: shownCompareLabel,
     compareOff: grainCompareOff,
     platform,
   });
@@ -437,8 +439,8 @@ export function OverviewScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={scoped.platformLabel}
@@ -679,7 +681,7 @@ export function OverviewScreen({
                 asOf={data.asOf}
                 compareOff={grainCompareOff}
                 platform={platform}
-                compareRangeLabel={range.compareLabel}
+                compareRangeLabel={shownCompareLabel}
               />
             </div>
           </div>
@@ -703,7 +705,7 @@ function OverviewCardView({
   onSelect: () => void;
 }) {
   const tone = changeTone(card);
-  const rawPct = changePct(card.value, card.previous);
+  const rawPct = cardChangePct(card);
   const pct = formatChangePct(rawPct);
   const vs = compareWords(compareOff, noEarlier);
   const empty = card.empty === "no-payout" || card.empty === "add-in-settings";

@@ -115,6 +115,8 @@ export type ToplineCard = {
   value: number | null;
   /** The previous period's value, or null when there is nothing fair to compare with. */
   previous: number | null;
+  /** Compare on: the current value over only the paired days (the change % base). */
+  matched?: number | null;
   /**
    * shown: a figure (or "—" when there were no orders).
    * hidden: a per-order card while the range is not fully covered by settled payout files.
@@ -161,6 +163,8 @@ export type ToplineData = {
   outlets: OverviewOutlet[];
   note: string;
   lagNote?: string;
+  /** Compare on: "vs …" for the comparison days actually used. */
+  compareLabel?: string;
   cards: ToplineCard[];
   gate: ToplineGate;
   platforms: ToplinePlatform[];

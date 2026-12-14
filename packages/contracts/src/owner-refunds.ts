@@ -164,21 +164,29 @@ function calendarDays(from: string, toInclusive: string): string[] {
 }
 
 /**
- * One app's figures for the range and the earlier period, like for like: a day counts only when
- * the app has a daily report on it and (with compare on) on its paired earlier day; a missing day
- * drops its pair too. Refunded Complaints also leaves out a pair where either side has no
- * refunded figure (named in refundedGapDays), so it is never read as 0.
+ * One app's figures for the range and the earlier period. The current side covers every day the
+ * app reported; with compare on, a day counts in the change (matched / previous) only when its
+ * paired earlier day was reported too, so the chosen dates are never cut. Refunded Complaints
+ * also leaves out a day (or pair) with no refunded figure (named in refundedGapDays), so it is
+ * never read as 0.
  */
 export function refundsAppTotals(input: {
   days: readonly RefundsDay[];
   app: RefundsApp;
   current: { from: string; toInclusive: string };
   compare: { from: string; toInclusive: string } | null;
-}): { current: RefundsTotals; previous: RefundsTotals | null; used: string[] } {
+}): {
+  current: RefundsTotals;
+  previous: RefundsTotals | null;
+  /** Compare on: the current figures over only the paired days (the change % base). */
+  matched: RefundsTotals | null;
+  used: string[];
+} {
   const byDay = new Map<string, RefundsDay>();
   for (const day of input.days) if (day.app === input.app) byDay.set(day.date, day);
   const current = emptyRefundsTotals();
   const previous = input.compare ? emptyRefundsTotals() : null;
+  const matched = input.compare ? emptyRefundsTotals() : null;
   const cur = calendarDays(input.current.from, input.current.toInclusive);
   const cmp = input.compare ? calendarDays(input.compare.from, input.compare.toInclusive) : [];
   const used: string[] = [];
@@ -187,21 +195,20 @@ export function refundsAppTotals(input: {
   cur.forEach((date, index) => {
     const now = byDay.get(date);
     if (!now) return;
-    if (previous) {
-      const pairDate = cmp[index];
-      const before = pairDate ? byDay.get(pairDate) : undefined;
-      if (!before) return;
-      const refundedGap = now.refunded == null || before.refunded == null;
-      addDay(current, now, refundedGap ? noRefunded : none);
-      addDay(previous, before, refundedGap ? noRefunded : none);
-      if (refundedGap) current.refundedGapDays.push(date);
-    } else {
-      addDay(current, now, none);
-      if (now.refunded == null) current.refundedGapDays.push(date);
-    }
+    // The chosen dates are never cut: a missing earlier day only leaves this day out of the change.
+    addDay(current, now, now.refunded == null ? noRefunded : none);
+    if (now.refunded == null) current.refundedGapDays.push(date);
     used.push(date);
+    if (!previous || !matched) return;
+    const pairDate = cmp[index];
+    const before = pairDate ? byDay.get(pairDate) : undefined;
+    if (!before) return;
+    const refundedGap = now.refunded == null || before.refunded == null;
+    addDay(matched, now, refundedGap ? noRefunded : none);
+    addDay(previous, before, refundedGap ? noRefunded : none);
+    if (refundedGap) matched.refundedGapDays.push(date);
   });
-  return { current, previous, used };
+  return { current, previous, matched, used };
 }
 
 /** A count rebuilt as a share of orders (never averaged); null when there are no orders. */

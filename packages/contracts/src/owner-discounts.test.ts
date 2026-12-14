@@ -41,7 +41,7 @@ describe("discounts totals", () => {
     expect(cards.orders).toBe(80);
   });
 
-  it("pairs days like for like: a day missing on either side drops both", () => {
+  it("keeps every chosen day; the change compares only paired days", () => {
     const days = [
       d("swiggy", "2026-03-09"),
       d("swiggy", "2026-03-10"),
@@ -54,8 +54,9 @@ describe("discounts totals", () => {
       current: { from: "2026-03-09", toInclusive: "2026-03-10" },
       compare: { from: "2026-03-02", toInclusive: "2026-03-03" },
     });
-    expect(out.used).toEqual(["2026-03-09"]);
-    expect(out.current.days).toBe(1);
+    expect(out.used).toEqual(["2026-03-09", "2026-03-10"]);
+    expect(out.current.days).toBe(2);
+    expect(out.matched?.days).toBe(1);
     expect(out.previous?.days).toBe(1);
   });
 

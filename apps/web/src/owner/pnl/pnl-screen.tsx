@@ -86,7 +86,10 @@ function CardView({
   const costs = cardKey === "app_costs";
   const shown = cell.state === "exact" || cell.state === "estimated";
   // The P&L has no earlier-period line for profit.
-  const pct = cardKey === "profit" || !shown ? null : changePct(cell.paise, cell.previousPaise);
+  const pct =
+    cardKey === "profit" || !shown
+      ? null
+      : changePct(cell.matchedPaise ?? cell.paise, cell.previousPaise);
   const rawText = formatChangePct(pct);
   const text = rawText === "0%" ? "0.0%" : rawText;
   const rounded = pct == null ? null : roundedChangePct(pct);
@@ -228,6 +231,8 @@ export function PnlScreen({
     () => comparisonRange({ preset, asOf: data.asOf, compare, custom }),
     [preset, data.asOf, compare, custom],
   );
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const onQuery = live?.onQuery;
   useEffect(() => {
     if (!onQuery) return;
@@ -350,8 +355,8 @@ export function PnlScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={platformOnlyLabel(platform)}

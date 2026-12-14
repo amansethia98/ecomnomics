@@ -134,8 +134,13 @@ export function toneOf(change: number | null, good: "down" | "up" | "neutral"): 
 }
 
 /** "-56.7%" with its arrow, or null when there is nothing to compare. */
-export function changeParts(value: number | null, previous: number | null) {
-  const change = changePct(value, previous);
+export function changeParts(
+  value: number | null,
+  previous: number | null,
+  /** Compare on: the figure over only the paired days; the change uses it instead of value. */
+  matched?: number | null,
+) {
+  const change = changePct(matched ?? value, previous);
   const raw = formatChangePct(change);
   if (raw == null) return null;
   return { change, text: raw === "0%" ? "0.0%" : raw, arrow: changeArrow(change) };
@@ -433,6 +438,8 @@ export function RefundsScreen({
   }, [onQuery, preset, custom, compare, platform, outletIds, shownGrain]);
 
   const compareOff = compare === "off" || range.compareOff;
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const noEarlier = range.compareLabel === "No earlier data to compare";
   const compareWindow = !compareOff && !noEarlier && cmp ? cmp : null;
   const perApp = useMemo(
@@ -456,8 +463,14 @@ export function RefundsScreen({
         appsWithDays.map((app) => perApp.get(app)?.previous).filter(Boolean) as RefundsTotals[],
       )
     : null;
+  const matchedTotals = compareWindow
+    ? addRefundsTotals(
+        appsWithDays.map((app) => perApp.get(app)?.matched).filter(Boolean) as RefundsTotals[],
+      )
+    : null;
   const nowCards = refundsCardValues(nowTotals);
   const beforeCards = beforeTotals ? refundsCardValues(beforeTotals) : null;
+  const matchedCards = matchedTotals ? refundsCardValues(matchedTotals) : null;
   const refundedGaps = nowTotals.refundedGapDays.length;
   const latestDaily = new Map(block.latestDaily.map((item) => [item.app, item.date] as const));
 
@@ -582,7 +595,7 @@ export function RefundsScreen({
     if (!compareWindow || appsWithDays.length === 0) return undefined;
     const pieces = appsWithDays.map((app) => {
       const item = perApp.get(app);
-      const now = item?.current;
+      const now = item?.matched;
       const before = item?.previous;
       if (!now?.first || !now.last || !before?.first || !before.last) return "";
       return (
@@ -643,6 +656,7 @@ export function RefundsScreen({
     key,
     value: nowCards[key],
     previous: beforeCards ? beforeCards[key] : null,
+    matched: matchedCards ? matchedCards[key] : null,
   }));
   const multiOutlet = data.outlets.length > 1 && (outletIds === null ? true : outletIds.length > 1);
   const outletCount =
@@ -702,8 +716,8 @@ export function RefundsScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={scopedNow.platformLabel}
@@ -735,6 +749,7 @@ export function RefundsScreen({
                   label={cardLabel(card.key)}
                   value={card.value}
                   previous={card.previous}
+                  matched={card.matched}
                   refundedGaps={refundedGaps}
                   selected={selected === card.key}
                   compareOff={compareOff}
@@ -886,6 +901,7 @@ function RefundsCardView({
   label,
   value,
   previous,
+  matched,
   refundedGaps,
   selected,
   compareOff,
@@ -896,6 +912,7 @@ function RefundsCardView({
   label: string;
   value: number | null;
   previous: number | null;
+  matched?: number | null;
   refundedGaps: number;
   selected: boolean;
   compareOff: boolean;
@@ -904,7 +921,7 @@ function RefundsCardView({
 }) {
   const { t } = useLingui();
   const face = value == null ? "—" : cardKey === "complaints_pct" ? pct(value, 2) : count(value);
-  const parts = changeParts(value, previous);
+  const parts = changeParts(value, previous, matched);
   const tone = toneOf(parts?.change ?? null, cardKey === "orders" ? "up" : "down");
   let info = figureInfo(cardKey as OwnerFigureKey);
   if (cardKey === "refunded_complaints" && refundedGaps > 0) {
@@ -947,7 +964,12 @@ function RefundsCardView({
 
 /** One money cell from a payout card (kind H): exact, ≈ Estimated, Not in yet, or no days. */
 export function moneyCell(input: {
-  card: { value: number | null; previous: number | null; estimate: PayoutCardEstimate };
+  card: {
+    value: number | null;
+    previous: number | null;
+    matched?: number | null;
+    estimate: PayoutCardEstimate;
+  };
   format: (value: number) => string;
   good: "down" | "neutral";
   compareOn: boolean;
@@ -977,7 +999,7 @@ export function moneyCell(input: {
           : null,
     };
   }
-  const parts = input.compareOn ? changeParts(card.value, card.previous) : null;
+  const parts = input.compareOn ? changeParts(card.value, card.previous, card.matched) : null;
   return {
     main: input.format(card.value),
     nyi: false,
@@ -1061,6 +1083,10 @@ function MoneyPanel({
       refunds.previous != null && orderValue.previous
         ? (refunds.previous / orderValue.previous) * 100
         : null;
+    const pctMatched =
+      refunds.matched != null && orderValue.matched
+        ? (refunds.matched / orderValue.matched) * 100
+        : null;
     const counts = cancelledCount({ blocks: column.blocks, cancelled, from, toInclusive, compare });
     const countCell: MoneyCell = noDays
       ? { main: "—", nyi: true, tag: false, change: null, sub: NO_DAYS }
@@ -1129,6 +1155,7 @@ function MoneyPanel({
           card: {
             value: pctValue,
             previous: pctPrev,
+            matched: pctMatched,
             estimate: { ...refunds.estimate, state: pctState },
           },
           format: (value) => pct(value, 2),
@@ -1402,12 +1429,15 @@ function ReasonsColumn({
   }
   const now = totals.current;
   const before = totals.previous;
+  // The change compares only the paired days; the figures cover every chosen day.
+  const base = totals.matched ?? now;
   const complaints = now.sums.complaints ?? 0;
   const share = refundsShare(complaints, now.ordersWith.complaints);
   const prevShare = before
     ? refundsShare(before.sums.complaints ?? 0, before.ordersWith.complaints)
     : null;
-  const parts = changeParts(share, prevShare);
+  const baseShare = refundsShare(base.sums.complaints ?? 0, base.ordersWith.complaints);
+  const parts = changeParts(share, prevShare, baseShare);
   const reasons = REASONS.filter((reason) => reason.apps.includes(app)).map((reason) => ({
     ...reason,
     value: now.sums[reason.field],

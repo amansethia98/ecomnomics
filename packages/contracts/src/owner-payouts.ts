@@ -133,6 +133,8 @@ export type PayoutsCard = {
   unit: "paise" | "pct";
   value: number | null;
   previous: number | null;
+  /** Compare on: the current figure over only the paired days (the change % base). */
+  matched?: number | null;
   estimate: PayoutCardEstimate;
 };
 
@@ -238,6 +240,7 @@ export function payoutsView(blocks: Blocks): PayoutsView {
       unit: "paise",
       value: dedValue,
       previous: dedPrev,
+      matched: ov.matched != null && net.matched != null ? ov.matched - net.matched : null,
       estimate: deductions,
     },
     { key: "net_payout", unit: "paise", ...net },

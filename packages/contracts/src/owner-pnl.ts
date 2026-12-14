@@ -151,6 +151,8 @@ export const PnlCellSchema = z.object({
   per100: z.number().nullable(),
   /** The same row over the comparison days. Null when compare is off, hidden, or unknown. */
   previousPaise: z.number().nullable(),
+  /** Compare on: this row over only the paired days (the change % base). */
+  matchedPaise: z.number().nullable().optional(),
   /** Both column: the apps that block the row. */
   blockedBy: z.array(App).optional(),
   /** Profit rows: the inputs still missing. */
@@ -564,6 +566,7 @@ function appColumn(
   const now = figures(sourceOf(estimate.current));
   const showPrevious = input.compareOn && !lagging && estimate.previous != null;
   const before = showPrevious && estimate.previous ? figures(sourceOf(estimate.previous)) : null;
+  const matched = before && estimate.matched ? figures(sourceOf(estimate.matched)) : null;
   const adsEstimated = (estimate.adsEstimatedCycles ?? []).length > 0;
   const adsMissing = (estimate.adsMissingCycles ?? []).length > 0;
   const orderValue = now.order_value.all;
@@ -594,6 +597,7 @@ function appColumn(
       confirmedPaise: shown(figure.confirmed),
       per100: per100Of(figure.all, orderValue),
       previousPaise: before && !previousMissing ? shown(before[row].all) : null,
+      ...(before && !previousMissing && matched ? { matchedPaise: shown(matched[row].all) } : {}),
     });
   }
   return { column: { ...base, rows }, orderValue };
@@ -690,12 +694,17 @@ function bothColumn(columns: readonly PnlColumn[], compareOn: boolean, anyLaggin
       compareOn && !anyLagging && cells.every((item) => item.previousPaise != null)
         ? cells.reduce((sum, item) => sum + (item.previousPaise ?? 0), 0)
         : null;
+    const matched =
+      previous != null && cells.every((item) => item.matchedPaise != null)
+        ? cells.reduce((sum, item) => sum + (item.matchedPaise ?? 0), 0)
+        : null;
     rows[row] = cell({
       state: estimated ? "estimated" : "exact",
       paise,
       confirmedPaise: confirmed,
       per100: per100Of(paise, orderValue),
       previousPaise: previous,
+      ...(matched != null ? { matchedPaise: matched } : {}),
     });
   }
   const sum = (pick: (column: PnlColumn) => string | null, min: boolean) => {
