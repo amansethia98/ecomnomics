@@ -48,7 +48,10 @@ for (const width of [320, 390, 701, 768, 900, 1000, 1280]) {
       let mostPerRow = 0;
       for (const grid of wrap.children) {
         const tops = [...grid.children].map((c) => Math.round(c.getBoundingClientRect().top));
-        mostPerRow = Math.max(mostPerRow, tops.filter((t) => Math.abs(t - (tops[0] ?? 0)) < 3).length);
+        mostPerRow = Math.max(
+          mostPerRow,
+          tops.filter((t) => Math.abs(t - (tops[0] ?? 0)) < 3).length,
+        );
       }
       return { cut, mostPerRow };
     });
