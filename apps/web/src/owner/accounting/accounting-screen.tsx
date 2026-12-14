@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChipsRow } from "../blocks/chips-row";
 import { DataCallout } from "../blocks/data-callout";
+import { useReportFilters } from "../blocks/filter-carry";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
@@ -148,6 +149,7 @@ export function AccountingScreen({
     initial?.custom,
   );
   const [platform, setPlatform] = useState<OverviewPlatformFilter>(initial?.platform ?? "all");
+  useReportFilters({ preset, custom, platform });
   const [outletIds, setOutletIds] = useState<string[] | null>(initial?.outletIds ?? null);
   const [view, setView] = useState<"app" | "outlet">(initial?.view ?? "app");
   const [filtersOpen, setFiltersOpen] = useState(false);

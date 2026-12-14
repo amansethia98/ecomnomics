@@ -228,3 +228,120 @@ it("keeps ?readonly=1 on the P&L link and hides the GSTIN Add link for staff", a
   expect(hrefs).toContain("/restaurants/r1/pnl?readonly=1");
   expect(host.querySelector("[data-testid='acct-gstin'] a")).toBeNull();
 });
+
+// The chosen range stays put when moving between pages (sidebar, phone tab bar, More menu).
+const query = (href: string | null | undefined) => new URL(href ?? "", "http://x").searchParams;
+const sidebarLinks = (host: HTMLElement) =>
+  [...host.querySelectorAll<HTMLAnchorElement>(".side a.it")].filter((link) => link.href);
+const tabLinks = (host: HTMLElement) => [
+  ...host.querySelectorAll<HTMLAnchorElement>(".owner-tabbar a"),
+];
+const settle = (ms = 80) => act(async () => void (await new Promise((r) => setTimeout(r, ms))));
+const press = async (el: Element | null | undefined) => {
+  await act(async () => {
+    el?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  });
+};
+const typeInto = (input: Element | null, value: string) => {
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+  act(() => {
+    setter?.call(input, value);
+    input?.dispatchEvent(new Event("input", { bubbles: true }));
+    input?.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+};
+const choose = async (host: HTMLElement, label: string) => {
+  await press(host.querySelector("[data-testid='filters-btn']"));
+  await press(
+    [...host.querySelectorAll(".filter-choice")].find((el) =>
+      (el.textContent ?? "").includes(label),
+    ),
+  );
+};
+
+it("carries the typed range and app through the sidebar, the phone tab bar and the More menu", async () => {
+  const host = await open(
+    "/restaurants/r1/payouts?readonly=1&preset=custom&from=2026-11-01&to=2026-11-10&platform=swiggy",
+  );
+  const links = sidebarLinks(host);
+  expect(links.length).toBeGreaterThan(5);
+  for (const link of [...links, ...tabLinks(host)]) {
+    const params = query(link.getAttribute("href"));
+    expect(params.get("preset"), link.textContent ?? "").toBe("custom");
+    expect(params.get("from")).toBe("2026-11-01");
+    expect(params.get("to")).toBe("2026-11-10");
+    expect(params.get("platform")).toBe("swiggy");
+    expect(params.get("readonly")).toBe("1");
+  }
+  // The More menu navigates with the same search.
+  await press(host.querySelector("[data-testid='owner-more']"));
+  const topline = [...host.querySelectorAll(".owner-tabbar button")].find(
+    (item) => item.textContent === "Topline",
+  );
+  await press(topline);
+  await settle();
+  expect(
+    requested.some(
+      (url) =>
+        url.includes("/topline?") &&
+        url.includes("preset=custom") &&
+        url.includes("2026-11-01") &&
+        url.includes("2026-11-10") &&
+        url.includes("platform=swiggy"),
+    ),
+  ).toBe(true);
+});
+
+it("a range chosen on a page follows the user to the next page, once", async () => {
+  const host = await open("/restaurants/r1/payouts");
+  // Just opening a page writes nothing: no preset in any link yet.
+  expect(query(sidebarLinks(host)[0]?.getAttribute("href")).get("preset")).toBeNull();
+  await choose(host, "Last 30");
+  expect(
+    requested.filter((url) => url.includes("/payouts?") && url.includes("preset=last_30")),
+  ).toHaveLength(1);
+  for (const link of [...sidebarLinks(host), ...tabLinks(host)]) {
+    expect(query(link.getAttribute("href")).get("preset")).toBe("last_30");
+  }
+  // Moving on through the phone tab bar keeps it.
+  const pnlTab = tabLinks(host).find((item) => item.textContent === "P&L");
+  await press(pnlTab);
+  expect(requested.some((url) => url.includes("/pnl?") && url.includes("preset=last_30"))).toBe(
+    true,
+  );
+  expect(requested.some((url) => url.includes("/pnl?") && url.includes("preset=last_7"))).toBe(
+    false,
+  );
+});
+
+it("a custom range applied on one page is the range on the next page", async () => {
+  const host = await open("/restaurants/r1/payouts");
+  await choose(host, "Custom");
+  typeInto(host.querySelector('input[aria-label="Custom start date"]'), "2026-11-03");
+  typeInto(host.querySelector('input[aria-label="Custom end date"]'), "2026-11-12");
+  await press(host.querySelector("[data-testid='filters-apply']"));
+  const accountingLink = sidebarLinks(host).find(
+    (item) => item.textContent === "Accounting Summary",
+  );
+  const params = query(accountingLink?.getAttribute("href"));
+  expect(params.get("preset")).toBe("custom");
+  expect(params.get("from")).toBe("2026-11-03");
+  expect(params.get("to")).toBe("2026-11-12");
+  await press(accountingLink);
+  expect(
+    requested.some(
+      (url) =>
+        url.includes("/accounting?") && url.includes("preset=custom") && url.includes("2026-11-03"),
+    ),
+  ).toBe(true);
+});
+
+it("the old Home frame passes the range on too", async () => {
+  const host = await open("/restaurants/r1/home?preset=last_90&platform=zomato");
+  const aside = [...host.querySelectorAll<HTMLAnchorElement>("aside a")];
+  expect(aside.length).toBeGreaterThan(0);
+  for (const link of [...aside, ...tabLinks(host)]) {
+    expect(query(link.getAttribute("href")).get("preset"), link.textContent ?? "").toBe("last_90");
+  }
+});

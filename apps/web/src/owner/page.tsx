@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerProfile, OwnerView } from "@rakazo/contracts";
 import { indiaCivilDate, parseOwnerView } from "@rakazo/contracts";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Link,
   Navigate,
@@ -19,11 +19,16 @@ import "./owner.css";
 import { LiveAccounting } from "./accounting/accounting-live";
 import { LiveAds } from "./ads/ads-live";
 import { BadRangeView } from "./blocks/bad-range";
+import { FilterCarryContext } from "./blocks/filter-carry";
+import type { CarriedFilters } from "./blocks/url-dates";
 import {
+  carriedParams,
+  carriedSearch,
   isBackwardsRange,
   lastMonthParams,
   liveInitialFromUrl,
   urlDatesKey,
+  withFilters,
 } from "./blocks/url-dates";
 import { LiveCharges } from "./charges/charges-live";
 import { LiveCosts } from "./costs/costs-live";
@@ -74,7 +79,27 @@ export function OwnerPage() {
   // Typed dates in the address (?preset=…&from=…&to=…&platform=…&compare=…) open every live page.
   const urlInitial = liveInitialFromUrl(params);
   const urlBackwards = isBackwardsRange(urlInitial);
-  const datesKey = urlDatesKey(params);
+  const urlKey = urlDatesKey(params);
+  // A page that writes its own filters into the address must not reopen itself on them: only an
+  // address that changed some other way (typed, the back button, "Show last month") reopens it.
+  const keys = useRef({ url: urlKey, own: urlKey, open: urlKey });
+  if (keys.current.url !== urlKey) {
+    keys.current.url = urlKey;
+    if (urlKey !== keys.current.own) keys.current.open = urlKey;
+  }
+  const datesKey = keys.current.open;
+  const paramsRef = useRef(params);
+  paramsRef.current = params;
+  const carryFilters = useCallback(
+    (filters: CarriedFilters) => {
+      const next = withFilters(paramsRef.current, filters);
+      if (next.toString() === paramsRef.current.toString()) return;
+      keys.current.own = urlDatesKey(next);
+      paramsRef.current = next;
+      setParams(next, { replace: true });
+    },
+    [setParams],
+  );
   const showLastMonth = () => setParams((current) => lastMonthParams(current), { replace: true });
   const readOnly = params.get("readonly") === "1";
   const navigate = useNavigate();
@@ -162,7 +187,8 @@ export function OwnerPage() {
     );
   }
   const base = `/restaurants/${restaurantId}`;
-  const keep = readOnly ? "?readonly=1" : "";
+  // Every link carries the read-only flag, the chosen dates and the app, so the range stays put.
+  const keep = carriedSearch(params, readOnly);
   // The approved Overview draws its own sidebar. Only pages that exist link anywhere.
   const sidebarLinks = {
     Briefing: `${base}/home${keep}`,
@@ -187,6 +213,9 @@ export function OwnerPage() {
     if (next.range === "custom") {
       params.set("from", next.from);
       params.set("to", next.to);
+    }
+    for (const [key, value] of carriedParams(paramsRef.current)) {
+      if (!params.has(key)) params.set(key, value);
     }
     navigate({ search: `?${params.toString()}` });
   };
@@ -219,214 +248,217 @@ export function OwnerPage() {
   };
 
   return (
-    <OwnerFrame
-      restaurantId={restaurantId}
-      profile={profile}
-      screen={screen}
-      view={view}
-      today={today}
-      onView={setView}
-      readOnly={readOnly}
-      confirmLeave={confirmLeave}
-      bare={
-        costsPage ||
-        screen === "overview" ||
-        screen === "topline" ||
-        screen === "payouts" ||
-        screen === "charges" ||
-        screen === "refunds" ||
-        screen === "discounts" ||
-        screen === "pnl" ||
-        screen === "accounting" ||
-        screen === "ads"
-      }
-    >
-      {costsPage && restaurantId ? (
-        <LiveCosts
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          links={{ profile: `${base}/settings${keep}`, pnl: `${base}/pnl${keep}` }}
-          focus={params.get("focus")}
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="Settings">
-              <p className="p-8 text-body">{t`Your costs will appear here once this restaurant's reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : screen === "settings" ? (
-        readOnly ? (
-          <p>{t`Read only. This view cannot change the restaurant.`}</p>
+    <FilterCarryContext.Provider value={carryFilters}>
+      <OwnerFrame
+        carry={carriedParams(params)}
+        restaurantId={restaurantId}
+        profile={profile}
+        screen={screen}
+        view={view}
+        today={today}
+        onView={setView}
+        readOnly={readOnly}
+        confirmLeave={confirmLeave}
+        bare={
+          costsPage ||
+          screen === "overview" ||
+          screen === "topline" ||
+          screen === "payouts" ||
+          screen === "charges" ||
+          screen === "refunds" ||
+          screen === "discounts" ||
+          screen === "pnl" ||
+          screen === "accounting" ||
+          screen === "ads"
+        }
+      >
+        {costsPage && restaurantId ? (
+          <LiveCosts
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            links={{ profile: `${base}/settings${keep}`, pnl: `${base}/pnl${keep}` }}
+            focus={params.get("focus")}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Settings">
+                <p className="p-8 text-body">{t`Your costs will appear here once this restaurant's reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "settings" ? (
+          readOnly ? (
+            <p>{t`Read only. This view cannot change the restaurant.`}</p>
+          ) : (
+            <>
+              <nav className="mb-4 flex gap-5 text-body-sm font-semibold" aria-label={t`Settings`}>
+                <span aria-current="page">{t`Profile`}</span>
+                <Link className="text-muted-foreground" to={`${base}/settings/costs${keep}`}>
+                  {t`Your costs`}
+                </Link>
+              </nav>
+              <SettingsProfile profile={profile} saving={saving} onSave={save} onDirty={setDirty} />
+              {saveError ? (
+                <p className="mt-3 text-body-sm text-destructive">{t`Couldn't save. Try again.`}</p>
+              ) : null}
+            </>
+          )
+        ) : urlBackwards && restaurantId && screen && screen in BAD_RANGE_CURRENT ? (
+          <OverviewChrome links={sidebarLinks} current={BAD_RANGE_CURRENT[screen]}>
+            <BadRangeView onReset={showLastMonth} />
+          </OverviewChrome>
+        ) : screen === "overview" && restaurantId ? (
+          <LiveOverview
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              import.meta.env.DEV ? (
+                <OverviewScreen
+                  showSidebar
+                  sidebarLinks={sidebarLinks}
+                  data={overviewFixture({
+                    outlets: profile.outlets.length || 1,
+                    platforms: linkedPlatforms(profile),
+                  })}
+                />
+              ) : (
+                <OverviewChrome links={sidebarLinks}>
+                  <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
+                </OverviewChrome>
+              )
+            }
+          />
+        ) : screen === "topline" && restaurantId ? (
+          <LiveTopline
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              import.meta.env.DEV ? (
+                <ToplineFixtureScreen
+                  sidebarLinks={sidebarLinks}
+                  fixture={{
+                    outlets: profile.outlets.length || 1,
+                    platforms: linkedPlatforms(profile),
+                  }}
+                />
+              ) : (
+                <OverviewChrome links={sidebarLinks} current="Topline">
+                  <p className="p-8 text-body">{t`Topline figures will appear here once this restaurant's daily reports are connected.`}</p>
+                </OverviewChrome>
+              )
+            }
+          />
+        ) : screen === "payouts" && restaurantId ? (
+          <LivePayouts
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Payouts">
+                <p className="p-8 text-body">{t`Payouts figures will appear here once this restaurant's payout reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "charges" && restaurantId ? (
+          <LiveCharges
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Charges">
+                <p className="p-8 text-body">{t`Charges figures will appear here once this restaurant's payout reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "refunds" && restaurantId ? (
+          <LiveRefunds
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Refunds">
+                <p className="p-8 text-body">{t`Refunds figures will appear here once this restaurant's reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "discounts" && restaurantId ? (
+          <LiveDiscounts
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Discounts">
+                <p className="p-8 text-body">{t`Discounts figures will appear here once this restaurant's reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "pnl" && restaurantId ? (
+          <LivePnl
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            costsLink={`${base}/settings/costs${keep}`}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="P&L">
+                <p className="p-8 text-body">{t`P&L figures will appear here once this restaurant's reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "accounting" && restaurantId ? (
+          <LiveAccounting
+            key={datesKey}
+            initial={{
+              ...urlInitial,
+              ...(params.get("view") === "outlet" ? { view: "outlet" } : {}),
+            }}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            pnlLink={`${base}/pnl${keep}`}
+            profileLink={
+              readOnly || profile.canEdit === false ? undefined : `${base}/settings${keep}`
+            }
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Accounting Summary">
+                <p className="p-8 text-body">{t`Accounting figures will appear here once this restaurant's reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "ads" && restaurantId ? (
+          <LiveAds
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Advertisements">
+                <p className="p-8 text-body">{t`Ads figures will appear here once this restaurant's reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : profile.outlets.length === 0 && screen === "home" ? (
+          <MetricState kind="empty" />
         ) : (
-          <>
-            <nav className="mb-4 flex gap-5 text-body-sm font-semibold" aria-label={t`Settings`}>
-              <span aria-current="page">{t`Profile`}</span>
-              <Link className="text-muted-foreground" to={`${base}/settings/costs${keep}`}>
-                {t`Your costs`}
-              </Link>
-            </nav>
-            <SettingsProfile profile={profile} saving={saving} onSave={save} onDirty={setDirty} />
-            {saveError ? (
-              <p className="mt-3 text-body-sm text-destructive">{t`Couldn't save. Try again.`}</p>
-            ) : null}
-          </>
-        )
-      ) : urlBackwards && restaurantId && screen && screen in BAD_RANGE_CURRENT ? (
-        <OverviewChrome links={sidebarLinks} current={BAD_RANGE_CURRENT[screen]}>
-          <BadRangeView onReset={showLastMonth} />
-        </OverviewChrome>
-      ) : screen === "overview" && restaurantId ? (
-        <LiveOverview
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          fallback={
-            import.meta.env.DEV ? (
-              <OverviewScreen
-                showSidebar
-                sidebarLinks={sidebarLinks}
-                data={overviewFixture({
-                  outlets: profile.outlets.length || 1,
-                  platforms: linkedPlatforms(profile),
-                })}
-              />
-            ) : (
-              <OverviewChrome links={sidebarLinks}>
-                <p className="p-8 text-body">{t`Overview figures will appear here once this restaurant's metrics are connected.`}</p>
-              </OverviewChrome>
-            )
-          }
-        />
-      ) : screen === "topline" && restaurantId ? (
-        <LiveTopline
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          fallback={
-            import.meta.env.DEV ? (
-              <ToplineFixtureScreen
-                sidebarLinks={sidebarLinks}
-                fixture={{
-                  outlets: profile.outlets.length || 1,
-                  platforms: linkedPlatforms(profile),
-                }}
-              />
-            ) : (
-              <OverviewChrome links={sidebarLinks} current="Topline">
-                <p className="p-8 text-body">{t`Topline figures will appear here once this restaurant's daily reports are connected.`}</p>
-              </OverviewChrome>
-            )
-          }
-        />
-      ) : screen === "payouts" && restaurantId ? (
-        <LivePayouts
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="Payouts">
-              <p className="p-8 text-body">{t`Payouts figures will appear here once this restaurant's payout reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : screen === "charges" && restaurantId ? (
-        <LiveCharges
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="Charges">
-              <p className="p-8 text-body">{t`Charges figures will appear here once this restaurant's payout reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : screen === "refunds" && restaurantId ? (
-        <LiveRefunds
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="Refunds">
-              <p className="p-8 text-body">{t`Refunds figures will appear here once this restaurant's reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : screen === "discounts" && restaurantId ? (
-        <LiveDiscounts
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="Discounts">
-              <p className="p-8 text-body">{t`Discounts figures will appear here once this restaurant's reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : screen === "pnl" && restaurantId ? (
-        <LivePnl
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          costsLink={`${base}/settings/costs${keep}`}
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="P&L">
-              <p className="p-8 text-body">{t`P&L figures will appear here once this restaurant's reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : screen === "accounting" && restaurantId ? (
-        <LiveAccounting
-          key={datesKey}
-          initial={{
-            ...urlInitial,
-            ...(params.get("view") === "outlet" ? { view: "outlet" } : {}),
-          }}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          pnlLink={`${base}/pnl${keep}`}
-          profileLink={
-            readOnly || profile.canEdit === false ? undefined : `${base}/settings${keep}`
-          }
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="Accounting Summary">
-              <p className="p-8 text-body">{t`Accounting figures will appear here once this restaurant's reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : screen === "ads" && restaurantId ? (
-        <LiveAds
-          key={datesKey}
-          initial={urlInitial}
-          restaurantId={restaurantId}
-          readOnly={readOnly}
-          sidebarLinks={sidebarLinks}
-          fallback={
-            <OverviewChrome links={sidebarLinks} current="Advertisements">
-              <p className="p-8 text-body">{t`Ads figures will appear here once this restaurant's reports are connected.`}</p>
-            </OverviewChrome>
-          }
-        />
-      ) : profile.outlets.length === 0 && screen === "home" ? (
-        <MetricState kind="empty" />
-      ) : (
-        <Placeholder />
-      )}
-    </OwnerFrame>
+          <Placeholder />
+        )}
+      </OwnerFrame>
+    </FilterCarryContext.Provider>
   );
 }
 

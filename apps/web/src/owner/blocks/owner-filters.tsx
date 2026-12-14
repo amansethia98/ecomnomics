@@ -25,9 +25,14 @@ function presetDates(
   return comparisonRange({ preset, asOf, compare: "off", custom }).currentLabel;
 }
 
+/** Why Apply is off for a backwards range (the one line under the dates). */
+export const BACKWARDS_REASON = "The start date must be on or before the end date.";
+
 /**
- * The Filters button and its dialog (platform, date range, custom dates, compare), as on Overview
- * and Topline. A preset closes the dialog; the other choices leave it open. Escape closes it.
+ * The Filters button and its dialog (platform, date range, custom dates, compare), the one panel
+ * all nine pages use. A preset closes the dialog; the other choices leave it open. Custom dates are
+ * only a draft until Apply, so typing a start date never loads a half-changed range. While Custom is
+ * being picked, only Custom looks pressed. Escape closes the dialog and drops the draft.
  */
 export function OwnerFilters({
   id,
@@ -64,6 +69,8 @@ export function OwnerFilters({
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [pickingCustom, setPickingCustom] = useState(false);
   const [draft, setDraft] = useState({ from: "", toInclusive: "" });
+  const backwards = Boolean(draft.from && draft.toInclusive && draft.from > draft.toInclusive);
+  const complete = Boolean(draft.from && draft.toInclusive) && !backwards;
 
   useEffect(() => {
     if (!open) return;
@@ -77,14 +84,21 @@ export function OwnerFilters({
     return () => document.removeEventListener("keydown", onKey);
   }, [open, onOpenChange]);
 
-  const applyCustom = (from: string, toInclusive: string) => {
-    if (!from || !toInclusive || from > toInclusive) return;
+  // Closing the dialog any way (Escape, the Filters button, another menu) drops an unapplied draft.
+  useEffect(() => {
+    if (!open) setPickingCustom(false);
+  }, [open]);
+
+  const applyCustom = () => {
+    if (!complete) return;
     setPickingCustom(false);
-    onCustom({ from, toInclusive });
+    onCustom({ from: draft.from, toInclusive: draft.toInclusive });
     onOpenChange(false);
   };
   const choose = (item: OwnerDatePreset) => {
     if (item === "custom") {
+      // Start from the range already in use, so a change is one date at a time and then Apply.
+      setDraft(custom ?? { from: "", toInclusive: "" });
       setPickingCustom(true);
       return;
     }
@@ -127,7 +141,9 @@ export function OwnerFilters({
               type="button"
               className="filter-choice"
               aria-pressed={
-                item === "custom" ? preset === "custom" || pickingCustom : preset === item
+                item === "custom"
+                  ? pickingCustom || preset === "custom"
+                  : !pickingCustom && preset === item
               }
               onClick={() => choose(item)}
             >
@@ -143,11 +159,7 @@ export function OwnerFilters({
                   type="date"
                   aria-label="Custom start date"
                   value={draft.from}
-                  onChange={(event) => {
-                    const next = { ...draft, from: event.target.value };
-                    setDraft(next);
-                    applyCustom(next.from, next.toInclusive);
-                  }}
+                  onChange={(event) => setDraft({ ...draft, from: event.target.value })}
                 />
               </label>
               <label>
@@ -156,13 +168,24 @@ export function OwnerFilters({
                   type="date"
                   aria-label="Custom end date"
                   value={draft.toInclusive}
-                  onChange={(event) => {
-                    const next = { ...draft, toInclusive: event.target.value };
-                    setDraft(next);
-                    applyCustom(next.from, next.toInclusive);
-                  }}
+                  onChange={(event) => setDraft({ ...draft, toInclusive: event.target.value })}
                 />
               </label>
+              {backwards ? (
+                <p className="filter-custom-note" id={id + "-reason"} role="status">
+                  {BACKWARDS_REASON}
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="btn filter-apply"
+                data-testid="filters-apply"
+                disabled={!complete}
+                aria-describedby={backwards ? id + "-reason" : undefined}
+                onClick={applyCustom}
+              >
+                Apply
+              </button>
             </div>
           ) : null}
           {showCompare ? (
