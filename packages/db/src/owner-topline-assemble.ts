@@ -177,20 +177,45 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
       fact.date >= loadFrom &&
       fact.date <= asOf,
   );
-  const expected = live.filter((span) => apps.includes(span.platform));
+  // The picked apps' live feeds decide which days exist. A lagging app picked on its own (it has
+  // no live feed) uses its own feeds, so its days show instead of none (facts here are only the
+  // picked apps', so another app's feed can't be required).
+  const pickedLive = live.filter((span) => apps.includes(span.platform));
+  const expected =
+    pickedLive.length > 0 ? pickedLive : spans.filter((span) => apps.includes(span.platform));
   const { available, missing } = likeForLikeDays(facts, expected, loadFrom, asOf);
   const firstDataDay = minIso(spans.map((span) => span.first));
+  // "Last week" is the latest complete week of the live feeds of every app, as on Overview. A
+  // lagging app picked on its own must not slide it back to the last week that app has in full
+  // (Compare on used to show the week before). The cards still use only that app's own days.
+  const ownWindow =
+    pickedLive.length === 0 && request.preset === "last_week"
+      ? comparisonRange({
+          preset: "last_week",
+          asOf,
+          compare: "on",
+          availableDays: daysBetweenInclusive(loadFrom, asOf).filter((day) =>
+            live.some((span) => span.first <= day && day <= span.latest),
+          ),
+          firstDataDay,
+        }).current
+      : null;
+  const rangeInput = ownWindow
+    ? {
+        preset: "custom" as const,
+        asOf,
+        custom: { from: ownWindow.from, toInclusive: addIsoDays(ownWindow.to, -1) },
+      }
+    : { preset: request.preset, asOf, custom: request.custom };
   const range =
     request.compare === "on"
       ? comparisonRange({
-          preset: request.preset,
-          asOf,
+          ...rangeInput,
           compare: "on",
-          custom: request.custom,
           availableDays: available,
           firstDataDay,
         })
-      : comparisonRange({ preset: request.preset, asOf, compare: "off", custom: request.custom });
+      : comparisonRange({ ...rangeInput, compare: "off" });
   const dropped = new Set(range.droppedDays);
   const availableSet = new Set(available);
   const currentDays = new Set(
@@ -477,7 +502,11 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
         }
       : {}),
   });
-  const staleNote = staleFeedNote(spans, input.outlets, apps);
+  // A lagging app picked on its own is shown (its own days), so it is not "left out".
+  const shownLagging = new Map(
+    pickedLive.length === 0 ? expected.map((span) => [span, true] as const) : [],
+  );
+  const staleNote = staleFeedNote(spans, input.outlets, apps, shownLagging);
   if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
 
   const nameOf = new Map(input.outlets.map((outlet) => [outlet.id, outlet.name]));

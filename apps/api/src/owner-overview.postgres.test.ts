@@ -917,9 +917,10 @@ describePostgres("live Overview (PostgreSQL)", () => {
       const data = await overview(`outletIds=${outlet.one},${outlet.empty}`);
       const emptyName = data.outlets.find((item) => item.id === outlet.empty)?.name ?? "";
       expect(emptyName).not.toBe("");
-      // Named, with the real last day, and the stale outlet adds nothing to the figures.
+      // Named, with the real last day. Its later days are Swiggy's missing payout days (Not in
+      // yet), not a silently dropped outlet; its daily figures add nothing outside its days.
       expect(data.lagNote).toContain(
-        `Swiggy figures for ${emptyName} (after 20 Feb) haven't come in yet, so that outlet is left out of Swiggy.`,
+        `Swiggy figures for ${emptyName} (after 20 Feb) haven't come in yet.`,
       );
       expect(withoutStale.lagNote ?? "").not.toContain("left out of Swiggy");
       expect(cardOf(data, "sales").value).toBe(cardOf(withoutStale, "sales").value);

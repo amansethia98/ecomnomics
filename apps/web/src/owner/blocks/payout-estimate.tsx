@@ -59,11 +59,23 @@ export function payoutFace(
   const text = payoutValueText(value, unit);
   if (!estimate) return { main: text, second: null, showsChange: true };
   if (estimate.state === "none" || value == null) {
+    // Days before the first payout file will never have a payout: say so, not "Not in yet".
+    if (estimate.noFiles) {
+      return { main: "No payout files for these days", second: null, showsChange: false };
+    }
     return { main: "Not in yet", second: null, showsChange: false };
   }
   if ((estimate.adsMissingCycles ?? []).length > 0) {
     // A cycle's ad charge is missing and can't be worked out: no figure to show, not even ≈.
     return { main: "Not in yet", second: null, showsChange: false };
+  }
+  if (estimate.state === "not-in-yet" && (estimate.pending ?? []).length > 0) {
+    // An app has days it can't work out yet: the figure is only what is known so far.
+    return {
+      main: "Not in yet",
+      second: { kind: "estimate", text: soFarText(estimate, text) },
+      showsChange: false,
+    };
   }
   if (estimate.state === "not-in-yet") {
     return {
@@ -76,6 +88,21 @@ export function payoutFace(
     return { main: text, second: { kind: "tag", text: "≈ Estimated" }, showsChange: true };
   }
   return { main: text, second: null, showsChange: true };
+}
+
+/** "₹2,94,990 so far · Swiggy missing 2 – 12 Dec" (the app is named unless it is the only one). */
+export function soFarText(estimate: PayoutCardEstimate, text: string): string {
+  const pending = estimate.pending ?? [];
+  // Name the app unless it is the only app on the card.
+  const named = (app: PayoutEstimateApp) =>
+    !(estimate.lastActual.length === 1 && estimate.lastActual[0]?.app === app);
+  const gaps = pending.map(
+    (item) =>
+      (named(item.app) ? APP_NAME[item.app] + " " : "") +
+      "missing " +
+      (item.from === item.to ? day(item.from) : formatOwnerDateRange(item.from, item.to, "never")),
+  );
+  return [text + " so far", ...gaps].join(" · ");
 }
 
 /** "Last actual payout: Zomato 29 Nov · Swiggy 21 Nov" (only the apps shown). */
@@ -274,7 +301,12 @@ export function PayoutSecondLine({
 }) {
   if (face.second?.kind === "estimate") {
     return (
-      <div className={`${className} est-line`} data-estimate="line" title={face.second.text}>
+      <div
+        // A "so far" line names the missing app and days: it wraps instead of being cut.
+        className={`${className} est-line${face.second.text.includes(" so far") ? " est-wrap" : ""}`}
+        data-estimate="line"
+        title={face.second.text}
+      >
         <span className="est-text">{face.second.text}</span>
       </div>
     );

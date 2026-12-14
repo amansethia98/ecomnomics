@@ -235,6 +235,10 @@ export const PayoutEstimateBlockSchema = z.object({
   /** Current figures over only the days paired with `previous` (the change % base). */
   matched: PartsSchema.nullable().optional(),
   previousEstimatedDays: z.number(),
+  /** Shown days this app should have figures for but has none yet (no actual, no estimate). */
+  pendingDays: z.array(IsoDate).optional(),
+  /** Shown days before this app's first payout file: there will never be a payout figure. */
+  noFileDays: z.array(IsoDate).optional(),
   /** Outlets left out because no estimate can be made for them (no files, or under 2 weeks). */
   leftOutOutlets: z.array(z.string()),
   /** Shown cycles whose ad charge is worked out from daily ad spend (no ad line in the file yet). */
@@ -311,6 +315,13 @@ export const PayoutCardEstimateSchema = z.object({
     .optional(),
   /** Net Payout, Payout % and Ads: cycles whose ad charge is not in the file and can't be worked out yet. */
   adsMissingCycles: z.array(SpanSchema.extend({ app: z.enum(["zomato", "swiggy"]) })).optional(),
+  /**
+   * Apps with shown days they can't work out yet (no actual, no estimate): the card is
+   * "Not in yet" and its figure covers only the other days ("so far").
+   */
+  pending: z.array(SpanSchema.extend({ app: z.enum(["zomato", "swiggy"]) })).optional(),
+  /** Every shown day is before the apps' first payout file: there are no payout files for these days. */
+  noFiles: z.boolean().optional(),
 });
 export type PayoutCardEstimate = z.infer<typeof PayoutCardEstimateSchema>;
 
@@ -412,10 +423,22 @@ export function payoutCard(
     .map((b) => b.platform);
   const anyEstimated =
     shown.some((b) => b.payoutEstimate.estimatedDays > 0) || adsEstimated.length > 0;
+  // An app with shown days it can't work out keeps that app and the total at "Not in yet"; the
+  // figure is only what is known so far (never a total that quietly misses days).
+  const pending = withParts.flatMap((b) => {
+    const days = b.payoutEstimate.pendingDays ?? [];
+    const from = days[0];
+    const to = days.at(-1);
+    return from && to ? [{ app: b.platform, from, to }] : [];
+  });
+  const noFiles =
+    shown.length === 0 &&
+    pending.length === 0 &&
+    withParts.some((b) => (b.payoutEstimate.noFileDays ?? []).length > 0);
   const state: PayoutCardEstimate["state"] =
     shown.length === 0
       ? "none"
-      : failing.length > 0 || adsMissing.length > 0
+      : failing.length > 0 || adsMissing.length > 0 || pending.length > 0
         ? "not-in-yet"
         : anyEstimated
           ? "estimated"
@@ -484,6 +507,8 @@ export function payoutCard(
           : [],
       ),
       lastActual: withParts.map((b) => ({ app: b.platform, date: b.payoutEstimate.lastActual })),
+      ...(pending.length > 0 ? { pending } : {}),
+      ...(noFiles ? { noFiles } : {}),
       failing,
       previousEstimated: prevBlocks.some(
         (b) =>

@@ -323,7 +323,8 @@ export function ChargesScreen({
   const noEarlier = range.compareLabel === "No earlier data to compare";
   const cards = CHARGES_CARD_KEYS.map((key) => ({
     key,
-    ...payoutCard(key as PayoutCardMetric, platforms),
+    // Whole rupees per app first, then added: Both is exactly Zomato + Swiggy, as on Overview.
+    ...payoutCard(key as PayoutCardMetric, platforms, { shown: true }),
   }));
   const multiOutlet = data.outlets.length > 1 && (outletIds === null ? true : outletIds.length > 1);
   const cycles = data.charges.cycles.filter((cycle) => shownApps.includes(cycle.app));
@@ -660,7 +661,7 @@ function ChargesCardView({
   const face = payoutFace(estimate, value, unit);
   const state = estimate.state;
   const estimated = state === "estimated" || state === "not-in-yet";
-  const pct = changePct(matched ?? value, previous);
+  const pct = changePct(matched ?? null, previous);
   const rawText = formatChangePct(pct);
   // The mock keeps one decimal on a flat change too ("0.0%").
   const text = rawText === "0%" ? "0.0%" : rawText;

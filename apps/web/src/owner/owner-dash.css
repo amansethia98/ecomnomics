@@ -1555,6 +1555,17 @@
   text-overflow: ellipsis;
 }
 /* The narrow six-up cards: a touch smaller so "Estimated ≈ ₹12,34,567" still fits on one line. */
+.owner-dash .est-line.est-wrap {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.3;
+}
+/* A "so far" line may take two or three lines; the card grows instead of cutting it. */
+.owner-dash .card .ch.est-wrap {
+  height: auto;
+  min-height: 1.5em;
+}
 .owner-dash .g6 .card .ch.est-line .est-text,
 .owner-dash .g5 .card .ch.est-line .est-text {
   font-size: 10.5px;

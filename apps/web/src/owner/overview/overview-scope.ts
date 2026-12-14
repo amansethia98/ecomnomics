@@ -101,7 +101,11 @@ function scale(value: number, num: number, den: number): number {
 }
 
 function scaleSeries(series: PlatformSeries, num: number, den: number): PlatformSeries {
-  return { salesPaise: scale(series.salesPaise, num, den), orders: scale(series.orders, num, den) };
+  return {
+    salesPaise: scale(series.salesPaise, num, den),
+    orders: scale(series.orders, num, den),
+    ...(series.missing ? { missing: true } : {}),
+  };
 }
 
 function scalePoint(point: OverviewPoint, num: number, den: number): OverviewPoint {
@@ -141,6 +145,8 @@ function pickPoint(point: OverviewPoint, platform: OverviewPlatformFilter): Over
     ...point,
     salesPaise: part.salesPaise,
     orders: part.orders,
+    // The picked app has no report that day: the whole line breaks there.
+    ...(part.missing ? { missing: true } : {}),
     zomato: platform === "zomato" ? part : empty,
     swiggy: platform === "swiggy" ? part : empty,
     outlets,
@@ -334,12 +340,20 @@ function cardsFromPlatforms(
  * selected block has any, the card says so ("—" / first payout not in yet)
  * instead of showing ₹0.
  */
+/**
+ * An app has daily figures in the shown days when the server counted any (a lagging app still has
+ * its earlier days). Older payloads without the count fall back to "has a newest day".
+ */
+export function hasDailyFigures(block: Pick<PlatformBlock, "daysShown" | "latestDaily">): boolean {
+  return block.daysShown != null ? block.daysShown > 0 : Boolean(block.latestDaily);
+}
+
 function liveCardsFromPlatforms(
   templates: readonly OverviewCard[],
   blocks: readonly PlatformBlock[],
   platform: OverviewPlatformFilter,
 ): OverviewCard[] {
-  const daily = blocks.filter((block) => block.latestDaily);
+  const daily = blocks.filter(hasDailyFigures);
   const paid = blocks.filter((block) => block.latestPaidWeek);
   const computed = cardsFromPlatforms(templates, daily, platform);
   const weekly = cardsFromPlatforms(templates, paid, platform);
@@ -435,7 +449,13 @@ export function scopeOverview(
       ? picked.map((block) => ({
           ...block,
           ...(noneSelected
-            ? { latestDaily: null, lastDaily: null, latestPaidWeek: null, pendingWeek: null }
+            ? {
+                latestDaily: null,
+                lastDaily: null,
+                daysShown: 0,
+                latestPaidWeek: null,
+                pendingWeek: null,
+              }
             : {}),
           payoutEstimate: null,
         }))
@@ -455,7 +475,11 @@ export function scopeOverview(
         previous: null,
       }))
     : unfiltered
-      ? data.cards
+      ? // Live answers carry exact paise. Payout cards are rebuilt from the shown apps so the
+        // rounding rule is the same as on the other pages: the sum of each app's rounded figure.
+        live
+        ? data.cards.map((card) => payoutCardFrom(card, platforms) ?? card)
+        : data.cards
       : cardsFromPlatforms(data.cards, platforms, filter.platform, live).map((card) =>
           noPayoutScope && card.key in PAYOUT_CARD_METRIC
             ? { ...withoutEstimate(card), value: null, previous: null }

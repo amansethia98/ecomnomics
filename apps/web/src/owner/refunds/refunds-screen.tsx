@@ -137,10 +137,10 @@ export function toneOf(change: number | null, good: "down" | "up" | "neutral"): 
 export function changeParts(
   value: number | null,
   previous: number | null,
-  /** Compare on: the figure over only the paired days; the change uses it instead of value. */
+  /** Compare on: the figure over only the paired days; the change uses only it; with none there is no change. */
   matched?: number | null,
 ) {
-  const change = changePct(matched ?? value, previous);
+  const change = changePct(matched ?? null, previous);
   const raw = formatChangePct(change);
   if (raw == null) return null;
   return { change, text: raw === "0%" ? "0.0%" : raw, arrow: changeArrow(change) };
@@ -591,36 +591,8 @@ export function RefundsScreen({
       lagLines.push(t`${APP_NAME[app]} figures after ${day(latest)} haven't come in yet.`);
     }
   }
-  const compareSentence = (() => {
-    if (!compareWindow || appsWithDays.length === 0) return undefined;
-    const pieces = appsWithDays.map((app) => {
-      const item = perApp.get(app);
-      const now = item?.matched;
-      const before = item?.previous;
-      if (!now?.first || !now.last || !before?.first || !before.last) return "";
-      return (
-        APP_NAME[app] +
-        " " +
-        span(now.first, now.last) +
-        (appsWithDays.length > 1 ? " against " : " with ") +
-        span(before.first, before.last)
-      );
-    });
-    const whole = appsWithDays.every((app) => {
-      const item = perApp.get(app);
-      return item?.current.first === cur.from && item.current.last === end;
-    });
-    if (whole && (appsWithDays.length > 1 || lagLines.length === 0)) return undefined;
-    const lagging = appsWithDays.filter((app) => {
-      const item = perApp.get(app);
-      return !(item?.current.first === cur.from && item?.current.last === end);
-    });
-    if (appsWithDays.length === 1) return t`Changes compare ${pieces[0]}.`;
-    return t`Changes compare the same days on both sides (${lagging.map((app) => pieces[appsWithDays.indexOf(app)]).join("; ")}).`;
-  })();
-  const lagNote = [lagLines.join(" "), appsWithDays.length > 1 ? compareSentence : undefined]
-    .filter(Boolean)
-    .join(" ");
+  // One app on its own: the page note (built on the server) names that app's paired days.
+  const lagNote = lagLines.join(" ");
   const failingMoney = shownMoney.filter(
     (item) =>
       (item.payoutEstimate?.estimatedDays ?? 0) > 0 &&
@@ -641,7 +613,6 @@ export function RefundsScreen({
   const calloutNotes = [
     moneyLine,
     lagNote || undefined,
-    appsWithDays.length === 1 ? compareSentence : undefined,
     failNote,
     leftOutNote,
     live ? data.note : undefined,

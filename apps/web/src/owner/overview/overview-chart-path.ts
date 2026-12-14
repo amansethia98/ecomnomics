@@ -384,8 +384,10 @@ export function bucketize(
     return daily.map((point) => ({
       missing: (point as { missing?: boolean }).missing === true,
       label: point.date,
-      value:
-        metric === "orders"
+      // A missing day has no value: it is a gap, left out of the y axis, and reads "No data".
+      value: (point as { missing?: boolean }).missing
+        ? Number.NaN
+        : metric === "orders"
           ? point.orders
           : metric === "aov"
             ? point.orders === 0

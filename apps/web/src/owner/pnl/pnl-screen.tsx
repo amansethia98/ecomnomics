@@ -38,6 +38,7 @@ import type { PnlFixtureOptions, PnlFixtureQuery } from "./pnl-fixture";
 import { pnlFixture } from "./pnl-fixture";
 import {
   appLagNotes,
+  cardSoFarText,
   checkLine,
   needsText,
   paidViewNote,
@@ -74,9 +75,12 @@ function CardView({
   compareOn,
   lagging,
   costsLink,
+  soFar,
 }: {
   cardKey: keyof typeof CARD_LABEL;
   cell: PnlCell;
+  /** Not in yet: the apps' known part, "Zomato ₹X so far · Swiggy missing from 22 Nov". */
+  soFar?: string | null;
   compareOn: boolean;
   lagging: boolean;
   /** Settings > Your costs, for "Add your costs ›". */
@@ -89,7 +93,7 @@ function CardView({
   const pct =
     cardKey === "profit" || !shown
       ? null
-      : changePct(cell.matchedPaise ?? cell.paise, cell.previousPaise);
+      : changePct(cell.matchedPaise ?? null, cell.previousPaise);
   const rawText = formatChangePct(pct);
   const text = rawText === "0%" ? "0.0%" : rawText;
   const rounded = pct == null ? null : roundedChangePct(pct);
@@ -113,7 +117,8 @@ function CardView({
     extra = cell.reason ?? null;
   } else if (cell.state === "not-in-yet") {
     main = "Not in yet";
-    if (cell.paise != null)
+    if (soFar) second = { kind: "estimate", text: soFar };
+    else if (cell.paise != null)
       // A no-break space keeps "≈" on the line of its amount at 320.
       second = { kind: "estimate", text: `Estimated ≈\u00a0${payoutRupees(cell.paise)}` };
   } else {
@@ -420,6 +425,14 @@ export function PnlScreen({
                       compareOn={pnl.compareOn && !compareOff}
                       lagging={pnl.lagging.length > 0}
                       costsLink={costsLink}
+                      soFar={cardSoFarText({
+                        cardKey: card.key,
+                        cell: card.cell,
+                        columns: pnl.columns,
+                        platforms: data.platforms,
+                        toInclusive: pnl.toInclusive,
+                        rupees: payoutRupees,
+                      })}
                     />
                   ))}
                 </div>

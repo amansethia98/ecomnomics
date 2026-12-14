@@ -53,7 +53,7 @@ import {
   TOP_ROW,
 } from "./overview-model";
 import type { OverviewPlatformFilter } from "./overview-scope";
-import { scopeOverview } from "./overview-scope";
+import { hasDailyFigures, scopeOverview } from "./overview-scope";
 
 /**
  * Callout lines kept free under the chips: the two data lines plus room for the payout-days note and
@@ -297,7 +297,7 @@ export function OverviewScreen({
 
   // Live data: an app with no daily rows or no paid week shows "—", never ₹0.
   const dayValOf = (block: PlatformBlock, value: number) =>
-    isLive && !block.latestDaily ? null : value;
+    isLive && !hasDailyFigures(block) ? null : value;
   const weekVal = (block: PlatformBlock, value: number) =>
     isLive && !block.latestPaidWeek ? null : value;
   // Kind H rows: one app's own verdict, same rule as the cards.

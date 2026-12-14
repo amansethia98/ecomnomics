@@ -68,6 +68,7 @@ describe("overview formulas", () => {
         basis: "daily",
         metricKey: "ad_spend_paise",
         value: 100,
+        matched: 100,
         previous: 200,
         unit: "paise",
       }),
@@ -141,11 +142,11 @@ describe("change arrow and colour on every live card", () => {
   ]);
   for (const def of OVERVIEW_CARD_DEFS) {
     it(`${def.key}: a fall is a ${FALL_IS_GOOD.has(def.key) ? "green" : "red"} down-arrow with a minus sign, a rise the opposite`, () => {
-      const fall = { ...def, value: 95, previous: 100 };
+      const fall = { ...def, value: 95, matched: 95, previous: 100 };
       expect(formatChangePct(changePct(95, 100))).toBe("-5.0%");
       expect(changeTone(fall)).toBe(FALL_IS_GOOD.has(def.key) ? "good" : "bad");
       expect(changeArrow(changePct(95, 100))).toBe("↘");
-      const rise = { ...def, value: 105, previous: 100 };
+      const rise = { ...def, value: 105, matched: 105, previous: 100 };
       expect(formatChangePct(changePct(105, 100))).toBe("+5.0%");
       expect(changeTone(rise)).toBe(FALL_IS_GOOD.has(def.key) ? "bad" : "good");
       expect(changeArrow(changePct(105, 100))).toBe("↗");
@@ -157,12 +158,12 @@ describe("change arrow and colour on every live card", () => {
     const adSpend = OVERVIEW_CARD_DEFS.find((item) => item.key === "ad_spend");
     expect(sales && adSpend).toBeTruthy();
     for (const def of [sales!, adSpend!]) {
-      const even = { ...def, value: 100, previous: 100 };
+      const even = { ...def, value: 100, matched: 100, previous: 100 };
       expect(formatChangePct(changePct(100, 100))).toBe("0%");
       expect(changeTone(even)).toBe("flat");
       expect(changeArrow(changePct(100, 100))).toBe("→");
       // A raw minus that rounds to 0.0% still prints 0% and stays flat, not -0%.
-      const tinyDown = { ...def, value: 9_996, previous: 10_000 };
+      const tinyDown = { ...def, value: 9_996, matched: 9_996, previous: 10_000 };
       expect(formatChangePct(changePct(9_996, 10_000))).toBe("0%");
       expect(changeTone(tinyDown)).toBe("flat");
       expect(changeArrow(changePct(9_996, 10_000))).toBe("→");

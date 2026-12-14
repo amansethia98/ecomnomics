@@ -55,8 +55,13 @@ test.describe("live owner overview", () => {
     // payout does not pass the backtest, so the card reads "Not in yet" with the estimate under it.
     expect(net?.estimate?.state).toBe("not-in-yet");
     await expect(page.locator("[data-card=net_payout] .v")).toHaveText("Not in yet");
+    // Both apps: each app's figure is rounded to the rupee first, then added (as on Payouts).
+    const shownNet = data.platforms.reduce((sum, block) => {
+      const parts = block.payoutEstimate?.current.net_payout;
+      return parts ? sum + Math.round((parts.confirmed + parts.estimated) / 100) * 100 : sum;
+    }, 0);
     await expect(page.locator("[data-card=net_payout] .ch")).toHaveText(
-      `Estimated ≈ ${rupees(net?.value ?? null)}`,
+      `Estimated ≈ ${rupees(shownNet)}`,
     );
     // Swiggy is behind: the callout names each app's last daily-report day. The range stops on
     // Swiggy's day, so there is no "haven't come in yet" line. No demo figure appears.

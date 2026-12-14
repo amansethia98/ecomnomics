@@ -376,7 +376,9 @@ export function OverviewChart({
     const runs: (typeof pts)[] = [];
     let run: typeof pts = [];
     pts.forEach((item, index) => {
-      if ((evenSteps || chargeMetric) && buckets[index]?.missing) {
+      // A day with no value (an app with no report that day) always breaks the line.
+      const gap = buckets[index]?.missing && !Number.isFinite(buckets[index]?.value ?? 0);
+      if (((evenSteps || chargeMetric) && buckets[index]?.missing) || gap) {
         if (run.length > 0) runs.push(run);
         run = [];
         return;
@@ -458,6 +460,11 @@ export function OverviewChart({
     ? `Last period (${compareRangeLabel.replace(/^vs\s/, "")})`
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
+  // A day an app has no report for: its line breaks there and the legend says "No data".
+  const gapAt = (id: string, index: number) => {
+    const bucket = bucketsOf(id)[index];
+    return Boolean(bucket?.missing && !Number.isFinite(bucket.value));
+  };
   const figureFor = (id: string) => {
     if (columns || metric === "complaints_pct" || isDiscountMetric(metric) || adsMetric) {
       // The scrubbed bucket, else the newest one; an app with no days there reads "—", never a
@@ -518,7 +525,9 @@ export function OverviewChart({
           rows: [
             ...drawn.map((item) => ({
               name: item.label,
-              value: formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
+              value: gapAt(item.id, active)
+                ? "No data"
+                : formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
             })),
             ...(othersLine
               ? [
@@ -652,7 +661,9 @@ export function OverviewChart({
           {legendSeries.map((item) => {
             const value = (
               <span className="owner-scrub-value" data-testid="scrub-value">
-                {formatChartValue(figureFor(item.id), metric)}
+                {active != null && gapAt(item.id, active)
+                  ? "No data"
+                  : formatChartValue(figureFor(item.id), metric)}
               </span>
             );
             if ("plotted" in item && item.plotted === false) {
@@ -900,8 +911,8 @@ export function OverviewChart({
             : null}
           {lineItems.map((item) =>
             pointsFor(bucketsOf(item.id)).map((point, i) =>
-              (evenSteps || chargeMetric) &&
-              bucketsOf(item.id)[i]?.missing ? null : chargeMetric ? (
+              ((evenSteps || chargeMetric) && bucketsOf(item.id)[i]?.missing) ||
+              !Number.isFinite(bucketsOf(item.id)[i]?.value ?? 0) ? null : chargeMetric ? (
                 <circle
                   key={item.id + "-dot-" + i}
                   data-series={item.id}

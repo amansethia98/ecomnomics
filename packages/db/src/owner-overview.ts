@@ -122,7 +122,10 @@ export async function readOverview(
   query: OwnerOverviewQuery,
   today = indiaCivilDate(new Date()),
 ): Promise<OverviewData> {
-  return loadOverview(db, scope, query, today, assembleOverview);
+  // Overview and Payouts read the same payout days as Charges, P&L and Accounting.
+  return loadOverview(db, scope, query, today, (input) =>
+    assembleOverview({ ...input, keepLaggingFeeds: true }),
+  );
 }
 
 /** Loads Overview's rows once and hands them to an assembler (Overview, Charges). */
