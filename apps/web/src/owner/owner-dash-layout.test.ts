@@ -22,19 +22,20 @@ it("the estimate line wraps instead of being cut", () => {
   expect(rule.slice(0, 300)).not.toContain("text-overflow: ellipsis");
 });
 
-it("card titles up to 1000 px wrap in two lines, never clamp to an ellipsis, and keep the figures level", () => {
+it("card titles up to 1000 px are never below 12 px, never clamp to an ellipsis, and keep the figures level", () => {
   const block = css.slice(css.indexOf("/* Card titles up to 1000 px"));
   expect(block).toContain("@media (max-width: 1000px)");
-  // Two reserved lines in every card, so the figures in a row start at the same height.
-  expect(block).toMatch(/height: 2\.7em;/);
   expect(block).toContain("-webkit-line-clamp: unset");
-  expect(block).toMatch(/font-size: clamp\(9\.5px, 8\.7cqw, 13px\)/);
+  // Never smaller than 12 px, and no shrink rule.
+  expect(block).toMatch(/font-size: 12px;/);
+  expect(block).not.toMatch(/font-size: clamp/);
+  expect(block).not.toMatch(/cqw/);
+  // Two reserved lines in every card from 401 px, so the figures in a row start at the same height.
+  expect(block).toMatch(/height: 2\.7em;/);
+  // At 400 px and under a title may take three lines; every card reserves three, so figures stay level.
+  expect(block).toMatch(/@media \(max-width: 400px\)[\s\S]*height: 4\.05em;/);
   // The info button only pushes the first line away.
   expect(block).toMatch(/\.t::before \{[^}]*float: right/);
-  // A card that carries the "estimate" tag gets a third line only where it cannot fit on line two.
-  expect(block).toMatch(
-    /@container \(max-width: 165px\)[\s\S]*:has\(\.tl-est\)[\s\S]*height: 4\.05em/,
-  );
 });
 
 it("the two custom date boxes share the panel width and never run past it", () => {

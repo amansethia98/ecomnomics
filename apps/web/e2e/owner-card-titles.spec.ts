@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-// A card title wraps to at most two lines and is never cut or ended with an ellipsis (up to 1000 px),
-// and the figures in a row stay level whichever titles wrap. Made-up titles in the real card markup.
+// A card title is never smaller than 12 px and never cut or ended with an ellipsis. It wraps to at most
+// two lines from 401 to 1000 px and to at most three lines at 400 px and under, and the figures in a row
+// stay level whichever titles wrap. Made-up titles in the real card markup.
 const TITLES = [
   "Total Deductions (payout)",
   "Orders",
@@ -11,8 +12,8 @@ const TITLES = [
   "Sales",
 ];
 
-for (const width of [320, 340, 390, 701, 768, 900, 1000]) {
-  test(`card titles wrap, are never cut, and figures stay level at ${width}px`, async ({
+for (const width of [320, 340, 390, 400, 401, 701, 768, 900, 1000]) {
+  test(`card titles are at least 12px, wrap, are never cut, and figures stay level at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -43,8 +44,8 @@ for (const width of [320, 340, 390, 701, 768, 900, 1000]) {
             "</div>",
         )
         .join("");
-      // The shrink-to-fit is tuned to Figtree. Where that font is not installed (a bare CI machine) a
-      // wider fallback font may need a third line, so cut text is only asserted when Figtree is there.
+      // Line counts depend on the font. Where Figtree is not installed (a bare CI machine) a wider
+      // fallback font may need an extra line, so cut text and line counts are only asserted with Figtree.
       const measure = (family: string) => {
         const context = document.createElement("canvas").getContext("2d");
         if (!context) return 0;
@@ -52,14 +53,27 @@ for (const width of [320, 340, 390, 701, 768, 900, 1000]) {
         return context.measureText("Total Deductions (payout) mmmm").width;
       };
       const figtree = measure("Figtree, monospace") !== measure("monospace");
+      const maxLines = window.innerWidth <= 400 ? 3 : 2;
       const cut: string[] = [];
+      const small: string[] = [];
       for (const t of host.querySelectorAll<HTMLElement>(".card .t")) {
         const style = getComputedStyle(t);
-        const lineHeight = Number.parseFloat(style.lineHeight);
+        if (Number.parseFloat(style.fontSize) < 12)
+          small.push((t.textContent ?? "") + " " + style.fontSize);
+        // Lines of the title's own text (the reserved height is not a line count).
+        const range = document.createRange();
+        const tops: number[] = [];
+        for (const node of t.childNodes) {
+          if (node.nodeType !== 3 || !(node.textContent ?? "").trim()) continue;
+          range.selectNodeContents(node);
+          for (const rect of range.getClientRects()) {
+            if (rect.width > 0 && !tops.some((top) => Math.abs(top - rect.top) < 4))
+              tops.push(rect.top);
+          }
+        }
         const clipped = t.scrollHeight > t.clientHeight + 1;
-        const lines = Math.round(t.scrollHeight / lineHeight);
-        if (style.textOverflow === "ellipsis" || (figtree && (clipped || lines > 2))) {
-          cut.push((t.textContent ?? "") + " lines" + lines);
+        if (style.textOverflow === "ellipsis" || (figtree && (clipped || tops.length > maxLines))) {
+          cut.push((t.textContent ?? "") + " lines" + tops.length);
         }
       }
       const misaligned: string[] = [];
@@ -74,10 +88,11 @@ for (const width of [320, 340, 390, 701, 768, 900, 1000]) {
           if (Math.max(...tops) - Math.min(...tops) > 1) misaligned.push(tops.join(","));
         }
       }
-      return { cut, misaligned };
+      return { cut, small, misaligned };
     }, TITLES);
 
     expect(result.cut).toEqual([]);
+    expect(result.small).toEqual([]);
     expect(result.misaligned).toEqual([]);
   });
 }

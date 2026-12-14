@@ -2897,18 +2897,11 @@
   }
 }
 
-/* Card titles up to 1000 px: never an ellipsis. A title takes at most two lines of its own text, so
-   it gets a little smaller as its card gets narrower (the card is the size container), and the info
-   button only pushes away the first line. Every title area is the same height in a row (two lines;
-   three where a card carries the "estimate" tag and is too narrow to fit it on line two), so the
-   figures in a row stay level. */
+/* Card titles up to 1000 px: never an ellipsis, and never smaller than 12 px. The info button only
+   pushes away the first line. Every title area is the same height in a row, so the figures in a row
+   stay level: two lines from 401 to 1000 px, three lines at 400 px and under (where a title may take
+   three lines). A card with the "estimate" tag gets a third line where it cannot fit on line two. */
 @media (max-width: 1000px) {
-  .owner-dash .g3 > .card,
-  .owner-dash .g4 > .card,
-  .owner-dash .g5 > .card,
-  .owner-dash .g6 > .card {
-    container-type: inline-size;
-  }
   .owner-dash .card .t,
   .owner-dash .g6 .card .t,
   .owner-dash.dc-page .card .t {
@@ -2918,7 +2911,7 @@
     overflow: hidden;
     -webkit-line-clamp: unset;
     line-clamp: unset;
-    font-size: clamp(9.5px, 8.7cqw, 13px);
+    font-size: 12px;
     overflow-wrap: break-word;
   }
   .owner-dash .card .t::before {
@@ -2929,6 +2922,14 @@
   }
   .owner-dash .card .tl-est {
     line-height: 1.3;
+  }
+}
+@media (min-width: 401px) and (max-width: 1000px) {
+  .owner-dash .g3 > .card,
+  .owner-dash .g4 > .card,
+  .owner-dash .g5 > .card,
+  .owner-dash .g6 > .card {
+    container-type: inline-size;
   }
   @container (max-width: 165px) {
     .owner-dash .g3:has(.tl-est) .card .t,
@@ -2944,13 +2945,10 @@
     width: 28px;
   }
 }
-/* The narrowest phones: a little less side padding so a two-line title has room. */
-@media (max-width: 360px) {
-  .owner-dash .g3 > .card,
-  .owner-dash .g4 > .card,
-  .owner-dash .g5 > .card,
-  .owner-dash .g6 > .card {
-    padding-left: 11px;
-    padding-right: 11px;
+@media (max-width: 400px) {
+  .owner-dash .card .t,
+  .owner-dash .g6 .card .t,
+  .owner-dash.dc-page .card .t {
+    height: 4.05em;
   }
 }
