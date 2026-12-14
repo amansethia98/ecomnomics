@@ -2,29 +2,35 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 /** The phone layout's width: the same 700 px the stylesheet's phone rules stop at. */
-const PHONE_QUERY = "(max-width: 700px)";
+const PHONE_MAX = 700;
 
-function onPhone(): boolean {
+function atMost(px: number): boolean {
   if (typeof window === "undefined") return false;
-  if (typeof window.matchMedia === "function") return window.matchMedia(PHONE_QUERY).matches;
-  return window.innerWidth <= 700;
+  if (typeof window.matchMedia === "function")
+    return window.matchMedia(`(max-width: ${px}px)`).matches;
+  return window.innerWidth <= px;
 }
 
-/** True on a phone (700 px or narrower); follows the window when it is resized or turned. */
-export function usePhone(): boolean {
-  const [phone, setPhone] = useState(onPhone);
+/** True when the window is `px` wide or narrower; follows the window when it is resized or turned. */
+export function useMaxWidth(px: number): boolean {
+  const [narrow, setNarrow] = useState(() => atMost(px));
   useEffect(() => {
-    const update = () => setPhone(onPhone());
+    const update = () => setNarrow(atMost(px));
     update();
     if (typeof window.matchMedia === "function") {
-      const media = window.matchMedia(PHONE_QUERY);
+      const media = window.matchMedia(`(max-width: ${px}px)`);
       media.addEventListener?.("change", update);
       return () => media.removeEventListener?.("change", update);
     }
     window.addEventListener("resize", update);
     return () => window.removeEventListener("resize", update);
-  }, []);
-  return phone;
+  }, [px]);
+  return narrow;
+}
+
+/** True on a phone (700 px or narrower). */
+export function usePhone(): boolean {
+  return useMaxWidth(PHONE_MAX);
 }
 
 export type LabelSource = "daily report" | "payout" | "daily report + payout";

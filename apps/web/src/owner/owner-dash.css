@@ -3138,3 +3138,60 @@
     inset: -12px -4px;
   }
 }
+
+/*
+ * Phone (600 px and narrower): the data notes fold into one line ("Data till Zomato 12 Dec · Swiggy
+ * 1 Dec") and a "How these numbers work ›" link that opens them in place as short bullets. Wider
+ * screens keep the paragraphs. Text is at least 12px and wraps; the link is 40px tall.
+ */
+@media (max-width: 600px) {
+  .owner-dash .owner-data-callout.folded {
+    min-height: 0;
+  }
+  .owner-dash .owner-data-callout.folded p[data-callout="summary"] {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+  .owner-dash .callout-more {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 40px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #0a7a72;
+    cursor: pointer;
+  }
+  .owner-dash .callout-more:focus-visible {
+    outline: 2px solid #0a7a72;
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+  .owner-dash .callout-more span {
+    display: inline-block;
+    transition: transform 0.15s ease;
+  }
+  .owner-dash .callout-more[aria-expanded="true"] span {
+    transform: rotate(90deg);
+  }
+  .owner-dash .callout-bullets {
+    margin: 0 0 6px;
+    padding: 0 0 0 18px;
+    list-style: disc;
+  }
+  .owner-dash .callout-bullets[hidden] {
+    display: none;
+  }
+  .owner-dash .callout-bullets li {
+    margin: 3px 0;
+    font-size: 12px;
+    line-height: 1.45;
+    overflow-wrap: break-word;
+  }
+}
