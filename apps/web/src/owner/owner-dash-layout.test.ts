@@ -36,3 +36,10 @@ it("card titles up to 1000 px wrap in two lines, never clamp to an ellipsis, and
     /@container \(max-width: 165px\)[\s\S]*:has\(\.tl-est\)[\s\S]*height: 4\.05em/,
   );
 });
+
+it("the two custom date boxes share the panel width and never run past it", () => {
+  const block = css.slice(css.indexOf(".owner-dash .filter-custom {"));
+  expect(block.slice(0, 200)).toContain("grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)");
+  const input = css.slice(css.indexOf(".owner-dash .filter-custom input {"));
+  expect(input.slice(0, 160)).toMatch(/min-width: 0;\s*width: 100%/);
+});

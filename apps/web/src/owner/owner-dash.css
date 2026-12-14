@@ -1270,7 +1270,7 @@
 
 .owner-dash .filter-custom {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   margin: 8px 0 4px;
 }
@@ -1298,6 +1298,9 @@
   cursor: not-allowed;
 }
 .owner-dash .filter-custom input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   font:
     500 13px Figtree,
     system-ui,
