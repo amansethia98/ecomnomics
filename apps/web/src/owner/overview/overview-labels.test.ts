@@ -192,3 +192,23 @@ it("places daily, weekly and monthly x labels so their boxes never overlap at 12
     }
   }
 });
+
+it("keeps every axis label inside the chart box, even the last one at 320 and 390", () => {
+  const width = 330;
+  const labels = Array.from({ length: 7 }, (_, i) => ({
+    primary: String(20 + i),
+    secondary: i === 6 ? "no data" : "Mo",
+  }));
+  const xs = labels.map((_, i) => 30 + (i * (width - 50)) / 6);
+  for (const options of [{}, { centered: true }, { evenSteps: true, centered: true }]) {
+    const placed = layoutAxisLabels(labels, xs, { ...options, bounds: { left: 0, right: width } });
+    expect(placed.length).toBeGreaterThan(0);
+    for (const label of placed) {
+      expect(label.left).toBeGreaterThanOrEqual(0);
+      expect(label.right).toBeLessThanOrEqual(width);
+    }
+  }
+  // Without bounds the wide last label runs past the box (the bug), so the clamp is what fixes it.
+  const loose = layoutAxisLabels(labels, xs, { centered: true });
+  expect(Math.max(...loose.map((label) => label.right))).toBeGreaterThan(width);
+});

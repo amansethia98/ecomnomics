@@ -167,13 +167,16 @@ it("links Payouts, Discounts, Charges, Refunds and P&L from the sidebar, keeping
   }
 });
 
-it("lists Payouts in the phone More menu", async () => {
+it("puts Payouts in the phone tab bar and Topline in the phone More menu", async () => {
   const host = await open("/restaurants/r1/payouts");
+  const tabs = [...host.querySelectorAll(".owner-tabbar a")].map((item) => item.textContent);
+  expect(tabs).toContain("Payouts");
   act(() => {
     (host.querySelector("[data-testid='owner-more']") as HTMLElement).click();
   });
   const labels = [...host.querySelectorAll(".owner-tabbar button")].map((item) => item.textContent);
-  expect(labels).toContain("Payouts");
+  expect(labels).toContain("Topline");
+  expect(labels).not.toContain("Kitchen");
 });
 
 it("/home renders the old owner frame exactly as main does, with no Payouts entry", async () => {
@@ -185,12 +188,13 @@ it("/home renders the old owner frame exactly as main does, with no Payouts entr
   expect(host.textContent).toContain("Coming soon");
   const oldSidebar = [...host.querySelectorAll("aside a")].map((item) => item.textContent);
   expect(oldSidebar.some((label) => label?.includes("Payouts"))).toBe(false);
-  // The phone More menu on /home is unchanged too.
+  // The phone More menu on /home lists the same live pages, none that is not built.
   act(() => {
     (host.querySelector("[data-testid='owner-more']") as HTMLElement).click();
   });
   const labels = [...host.querySelectorAll(".owner-tabbar button")].map((item) => item.textContent);
-  expect(labels).not.toContain("Payouts");
+  expect(labels).toContain("Topline");
+  expect(labels).not.toContain("Kitchen");
 });
 
 it("still sends an unknown screen to Home in the old owner frame", async () => {
