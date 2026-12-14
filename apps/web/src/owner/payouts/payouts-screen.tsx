@@ -570,7 +570,11 @@ function StepRow({
 
 function BankRow({ row, outlet }: { row: PayoutBankRow; outlet: boolean }) {
   return (
-    <div className="po-brow" data-bank-row={row.app}>
+    <div
+      className="po-brow"
+      data-bank-row={row.app}
+      data-worked-out={row.workedOut ? "true" : undefined}
+    >
       <span className="d">{day(row.date)}</span>
       <span className={row.app === "zomato" ? "pill pz" : "pill ps2"}>
         <span className="lg">{row.app === "zomato" ? "Z" : "S"}</span>

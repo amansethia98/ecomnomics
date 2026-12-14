@@ -619,3 +619,29 @@
     grid-row: auto;
   }
 }
+
+/*
+ * Tablet (701-1000 px) uses the phone navigation: the tab bar and its More menu replace the
+ * sidebar, so the content keeps the whole width. The sidebar and the full-width layout come back
+ * at 1001 px and up. Phones (700 px and under) are unchanged.
+ */
+.ecomnomics .owner-tab-pad {
+  padding-bottom: 5rem;
+}
+.ecomnomics .owner-tab-pad-main {
+  padding-bottom: 6rem;
+}
+@media (min-width: 1001px) {
+  .ecomnomics .owner-tabbar {
+    display: none;
+  }
+  .ecomnomics .owner-old-aside {
+    display: flex;
+  }
+  .ecomnomics .owner-tab-pad {
+    padding-bottom: 0;
+  }
+  .ecomnomics .owner-tab-pad-main {
+    padding-bottom: 2.5rem;
+  }
+}

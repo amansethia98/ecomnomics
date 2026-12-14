@@ -1893,23 +1893,28 @@
 /* Desktop: the due row's amount ("Not in file yet") can squeeze the date column, so the date takes
    its second line across the whole row instead of wrapping. */
 @media (min-width: 701px) {
+  .owner-dash .po-brow[data-worked-out="true"],
   .owner-dash .po-brow[data-bank-row="due"] {
     grid-template-columns: 52px auto minmax(0, 1fr);
     grid-template-areas: "d p a" "c c c";
     column-gap: 10px;
     padding: 6px 0;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .d,
   .owner-dash .po-brow[data-bank-row="due"] .d {
     grid-area: d;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .pill,
   .owner-dash .po-brow[data-bank-row="due"] .pill {
     grid-area: p;
     justify-self: start;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .a,
   .owner-dash .po-brow[data-bank-row="due"] .a {
     grid-area: a;
     justify-self: end;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .c,
   .owner-dash .po-brow[data-bank-row="due"] .c {
     grid-area: c;
   }
@@ -2761,4 +2766,42 @@
 /* The callout slides between heights (Web Animations, 200ms); clip its lines while it does. */
 .owner-dash .owner-data-callout {
   overflow: hidden;
+}
+
+/* Not built yet: the sidebar entry is plain grey text, never a link. */
+.owner-dash .side .it.soon {
+  color: #7a8f8c;
+  cursor: default;
+}
+.owner-dash .side .it.soon::after {
+  content: "Coming soon";
+  margin-left: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+/*
+ * Tablet, 701-1000 px. The phone tab bar and More menu replace the sidebar (see owner.css), so the
+ * content has the full width. KPI rows fill the width in cards of at least 150 px, and the two-app
+ * blocks stack below 900 px. 1280 and above and 700 and below are unchanged.
+ */
+@media (min-width: 701px) and (max-width: 1000px) {
+  .owner-dash .side {
+    display: none;
+  }
+  .owner-dash .g3,
+  .owner-dash .g4,
+  .owner-dash .g5,
+  .owner-dash .g6 {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  .owner-dash .plats {
+    grid-template-columns: 1fr;
+  }
+  .owner-dash .mg,
+  .owner-dash [data-testid="payouts-by-platform"] .mg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

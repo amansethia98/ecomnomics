@@ -228,6 +228,23 @@ function figureLine(
 }
 
 /**
+ * A Both figure that is Not in yet still shows what the apps that are in add up to ("₹2,94,990 so
+ * far"), the same way Payouts words an app that is not in yet. Null when no app is in yet.
+ */
+function bothSoFar(
+  row: StatementRowDef,
+  cell: AccountingCell,
+  columns: readonly AccountingColumn[],
+): number | null {
+  const blocked = cell.blockedBy ?? [];
+  const shown = columns.filter((item) => item.app != null && !blocked.includes(item.app));
+  if (shown.length === 0) return null;
+  const parts = shown.map((item) => item.rows[row.key]?.paise);
+  if (parts.some((value) => value == null)) return null;
+  return parts.reduce<number>((sum, value) => sum + (value ?? 0), 0);
+}
+
+/**
  * How one statement cell reads. Every state is worded here: exact, ≈ (estimated), Not in yet (the
  * exact amount so far under it), Not complete (the covered days under it), Not available.
  */
@@ -256,7 +273,10 @@ export function accountingFace(input: {
         sub = `${payoutRupees(cell.confirmedPaise)} to ${shortDay(column.confirmedTo)}`;
       else if (column.coveredDays === 0) sub = "No payout file yet";
     } else {
-      sub = blockedText(cell);
+      const soFar = bothSoFar(row, cell, columns);
+      sub = [soFar != null ? payoutRupees(soFar) + " so far" : null, blockedText(cell)]
+        .filter(Boolean)
+        .join(" · ");
     }
     return { ...base, main: "Not in yet", tone: "nyi", approx: false, sub };
   }

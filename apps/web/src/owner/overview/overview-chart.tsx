@@ -580,6 +580,8 @@ export function OverviewChart({
     ...(evenSteps ? { evenSteps: true } : {}),
     // Daily labels sit centred on their own day (bar or point), first and last included.
     ...(grain === "day" ? { centered: true } : {}),
+    // Every label stays inside the chart box (the last "no data" day was cut at 320 and 390).
+    bounds: { left: 0, right: width },
   });
   const height = 262;
   const legendSeries = perOutlet

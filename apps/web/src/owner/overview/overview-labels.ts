@@ -253,15 +253,12 @@ function layoutEvenAxisLabels(
   xs: readonly number[],
   gap: number,
   centered = false,
+  bounds?: AxisBounds,
 ): PlacedAxisLabel[] {
   const count = Math.min(labels.length, xs.length);
   if (count === 0) return [];
-  const place = (index: number, anchor: "start" | "middle" | "end"): PlacedAxisLabel => {
-    const x = xs[index] ?? 0;
-    const label = labels[index] ?? { primary: "", secondary: null };
-    const box = boxFor(x, estimateAxisLabelWidth(label), anchor);
-    return { index, x, anchor, left: box.left, right: box.right, label };
-  };
+  const place = (index: number, anchor: "start" | "middle" | "end"): PlacedAxisLabel =>
+    placeLabel(index, xs, labels, anchor, bounds);
   if (count === 1) return [place(0, "middle")];
   const first = place(0, centered ? "middle" : "start");
   const last = place(count - 1, centered ? "middle" : "end");
@@ -306,15 +303,11 @@ function layoutCenteredAxisLabels(
   labels: readonly AxisLabel[],
   xs: readonly number[],
   gap: number,
+  bounds?: AxisBounds,
 ): PlacedAxisLabel[] {
   const count = Math.min(labels.length, xs.length);
   if (count === 0) return [];
-  const place = (index: number): PlacedAxisLabel => {
-    const x = xs[index] ?? 0;
-    const label = labels[index] ?? { primary: "", secondary: null };
-    const box = boxFor(x, estimateAxisLabelWidth(label), "middle");
-    return { index, x, anchor: "middle", left: box.left, right: box.right, label };
-  };
+  const place = (index: number): PlacedAxisLabel => placeLabel(index, xs, labels, "middle", bounds);
   if (count === 1) return [place(0)];
   const first = place(0);
   const last = place(count - 1);
@@ -374,6 +367,32 @@ function boxesOverlap(
   return a.right + gap > b.left && b.right + gap > a.left;
 }
 
+/** The chart box the labels must stay inside (the svg's own width). */
+export type AxisBounds = { left: number; right: number };
+
+/**
+ * One label placed on its day. A label that would run past the chart box (the last "no data" day
+ * at 320 and 390) is moved in just far enough to sit inside it; no other label is moved.
+ */
+function placeLabel(
+  index: number,
+  xs: readonly number[],
+  labels: readonly AxisLabel[],
+  anchor: "start" | "middle" | "end",
+  bounds?: AxisBounds,
+): PlacedAxisLabel {
+  let x = xs[index] ?? 0;
+  const label = labels[index] ?? { primary: "", secondary: null };
+  const width = estimateAxisLabelWidth(label);
+  let box = boxFor(x, width, anchor);
+  if (bounds) {
+    if (box.right > bounds.right) x -= box.right - bounds.right;
+    else if (box.left < bounds.left) x += bounds.left - box.left;
+    box = boxFor(x, width, anchor);
+  }
+  return { index, x, anchor, left: box.left, right: box.right, label };
+}
+
 /**
  * Places x-axis labels so their boxes never overlap. The first label is start-aligned,
  * the last is end-aligned (giving a wide last weekly label room), and in-between labels
@@ -382,20 +401,17 @@ function boxesOverlap(
 export function layoutAxisLabels(
   labels: readonly AxisLabel[],
   xs: readonly number[],
-  options: { gap?: number; evenSteps?: boolean; centered?: boolean } = {},
+  options: { gap?: number; evenSteps?: boolean; centered?: boolean; bounds?: AxisBounds } = {},
 ): PlacedAxisLabel[] {
   const gap = options.gap ?? 4;
   const centered = options.centered ?? false;
-  if (options.evenSteps) return layoutEvenAxisLabels(labels, xs, gap, centered);
-  if (centered) return layoutCenteredAxisLabels(labels, xs, gap);
+  const bounds = options.bounds;
+  if (options.evenSteps) return layoutEvenAxisLabels(labels, xs, gap, centered, bounds);
+  if (centered) return layoutCenteredAxisLabels(labels, xs, gap, bounds);
   const count = Math.min(labels.length, xs.length);
   if (count === 0) return [];
-  const place = (index: number, anchor: "start" | "middle" | "end"): PlacedAxisLabel => {
-    const x = xs[index] ?? 0;
-    const label = labels[index] ?? { primary: "", secondary: null };
-    const box = boxFor(x, estimateAxisLabelWidth(label), anchor);
-    return { index, x, anchor, left: box.left, right: box.right, label };
-  };
+  const place = (index: number, anchor: "start" | "middle" | "end"): PlacedAxisLabel =>
+    placeLabel(index, xs, labels, anchor, bounds);
   if (count === 1) return [place(0, "middle")];
   const first = place(0, "start");
   const last = place(count - 1, "end");

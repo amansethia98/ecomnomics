@@ -13,6 +13,7 @@ const tag = (msg: string | TemplateStringsArray, ...values: unknown[]) =>
 vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: tag }) }));
 vi.mock("@lingui/react", () => ({ useLingui: () => ({ t: tag }) }));
 
+import { payoutRupees } from "../blocks/payout-estimate";
 import { gstinError } from "../settings";
 import type { AccountingFixtureOptions } from "./accounting-fixture";
 import { accountingFixture } from "./accounting-fixture";
@@ -98,8 +99,8 @@ describe("Accounting Summary screen", () => {
       /^₹[\d,]+ to \d+ Nov$/,
     );
     expect(cell(host, "gst_paid_95", "both")).toBe("Not in yet");
-    expect(text(host.querySelector('[data-row="gst_paid_95"] [data-col="both"] .s'))).toBe(
-      "Swiggy not in yet",
+    expect(text(host.querySelector('[data-row="gst_paid_95"] [data-col="both"] .s'))).toMatch(
+      /^₹[\d,]+ so far · Swiggy not in yet$/,
     );
     expect(text(host.querySelector('[data-testid="acct-meta"]'))).toContain("GSTIN not added");
     expect(text(host.querySelector('[data-testid="acct-check"]'))).toMatch(
@@ -229,6 +230,40 @@ describe("Settings › Profile GSTIN box", () => {
     expect(gstinError("22aaaaa0000a1z5")).toBeNull();
     expect(gstinError("22 AAAAA 0000 A1Z5")).toBeNull();
     expect(gstinError("22AAAAA0000A1Z")).toMatch(/15 letters and numbers/);
+  });
+});
+
+describe("Both apps with an app not in yet", () => {
+  const bankRow = ACCOUNTING_SECTIONS.flatMap((section) => section.rows).find(
+    (row) => row.key === "money_to_bank",
+  ) as NonNullable<(typeof ACCOUNTING_SECTIONS)[number]["rows"][number]>;
+
+  it("reads Not in yet, the other app's figure so far, then which app is not in yet", () => {
+    const host = screen({});
+    expect(cell(host, "money_to_bank", "both")).toBe("Not in yet");
+    const sub = text(host.querySelector('[data-row="money_to_bank"] [data-col="both"] .s'));
+    expect(sub).toMatch(/^₹[\d,]+ so far · Swiggy not in yet$/);
+    const data = accountingFixture({});
+    const zomato = data.accounting.columns.find((column) => column.app === "zomato");
+    const shown = zomato?.rows.money_to_bank?.paise ?? 0;
+    expect(sub.startsWith(payoutRupees(shown))).toBe(true);
+  });
+
+  it("shows only which app is not in yet when no app is in yet", () => {
+    const data = accountingFixture({});
+    const both = data.accounting.columns.find((column) => column.app == null);
+    const cellFor = {
+      ...(both?.rows.money_to_bank as NonNullable<typeof both>["rows"][string]),
+      blockedBy: ["zomato", "swiggy"] as ("zomato" | "swiggy")[],
+    };
+    const face = accountingFace({
+      cell: cellFor,
+      row: bankRow,
+      column: both as NonNullable<typeof both>,
+      columns: data.accounting.columns,
+    });
+    expect(face.main).toBe("Not in yet");
+    expect(face.sub).toBe("Zomato and Swiggy not in yet");
   });
 });
 

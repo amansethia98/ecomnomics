@@ -53,7 +53,27 @@ export const OWNER_SCREENS = [
 
 export type OwnerScreenId = (typeof OWNER_SCREENS)[number]["id"];
 
-const PHONE_TABS: OwnerScreenId[] = ["home", "overview", "payments", "bots"];
+/** Pages that exist. Everything else is "Coming soon" and is never a link. */
+const BUILT_SCREENS: readonly OwnerScreenId[] = [
+  "home",
+  "overview",
+  "topline",
+  "payouts",
+  "ads",
+  "discounts",
+  "charges",
+  "refunds",
+  "pnl",
+  "accounting",
+  "settings",
+];
+
+export function isBuiltScreen(id: OwnerScreenId): boolean {
+  return BUILT_SCREENS.includes(id);
+}
+
+/** The phone tab bar: four live pages and More. */
+const PHONE_TABS: OwnerScreenId[] = ["overview", "payouts", "pnl", "charges"];
 
 /** Outlets compares outlets, so it only shows when there is more than one. */
 export function visibleScreens(outletCount: number) {
@@ -63,14 +83,13 @@ export function visibleScreens(outletCount: number) {
 }
 
 /**
- * The phone More menu. On pages that draw the new frame (bare) it also lists the new-frame pages,
- * such as Payouts. On /home and the other old-frame pages it is unchanged.
+ * The phone More menu: every live page that is not already a tab. Pages that are not built yet
+ * (Customers, Kitchen, Payments, Bots) and the Briefing placeholder are left out, so no entry
+ * leads to "Coming soon".
  */
-export function moreMenuScreens(outletCount: number, bare: boolean) {
-  // The old "Ads & offers" placeholder is replaced by Advertisements and Discounts.
-  if (!bare) return visibleScreens(outletCount).filter((item) => item.id !== "ads-offers");
+export function moreMenuScreens(_outletCount: number, _bare: boolean) {
   return OWNER_SCREENS.filter(
-    (item) => item.id !== "ads-offers" && (!("multiOutlet" in item) || outletCount > 1),
+    (item) => isBuiltScreen(item.id) && item.id !== "home" && !PHONE_TABS.includes(item.id),
   );
 }
 
@@ -128,7 +147,7 @@ export function OwnerSidebarNav({
               to={`${base}/${item.id}${search}`}
               icon={item.icon}
               label={labels[item.id]}
-              soon={false}
+              soon={!isBuiltScreen(item.id)}
               onClick={onNavigate}
             />
           </div>
@@ -197,7 +216,7 @@ export function OwnerFrame({
       data-theme="light"
     >
       {bare ? null : (
-        <aside className="hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3 md:flex">
+        <aside className="owner-old-aside hidden w-56 shrink-0 flex-col gap-1 border-r border-border bg-background p-3">
           <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
           <OwnerSidebarNav
             base={base}
@@ -284,16 +303,16 @@ export function OwnerFrame({
         ) : null}
         {bare ? (
           // The approved page has its own <main>, so this stays a plain box.
-          <div className="relative z-0 min-w-0 flex-1 overflow-x-clip pb-20 md:pb-0">
+          <div className="owner-tab-pad relative z-0 min-w-0 flex-1 overflow-x-clip">
             {children}
           </div>
         ) : (
-          <main className="relative z-0 min-w-0 flex-1 overflow-x-clip px-4 pb-24 md:px-8 md:pb-10">
+          <main className="owner-tab-pad-main relative z-0 min-w-0 flex-1 overflow-x-clip px-4 md:px-8">
             {children}
           </main>
         )}
       </div>
-      <nav className="owner-tabbar fixed inset-x-0 bottom-0 z-50 flex w-full max-w-full border-t border-border bg-background pointer-events-auto md:hidden">
+      <nav className="owner-tabbar fixed inset-x-0 bottom-0 z-50 flex w-full max-w-full border-t border-border bg-background pointer-events-auto">
         {PHONE_TABS.map((id) => {
           const item = OWNER_SCREENS.find((screen) => screen.id === id);
           if (!item) return null;
@@ -493,6 +512,20 @@ function NavItem({
   onClick: () => boolean;
 }) {
   const { t } = useLingui();
+  // Not built yet: plain grey text, never a link.
+  if (soon) {
+    return (
+      <div
+        aria-disabled="true"
+        data-soon="true"
+        className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-body-sm text-muted-foreground"
+      >
+        <Icon aria-hidden="true" className="size-4" />
+        <span className="flex-1">{label}</span>
+        <span className="text-label">{t`Coming soon`}</span>
+      </div>
+    );
+  }
   return (
     <NavLink
       to={to}
@@ -505,7 +538,6 @@ function NavItem({
     >
       <Icon aria-hidden="true" className="size-4" />
       <span className="flex-1">{label}</span>
-      {soon ? <span className="text-label text-muted-foreground">{t`Soon`}</span> : null}
     </NavLink>
   );
 }
