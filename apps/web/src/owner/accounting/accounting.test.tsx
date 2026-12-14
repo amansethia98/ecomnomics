@@ -130,7 +130,7 @@ describe("Accounting Summary screen", () => {
     const host = screen({ lateStart: true });
     expect(cell(host, "gst_collected", "zomato")).toBe("Not complete");
     expect(text(host.querySelector('[data-row="gst_collected"] [data-col="zomato"] .s'))).toMatch(
-      /^₹[\d,]+ for 12 – 30 Nov$/,
+      /^₹[\d,]+ for 12–30 Nov$/,
     );
   });
 
