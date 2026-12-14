@@ -3093,7 +3093,7 @@
     padding-top: 16px;
   }
   .owner-dash .tl-note-body p {
-    line-height: calc(clamp(9.5px, 8.7cqw, 13px) * 1.35);
+    line-height: calc(12px * 1.35);
   }
   /* Tap targets: 40 x 40 px hit areas, drawn by an invisible pseudo-element. */
   .owner-dash button.i,
