@@ -121,6 +121,7 @@ export async function readPnl(
       valueNumeric: true,
       valueText: true,
       effectiveFrom: true,
+      createdAt: true,
       supersededAt: true,
     },
   });
@@ -134,6 +135,7 @@ export async function readPnl(
       valueText: row.valueText,
       effectiveFrom: row.effectiveFrom.toISOString().slice(0, 10),
       supersededAt: row.supersededAt ? row.supersededAt.toISOString() : null,
+      createdAt: row.createdAt.toISOString(),
     }));
 
   const pnl = buildPnl({

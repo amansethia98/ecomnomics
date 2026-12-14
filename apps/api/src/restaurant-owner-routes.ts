@@ -2,12 +2,15 @@ import {
   ADS_LIVE_OFF_CODE,
   AGENT_TOKEN_PREFIX,
   CHARGES_LIVE_OFF_CODE,
+  COSTS_CHANGED_CODE,
+  COSTS_LIVE_OFF_CODE,
   DISCOUNTS_LIVE_OFF_CODE,
   isIsoDate,
   LicencePatchSchema,
   OpsDismissSchema,
   OpsSnoozeSchema,
   OVERVIEW_LIVE_OFF_CODE,
+  OwnerCostsSaveSchema,
   OwnerMetricsQuerySchema,
   OwnerOverviewQuerySchema,
   OwnerProfilePatchSchema,
@@ -34,6 +37,7 @@ import {
   readMenuForMember,
   readOpsReportForMember,
   readOverviewForMember,
+  readOwnerCostsForMember,
   readOwnerMetricsForMember,
   readOwnerProfileForMember,
   readPaymentsForMember,
@@ -43,6 +47,7 @@ import {
   readRefundsForMember,
   readToplineForMember,
   saveLicenceForMember,
+  saveOwnerCostsForMember,
   snoozeOpsAlertForMember,
   updateOwnerProfileForMember,
 } from "@rakazo/db";
@@ -468,6 +473,57 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
     } catch (error) {
       if (error instanceof RestaurantAgentError && error.code === PNL_LIVE_OFF_CODE) {
         return ownerError(c, 409, PNL_LIVE_OFF_CODE, error.message);
+      }
+      return ownerFailure(c, error);
+    }
+  });
+  // Settings > Your costs: owners and staff read (staff only see), only the owner saves. Same live
+  // switch as P&L. Membership before the switch.
+  app.get("/api/v1/restaurants/:restaurantId/owner-inputs", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    try {
+      const today = options.overviewToday?.();
+      return c.json(
+        await readOwnerCostsForMember(options.prisma, session.userId, c.req.param("restaurantId"), {
+          live: (id) => overviewLiveEnabled(options.overviewLiveRestaurants, id),
+          readOnly: c.req.header("x-owner-view") === "readonly",
+          ...(today ? { today } : {}),
+        }),
+      );
+    } catch (error) {
+      if (error instanceof RestaurantAgentError && error.code === COSTS_LIVE_OFF_CODE) {
+        return ownerError(c, 409, COSTS_LIVE_OFF_CODE, error.message);
+      }
+      return ownerFailure(c, error);
+    }
+  });
+  app.put("/api/v1/restaurants/:restaurantId/owner-inputs", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const body = await c.req.json().catch(() => null);
+    const parsed = OwnerCostsSaveSchema.safeParse(body);
+    if (!parsed.success) return ownerError(c, 400, "invalid_body", "Those costs are not valid.");
+    try {
+      const today = options.overviewToday?.();
+      return c.json(
+        await saveOwnerCostsForMember(
+          options.prisma,
+          session.userId,
+          c.req.param("restaurantId"),
+          parsed.data,
+          {
+            live: (id) => overviewLiveEnabled(options.overviewLiveRestaurants, id),
+            ...(today ? { today } : {}),
+          },
+        ),
+      );
+    } catch (error) {
+      if (
+        error instanceof RestaurantAgentError &&
+        (error.code === COSTS_LIVE_OFF_CODE || error.code === COSTS_CHANGED_CODE)
+      ) {
+        return ownerError(c, 409, error.code, error.message);
       }
       return ownerFailure(c, error);
     }

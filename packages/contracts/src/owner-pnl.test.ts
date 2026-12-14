@@ -590,6 +590,48 @@ describe("buildPnl: owner inputs", () => {
     expect(col(changing, "both").rows.food_packing?.reason).toMatch(/percentage changes/);
   });
 
+  it("reads food & packing as one input: the newest row across % and ₹ wins", () => {
+    // % from January, then ₹ a month from 1 Nov: the range 1–10 Nov uses only the ₹ row.
+    const switched = build({
+      inputs: [
+        input("food_cost_pct", 30),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-11-01" }),
+      ],
+    });
+    const food = col(switched, "both").rows.food_packing;
+    expect(food?.state).toBe("exact");
+    expect(food?.paise).toBe(1_000_000);
+    // Back to % from 1 Nov: the % row wins again.
+    const back = build({
+      inputs: [
+        input("food_cost_month", 3_000_000),
+        input("food_cost_pct", 30, { effectiveFrom: "2026-11-01" }),
+      ],
+    });
+    expect(col(back, "both").rows.food_packing?.paise).toBe(
+      Math.round(((82_000 + 41_000) * 30) / 100),
+    );
+    // A switch inside the range still can't be added up (Total sales isn't split by day).
+    const inside = build({
+      inputs: [
+        input("food_cost_pct", 30),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-11-05" }),
+      ],
+    });
+    expect(col(inside, "both").rows.food_packing?.state).toBe("not-complete");
+    expect(col(inside, "both").rows.food_packing?.reason).toMatch(/percentage on some days/);
+    // An outlet's own % beats an All-outlets ₹ row that starts later.
+    const own = build({
+      inputs: [
+        input("food_cost_pct", 30, { outletId: "outlet-1" }),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-11-01" }),
+      ],
+    });
+    expect(col(own, "both").rows.food_packing?.paise).toBe(
+      Math.round(((82_000 + 41_000) * 30) / 100),
+    );
+  });
+
   it("lets an outlet's own row beat the all-outlets row, and counts the all-outlets row once", () => {
     const two = {
       selectedOutletIds: ["outlet-1", "outlet-2"],

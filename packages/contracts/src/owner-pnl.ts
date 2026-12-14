@@ -17,7 +17,7 @@
 import * as z from "zod";
 import { addIsoDays } from "./metric-dates.js";
 import type { OwnerInputRow } from "./owner-inputs.js";
-import { resolveOwnerInput } from "./owner-inputs.js";
+import { ownerInputDayValue } from "./owner-inputs.js";
 import { OverviewDataSchema } from "./owner-overview.js";
 import { formatOwnerDateRange } from "./owner-shown-metrics.js";
 import type { PayoutEstimateBlock } from "./payout-estimate.js";
@@ -81,6 +81,20 @@ export const PNL_INPUT_STORED_KEYS: Record<PnlInputKey, readonly string[]> = {
   utilities: ["electricity_month"],
   other_bills: ["other_month"],
   interest_tax: ["interest_tax_month"],
+};
+/**
+ * How the stored keys are read for each input. Keys in one group are ONE input (the newest row
+ * across them wins on a day: food & packing entered as % or as ₹). Separate groups add up
+ * (dine-in sales + takeaway sales).
+ */
+export const PNL_INPUT_READ_GROUPS: Record<PnlInputKey, readonly (readonly string[])[]> = {
+  dine_in_sales: [["dinein_sales_month"], ["takeaway_sales_month"]],
+  food_packing: [["food_cost_pct", "food_cost_month"]],
+  salaries: [["salaries_month"]],
+  rent: [["rent_month"]],
+  utilities: [["electricity_month"]],
+  other_bills: [["other_month"]],
+  interest_tax: [["interest_tax_month"]],
 };
 /** Every stored key the P&L reads from owner_inputs. */
 export const PNL_STORED_KEYS: readonly string[] = [
@@ -249,54 +263,6 @@ type InputPlan = {
   reason?: string;
 };
 
-/** One stored key on one day over the picked outlets, or null when it isn't covered. */
-function dayValue(
-  rows: readonly OwnerInputRow[],
-  key: string,
-  day: string,
-  selected: readonly string[],
-  all: readonly string[],
-): { value: number; unit: string } | { mixed: true } | null {
-  const mine = rows.filter((row) => row.key === key);
-  if (mine.length === 0) return null;
-  const wide = resolveOwnerInput(
-    mine.filter((row) => row.outletId == null),
-    key,
-    day,
-    null,
-  );
-  const specific = new Map<string, OwnerInputRow>();
-  for (const outletId of all) {
-    const row = resolveOwnerInput(
-      mine.filter((item) => item.outletId === outletId),
-      key,
-      day,
-      outletId,
-    );
-    if (row) specific.set(outletId, row);
-  }
-  const selectedSpecific = selected.filter((id) => specific.has(id));
-  const selectedBare = selected.filter((id) => !specific.has(id));
-  const allBare = all.filter((id) => !specific.has(id));
-  // The restaurant-wide row stands for the outlets that have none of their own, so it counts only
-  // when every one of those outlets is picked (a share of it can't be split by outlet).
-  const wideCounts = wide != null && allBare.every((id) => selected.includes(id));
-  if (selectedBare.length > 0 && !wideCounts) return null;
-  const parts: OwnerInputRow[] = selectedSpecific
-    .map((id) => specific.get(id))
-    .filter((row): row is OwnerInputRow => row != null);
-  if (wide && wideCounts && allBare.length > 0) parts.push(wide);
-  if (parts.length === 0) return null;
-  const unit = parts[0]?.unit ?? "paise";
-  if (parts.some((row) => row.unit !== unit)) return { mixed: true };
-  if (unit === "pct") {
-    const values = parts.map((row) => row.valueNumeric ?? 0);
-    if (values.some((value) => value !== values[0])) return { mixed: true };
-    return { value: values[0] ?? 0, unit };
-  }
-  return { value: parts.reduce((sum, row) => sum + (row.valueNumeric ?? 0), 0), unit };
-}
-
 function planInput(
   rows: readonly OwnerInputRow[],
   key: PnlInputKey,
@@ -304,7 +270,7 @@ function planInput(
   selected: readonly string[],
   all: readonly string[],
 ): InputPlan {
-  const stored = PNL_INPUT_STORED_KEYS[key];
+  const groups = PNL_INPUT_READ_GROUPS[key];
   let covered = 0;
   let coveredFrom: string | null = null;
   let monthlyTotal = 0;
@@ -314,8 +280,8 @@ function planInput(
   for (const day of days) {
     let dayCovered = false;
     let dayMoney = 0;
-    for (const storedKey of stored) {
-      const found = dayValue(rows, storedKey, day, selected, all);
+    for (const group of groups) {
+      const found = ownerInputDayValue(rows, group, day, selected, all);
       if (!found) continue;
       if ("mixed" in found) {
         reason = "It is entered differently for different outlets, so it can't be added up.";
