@@ -1547,12 +1547,22 @@
   color: #92400e;
   vertical-align: top;
 }
+/* The "Estimated ≈ ₹X" line wraps when the card is narrow; it is never cut. */
 .owner-dash .est-line {
   color: #47605d;
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.owner-dash .card .ch.est-line {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 1.5em;
 }
 /* The narrow six-up cards: a touch smaller so "Estimated ≈ ₹12,34,567" still fits on one line. */
 .owner-dash .est-line.est-wrap {
@@ -2789,11 +2799,28 @@
   .owner-dash .side {
     display: none;
   }
+  /* At most 4 cards per row (a card is never narrower than 150 px or a quarter of the row). */
   .owner-dash .g3,
   .owner-dash .g4,
   .owner-dash .g5,
   .owner-dash .g6 {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(max(150px, calc(25% - 16px)), 1fr));
+  }
+  /* A figure never runs past its card: the font shrinks with the card's inner width (15cqw leaves
+     room for a 10-character figure such as "₹13,07,908" and the bigger ones the cards allow). */
+  .owner-dash .g3 > .card,
+  .owner-dash .g4 > .card,
+  .owner-dash .g5 > .card,
+  .owner-dash .g6 > .card {
+    container-type: inline-size;
+  }
+  .owner-dash .g3 .card .v,
+  .owner-dash .g4 .card .v {
+    font-size: min(26px, 15cqw);
+  }
+  .owner-dash .g5 .card .v,
+  .owner-dash .g6 .card .v {
+    font-size: min(22px, 15cqw);
   }
 }
 @media (min-width: 701px) and (max-width: 900px) {
