@@ -637,6 +637,8 @@ export type OverviewAssembleInput = {
    * sets it without the charge parts, so both pages read the same payout figures.
    */
   keepLaggingFeeds?: boolean;
+  /** Accounting Summary: also work out food sales, the customers' GST and its split, TDS and TCS. */
+  accounting?: boolean;
 };
 
 /** Builds the full `OverviewData` from loaded rows. */
@@ -763,6 +765,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     ...(input.charges
       ? { chargeParts: true, chartDays: [...new Set(historyDaily.map((point) => point.date))] }
       : {}),
+    ...(input.accounting ? { accountingParts: true } : {}),
   });
 
   const cycles = input.cycles.filter((cycle) => selected.has(cycle.outletId));

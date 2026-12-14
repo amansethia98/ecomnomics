@@ -2826,6 +2826,8 @@ model Outlet {
   zomatoCommissionPct Decimal?      @db.Decimal(6, 3)
   swiggyRid           String?
   swiggyCommissionPct Decimal?      @db.Decimal(6, 3)
+  /// The outlet's own GSTIN. Null: the restaurant's GSTIN (owner_licences.gstin) applies.
+  gstin               String?
   createdAt           DateTime      @default(now())
   updatedAt           DateTime      @updatedAt
   metrics             MetricValue[]

@@ -17,6 +17,7 @@ import type {
 } from "@rakazo/contracts";
 import {
   addIsoDays,
+  PAYOUT_ACCOUNTING_PARTS,
   PAYOUT_AD_METRICS,
   PAYOUT_CARRYOVER_MIN_PAISE,
   PAYOUT_CHARGE_PARTS,
@@ -44,6 +45,13 @@ export type PayoutDayRow = {
   feesPaise?: number;
   taxesPaise?: number;
   tdsTcsPaise?: number;
+  /** Accounting parts: food sales after discounts, customers' GST and its 9(5) split, TDS, TCS. */
+  cvPaise?: number;
+  gstCollectedPaise?: number;
+  gstPaid95Paise?: number;
+  gstLeftPaise?: number;
+  tdsPaise?: number;
+  tcsPaise?: number;
 };
 
 /** One app's day on the Charges chart, summed over the included outlets. */
@@ -109,6 +117,8 @@ export type PayoutEstimateInput = {
   maxLagDays?: number;
   /** Also send commission, fees, taxes and TDS + TCS (the Charges answer only). */
   chargeParts?: boolean;
+  /** Also send the Accounting parts (food sales, GST and its 9(5) split, TDS, TCS). */
+  accountingParts?: boolean;
   /** Days to work out per app for a chart (each day on its own, no like-for-like trimming). */
   chartDays?: readonly string[];
 };
@@ -142,6 +152,11 @@ type Ratios = {
   fees: number;
   taxes: number;
   tds_tcs: number;
+  /** Accounting parts per ₹ of daily net sales. */
+  cv: number;
+  gst_collected: number;
+  gst_paid_95: number;
+  tcs: number;
   /** Zomato: payout ad charge per ₹ of daily ad spend. Swiggy (or no daily spend): paise per day. */
   ads: { kind: "per_spend" | "per_day"; value: number };
 };
@@ -183,7 +198,20 @@ const PARTS: readonly PayoutEstimatePart[] = [
   "ads",
   "discounts",
 ];
-const ALL_PARTS: readonly PayoutAnyPart[] = [...PARTS, ...PAYOUT_CHARGE_PARTS];
+const ALL_PARTS: readonly PayoutAnyPart[] = [
+  ...PARTS,
+  ...PAYOUT_CHARGE_PARTS,
+  ...PAYOUT_ACCOUNTING_PARTS,
+];
+
+/** The parts an answer carries: the shared ones, plus the charge and Accounting parts when asked. */
+function partsFor(chargeParts: boolean, accountingParts: boolean): readonly PayoutAnyPart[] {
+  return [
+    ...PARTS,
+    ...(chargeParts ? PAYOUT_CHARGE_PARTS : []),
+    ...(accountingParts ? PAYOUT_ACCOUNTING_PARTS : []),
+  ];
+}
 
 function emptyDay(): DayParts {
   return {
@@ -198,6 +226,12 @@ function emptyDay(): DayParts {
     fees: 0,
     taxes: 0,
     tds_tcs: 0,
+    cv: 0,
+    gst_collected: 0,
+    gst_paid_95: 0,
+    gst_left: 0,
+    tds: 0,
+    tcs: 0,
   };
 }
 
@@ -288,6 +322,12 @@ function buildModel(
     parts.fees += row.feesPaise ?? 0;
     parts.taxes += row.taxesPaise ?? 0;
     parts.tds_tcs += row.tdsTcsPaise ?? 0;
+    parts.cv += row.cvPaise ?? 0;
+    parts.gst_collected += row.gstCollectedPaise ?? 0;
+    parts.gst_paid_95 += row.gstPaid95Paise ?? 0;
+    parts.gst_left += row.gstLeftPaise ?? 0;
+    parts.tds += row.tdsPaise ?? 0;
+    parts.tcs += row.tcsPaise ?? 0;
     settled.set(row.date, parts);
   }
   // A cycle's bank payment should equal its order rows minus its ad invoices. When it doesn't,
@@ -348,6 +388,10 @@ function buildModel(
         fees: sums.fees / baseSum,
         taxes: sums.taxes / baseSum,
         tds_tcs: sums.tds_tcs / baseSum,
+        cv: sums.cv / baseSum,
+        gst_collected: sums.gst_collected / baseSum,
+        gst_paid_95: sums.gst_paid_95 / baseSum,
+        tcs: sums.tcs / baseSum,
         ads: adsByDay
           ? { kind: "per_spend", value: adSum / spendSum }
           : { kind: "per_day", value: adDays.length > 0 ? adSum / adDays.length : 0 },
@@ -416,6 +460,10 @@ function dayValue(
   const fees = Math.round(ratios.fees * sales);
   const taxes = Math.round(ratios.taxes * sales);
   const tdsTcs = Math.round(ratios.tds_tcs * sales);
+  // Accounting parts: the 9(5) split and TDS/TCS stay inside their totals to the paisa.
+  const gstCollected = Math.round(ratios.gst_collected * sales);
+  const gstPaid95 = Math.round(ratios.gst_paid_95 * sales);
+  const tcs = Math.round(ratios.tcs * sales);
   return {
     kind: "estimate",
     parts: {
@@ -430,6 +478,12 @@ function dayValue(
       cancelled_payout: Math.round(ratios.cancelled_payout * sales),
       ads,
       discounts: Math.round(ratios.discounts * (fact.discountPaise ?? 0)),
+      cv: Math.round(ratios.cv * sales),
+      gst_collected: gstCollected,
+      gst_paid_95: gstPaid95,
+      gst_left: gstCollected - gstPaid95,
+      tds: tdsTcs - tcs,
+      tcs,
     },
   };
 }
@@ -481,9 +535,9 @@ function maxIso(values: Iterable<string>): string | null {
   return [...values].sort().at(-1) ?? null;
 }
 
-function roundParts(parts: PayoutParts, chargeParts: boolean): PayoutParts {
+function roundParts(parts: PayoutParts, list: readonly PayoutAnyPart[]): PayoutParts {
   const out = zeroParts();
-  for (const part of chargeParts ? ALL_PARTS : PARTS) {
+  for (const part of list) {
     const split = parts[part] ?? zeroSplit();
     out[part] = {
       confirmed: Math.round(split.confirmed),
@@ -493,10 +547,10 @@ function roundParts(parts: PayoutParts, chargeParts: boolean): PayoutParts {
   return out;
 }
 
-/** Empty parts, with the charge parts when the answer carries them. */
-function startParts(chargeParts: boolean): PayoutParts {
+/** Empty parts, with the charge and Accounting parts when the answer carries them. */
+function startParts(list: readonly PayoutAnyPart[]): PayoutParts {
   const out = zeroParts();
-  if (chargeParts) for (const part of PAYOUT_CHARGE_PARTS) out[part] = zeroSplit();
+  for (const part of list) out[part] ??= zeroSplit();
   return out;
 }
 
@@ -512,7 +566,8 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
   const minWeeks = input.minWeeks ?? 2;
   const maxLagDays = input.maxLagDays ?? PAYOUT_ESTIMATE_MAX_LAG_DAYS;
   const chargeParts = input.chargeParts ?? false;
-  const outParts = chargeParts ? ALL_PARTS : PARTS;
+  const accountingParts = input.accountingParts ?? false;
+  const outParts = partsFor(chargeParts, accountingParts);
   const outletIds = new Set(input.outlets.map((outlet) => outlet.id));
   const nameOf = new Map(input.outlets.map((outlet) => [outlet.id, outlet.name]));
   const spans = input.spans.filter(
@@ -611,8 +666,8 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
   const blocks = new Map<PayoutEstimateApp, PayoutEstimateBlock>();
   for (const app of input.apps) {
     const appModels = models.filter((model) => model.app === app);
-    const current = startParts(chargeParts);
-    const previous = startParts(chargeParts);
+    const current = startParts(outParts);
+    const previous = startParts(outParts);
     const confirmedDays = new Set<string>();
     const estimatedDays = new Set<string>();
     const previousEstimated = new Set<string>();
@@ -677,18 +732,18 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       );
     }
     const passes = Object.fromEntries(
-      [...PAYOUT_PASS_METRICS, ...(chargeParts ? PAYOUT_CHARGE_PARTS : [])].map(
-        (metric: PayoutPassMetric) => [
-          metric,
-          [
-            ...estimatingModels,
-            // A worked-out ad charge moves Net Payout, Payout % and Ads only.
-            ...((PAYOUT_AD_METRICS as readonly string[]).includes(metric)
-              ? adEstimatingModels
-              : []),
-          ].every((model) => input.passList(model.outletId, app, metric)),
-        ],
-      ),
+      [
+        ...PAYOUT_PASS_METRICS,
+        ...(chargeParts ? PAYOUT_CHARGE_PARTS : []),
+        ...(accountingParts ? PAYOUT_ACCOUNTING_PARTS : []),
+      ].map((metric: PayoutPassMetric) => [
+        metric,
+        [
+          ...estimatingModels,
+          // A worked-out ad charge moves Net Payout, Payout % and Ads only.
+          ...((PAYOUT_AD_METRICS as readonly string[]).includes(metric) ? adEstimatingModels : []),
+        ].every((model) => input.passList(model.outletId, app, metric)),
+      ]),
     ) as PayoutEstimateBlock["passes"];
     const lastActuals = appModels
       .map((model) => model.lastSettled)
@@ -721,10 +776,10 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       estimatedTo: maxIso(estimatedDays),
       carryovers: [...carryovers.values()].sort((a, b) => a.from.localeCompare(b.from)),
       passes,
-      current: roundParts(current, chargeParts),
+      current: roundParts(current, outParts),
       previous:
         input.compare && keptCompare.length > 0 && hasFigures
-          ? roundParts(previous, chargeParts)
+          ? roundParts(previous, outParts)
           : null,
       previousEstimatedDays: previousEstimated.size,
       leftOutOutlets: leftOut.get(app) ?? [],
