@@ -18,7 +18,9 @@ describe("Both apps' Net Payout rounding on Overview", () => {
     expect(Math.round(total / 100)).toBe(552_139);
     const scoped = scopeOverview(data, { platform: "all", outletIds: null }, { live: true });
     const net = scoped.cards.find((card) => card.key === "net_payout");
-    expect(net?.value).toBe(Math.round(paise[0] / 100) * 100 + Math.round(paise[1] / 100) * 100);
+    expect(net?.value).toBe(
+      Math.round((paise[0] ?? 0) / 100) * 100 + Math.round((paise[1] ?? 0) / 100) * 100,
+    );
     expect((net?.value ?? 0) / 100).toBe(552_138);
   });
 });
