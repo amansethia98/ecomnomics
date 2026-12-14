@@ -711,7 +711,12 @@ export function OverviewChart({
             >
               <span className="owner-scrub-name">
                 <i className="dash" style={{ borderColor: "var(--owner-accent)" }} />
-                <Sized space={compareLegend}>{compareName}</Sized>
+                {narrow ? (
+                  // A phone says "Last period" alone: the dates are already in the subtitle.
+                  "Last period"
+                ) : (
+                  <Sized space={compareLegend}>{compareName}</Sized>
+                )}
               </span>
               <span className="owner-scrub-value" data-testid="scrub-value">
                 {formatChartValue(figureFor("compare"), metric)}

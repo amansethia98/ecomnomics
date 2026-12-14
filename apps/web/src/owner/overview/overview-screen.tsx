@@ -16,6 +16,7 @@ import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
+import { MetricLabel, MgSource } from "../blocks/metric-label";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerPageHeader } from "../blocks/page-header";
 import {
@@ -530,6 +531,18 @@ export function OverviewScreen({
                           share
                         </span>
                       </div>
+                      <MgSource
+                        labels={[
+                          figureLabel("sales"),
+                          figureLabel("orders"),
+                          figureLabel(block.adsWeekly ? "ads_payout" : "ad_spend_daily"),
+                          figureLabel("platform_charges"),
+                          figureLabel("discounts_daily"),
+                          figureLabel("refunds"),
+                          figureLabel("net_payout"),
+                          figureLabel("payout_pct"),
+                        ]}
+                      />
                       <div className="mg">
                         <Metric
                           label={figureLabel("sales")}
@@ -776,7 +789,9 @@ function OverviewCardView({
 function Metric({ label, value, emphasis }: { label: string; value: string; emphasis?: boolean }) {
   return (
     <div title={figureInfoByLabel(label)}>
-      <div className="l">{label}</div>
+      <div className="l">
+        <MetricLabel label={label} />
+      </div>
       <div className={emphasis ? "n g" : "n"}>{value}</div>
     </div>
   );

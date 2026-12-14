@@ -20,6 +20,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
+import { MgSource } from "../blocks/metric-label";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
@@ -416,6 +417,14 @@ export function PayoutsScreen({
                             : "No payout file yet"}
                         </span>
                       </div>
+                      <MgSource
+                        labels={[
+                          ...one.steps.map((step) => step.label),
+                          ...one.cards
+                            .filter((card) => card.key === "payout_pct")
+                            .map((card) => card.label),
+                        ]}
+                      />
                       <div className="mg">
                         {one.steps.map((step) => (
                           <PayoutMetric
