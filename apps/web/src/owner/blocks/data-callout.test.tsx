@@ -182,29 +182,54 @@ it("keeps the paragraphs above 600 px", () => {
   expect(host.querySelector("[data-testid=callout-more]")).toBeNull();
 });
 
-it("shows one line and a link at 600 px and under, built from the apps' own days", () => {
+it("shows only the link at 600 px and under (the chip row already names the days), with the days in the bullets", () => {
   width(600);
   const host = render(<DataCallout apps={[zomato, swiggy]} showPayoutWeek />);
-  expect(host.querySelector("[data-callout=summary]")?.textContent).toBe(
-    "Data till Zomato 3 Dec · Swiggy 1 Dec",
-  );
+  expect(host.querySelector("[data-callout=summary]")).toBeNull();
+  expect(host.textContent).not.toContain("Data till");
   expect(host.querySelector("[data-callout=metrics]")).toBeNull();
   expect(host.querySelector("[data-testid=callout-more]")?.textContent).toContain(
     "How these numbers work",
   );
+  const bullets = [...host.querySelectorAll("[data-callout=bullets] li")].map((i) => i.textContent);
+  expect(bullets).toContain("Zomato: daily reports to 3 Dec");
+  expect(bullets).toContain("Swiggy: daily reports to 1 Dec");
 });
 
-it("names only the picked app, and says when an app has no data yet", () => {
-  width(390);
-  const one = render(<DataCallout apps={[swiggy]} />);
-  expect(one.querySelector("[data-callout=summary]")?.textContent).toBe("Data till Swiggy 1 Dec");
-  act(() => root?.unmount());
-  const none = render(
-    <DataCallout apps={[zomato, { name: "Swiggy", latestDaily: null, lastDaily: null }]} />,
-  );
-  expect(none.querySelector("[data-callout=summary]")?.textContent).toBe(
-    "Data till Zomato 3 Dec · Swiggy not in yet",
-  );
+it("slides from the old height to the new one, with real pixel heights", () => {
+  width(1280);
+  const calls: Keyframe[][] = [];
+  const proto = HTMLElement.prototype as unknown as {
+    animate?: unknown;
+    getAnimations?: unknown;
+  };
+  const oldAnimate = proto.animate;
+  const oldGet = proto.getAnimations;
+  proto.animate = (frames: Keyframe[]) => {
+    calls.push(frames);
+    return { cancel() {} };
+  };
+  proto.getAnimations = () => [];
+  const heights = [40, 80];
+  let call = 0;
+  const spy = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(() => ({ height: heights[Math.min(call, 1)] }) as DOMRect);
+  try {
+    const host = render(<DataCallout apps={[zomato, swiggy]} />);
+    call = 1;
+    act(() => {
+      root?.render(<DataCallout apps={[zomato, swiggy]} notes={["One more line of notes."]} />);
+    });
+    expect(host.querySelector("[data-callout=note]")).not.toBeNull();
+    expect(calls.length).toBe(1);
+    expect(calls[0]?.[0]?.height).toBe("40px");
+    expect(calls[0]?.[1]?.height).toBe("80px");
+  } finally {
+    spy.mockRestore();
+    proto.animate = oldAnimate;
+    proto.getAnimations = oldGet;
+  }
 });
 
 it("opens and closes the notes in place, as bullets that follow the apps and the notes", () => {

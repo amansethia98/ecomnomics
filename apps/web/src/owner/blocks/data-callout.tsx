@@ -180,7 +180,7 @@ export function DataCallout({
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
     if (typeof node.animate !== "function") return;
     for (const running of node.getAnimations()) running.cancel();
-    node.animate([{ height: `$prevpx` }, { height: `$nextpx` }], {
+    node.animate([{ height: `${prev}px` }, { height: `${next}px` }], {
       duration: 200,
       easing: "ease-out",
     });
@@ -208,7 +208,6 @@ export function DataCallout({
         data-testid="data-callout"
         data-open={open ? "true" : "false"}
       >
-        {apps.length > 0 ? <p data-callout="summary">{dataTillLine(apps)}</p> : null}
         <button
           type="button"
           className="callout-more"
