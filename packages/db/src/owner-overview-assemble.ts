@@ -1040,7 +1040,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       notes.push(
         own === 0
           ? `${APP_NAME[app]} is left out of the changes${stop}, as it has no figures on matching days.`
-          : `${APP_NAME[app]} counts in the changes on ${dayCount(own)} only${stop}, the days it has on both sides.`,
+          : `${APP_NAME[app]} counts in the changes on ${dayCount(own)} only (${spanText((appPairs.get(app) ?? []).map((p) => p[0]))} with ${spanText((appPairs.get(app) ?? []).map((p) => p[1]))})${stop}, the days it has on both sides.`,
       );
     }
   }

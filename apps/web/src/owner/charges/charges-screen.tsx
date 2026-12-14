@@ -660,7 +660,7 @@ function ChargesCardView({
   const face = payoutFace(estimate, value, unit);
   const state = estimate.state;
   const estimated = state === "estimated" || state === "not-in-yet";
-  const pct = changePct(matched ?? value, previous);
+  const pct = changePct(matched ?? null, previous);
   const rawText = formatChangePct(pct);
   // The mock keeps one decimal on a flat change too ("0.0%").
   const text = rawText === "0%" ? "0.0%" : rawText;

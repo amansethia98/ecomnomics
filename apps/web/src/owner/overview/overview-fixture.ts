@@ -137,7 +137,11 @@ function cards(
       unit: "pct",
     },
   ];
-  return base.map((card) => ({ ...card, ...overrides[card.key] }));
+  // The change % compares matched figures; the made-up period has every day paired.
+  return base.map((card) => {
+    const merged = { ...card, ...overrides[card.key] };
+    return merged.previous != null ? { ...merged, matched: merged.value } : merged;
+  });
 }
 
 const ZOMATO_PREV = {
@@ -164,7 +168,7 @@ const SWIGGY_PREV = {
   grossSalesPaise: 17_933_937,
 };
 
-const PLATFORMS: PlatformBlock[] = [
+const PLATFORM_BLOCKS: PlatformBlock[] = [
   {
     platform: "zomato",
     name: "Zomato",
@@ -201,6 +205,22 @@ const PLATFORMS: PlatformBlock[] = [
     latestPaidWeek: { from: "2026-11-15", toInclusive: "2026-11-21" },
   },
 ];
+
+// Every made-up day is paired, so the matched figures are the whole period's.
+const PLATFORMS: PlatformBlock[] = PLATFORM_BLOCKS.map((block) => ({
+  ...block,
+  matched: {
+    salesPaise: block.salesPaise,
+    orders: block.orders,
+    adsPaise: block.adsPaise,
+    chargesPaise: block.chargesPaise,
+    discountsPaise: block.discountsPaise,
+    refundsPaise: block.refundsPaise,
+    netPayoutPaise: block.netPayoutPaise,
+    cancelledPayoutPaise: block.cancelledPayoutPaise,
+    grossSalesPaise: block.grossSalesPaise,
+  },
+}));
 
 type FixturePayoutTotals = {
   net_payout: number;
@@ -358,7 +378,13 @@ function withPayoutCards(
     if (!metric) return card;
     const result = payoutCard(metric, platforms);
     const { empty: _empty, waiting: _waiting, ...rest } = card;
-    return { ...rest, value: result.value, previous: result.previous, estimate: result.estimate };
+    return {
+      ...rest,
+      value: result.value,
+      previous: result.previous,
+      ...(result.previous != null ? { matched: result.value } : {}),
+      estimate: result.estimate,
+    };
   });
 }
 

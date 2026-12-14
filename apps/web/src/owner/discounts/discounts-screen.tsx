@@ -488,35 +488,25 @@ export function DiscountsScreen({
     }
   }
   const compareSentence = (() => {
-    if (!compareWindow || appsWithDays.length === 0) return undefined;
+    if (!compareWindow || appsWithDays.length === 0 || appsWithDays.length > 1) return undefined;
     const pieces = appsWithDays.map((app) => {
       const item = perApp.get(app);
       const now = item?.matched;
       const before = item?.previous;
       if (!now?.first || !now.last || !before?.first || !before.last) return "";
       return (
-        APP_NAME[app] +
-        " " +
-        span(now.first, now.last) +
-        (appsWithDays.length > 1 ? " against " : " with ") +
-        span(before.first, before.last)
+        APP_NAME[app] + " " + span(now.first, now.last) + " with " + span(before.first, before.last)
       );
     });
     const whole = appsWithDays.every((app) => {
       const item = perApp.get(app);
       return item?.current.first === cur.from && item.current.last === end;
     });
-    if (whole && (appsWithDays.length > 1 || lagLines.length === 0)) return undefined;
-    const lagging = appsWithDays.filter((app) => {
-      const item = perApp.get(app);
-      return !(item?.current.first === cur.from && item?.current.last === end);
-    });
-    if (appsWithDays.length === 1) return t`Changes compare ${pieces[0]}.`;
-    return t`Changes compare the same days on both sides (${lagging.map((app) => pieces[appsWithDays.indexOf(app)]).join("; ")}).`;
+    if (whole && lagLines.length === 0) return undefined;
+    // One app only: with two apps the page note (built on the server) names each app's days once.
+    return t`Changes compare ${pieces[0]}.`;
   })();
-  const lagNote = [lagLines.join(" "), appsWithDays.length > 1 ? compareSentence : undefined]
-    .filter(Boolean)
-    .join(" ");
+  const lagNote = lagLines.join(" ");
   const failingMoney = shownMoney.filter(
     (item) =>
       (item.payoutEstimate?.estimatedDays ?? 0) > 0 &&

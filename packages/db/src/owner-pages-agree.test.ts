@@ -326,3 +326,48 @@ describe("a lagging app's own days (H1, M2)", () => {
     ]);
   });
 });
+
+describe("one comparison note on every page (compare on)", () => {
+  const sentences = (note: string) =>
+    note.split(/(?<=\.) /).filter((part) => /compare|counts in the changes/.test(part));
+  const withCompare = (
+    range: Range,
+    platform: "all" | OverviewApp,
+    extra: Partial<OverviewAssembleInput>,
+  ) => {
+    const base = input(range, platform);
+    return assembleOverviewDetailed({
+      ...base,
+      request: { ...base.request, compare: "on" },
+      ...extra,
+    }).data;
+  };
+  for (const range of RANGES.slice(0, 2)) {
+    for (const platform of ["all", "zomato", "swiggy"] as const) {
+      it(
+        range.name +
+          ", " +
+          platform +
+          ": the same paired days on Overview, Charges, P&L and Accounting",
+        () => {
+          const overview = withCompare(range, platform, { keepLaggingFeeds: true });
+          const charges = withCompare(range, platform, { charges: true });
+          const accounting = withCompare(range, platform, { charges: true, accounting: true });
+          expect(sentences(overview.note)).toEqual(sentences(charges.note));
+          expect(sentences(accounting.note)).toEqual(sentences(charges.note));
+          // One sentence per app, with its own days (the page no longer adds a second one).
+          const perApp = sentences(overview.note).filter((part) =>
+            part.includes("counts in the changes"),
+          );
+          for (const part of perApp) expect(part).toMatch(/only \(.+ with .+\)/);
+        },
+      );
+    }
+  }
+
+  it("Last 30 days, All apps: Swiggy's paired days are named once with their spans", () => {
+    const note = withCompare(RANGES[1] as Range, "all", { keepLaggingFeeds: true }).note;
+    expect(note.match(/Swiggy counts in the changes/g)).toHaveLength(1);
+    expect(note).toMatch(/Swiggy counts in the changes on \d+ days only \(.+ with .+\)/);
+  });
+});

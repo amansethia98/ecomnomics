@@ -161,13 +161,16 @@ export function formatCardValue(card: OverviewCard): string {
   return formatPctCard(card.value);
 }
 
-/** The change % for a card: compare on uses only the paired days (matched), never the full period. */
+/**
+ * The change % for a card: compare on uses only the paired days (matched), never the full period.
+ * With no matched figure there is no %, instead of quietly using the full-period figure.
+ */
 export function cardChangePct(card: {
   value: number | null;
   previous: number | null;
   matched?: number | null;
 }): number | null {
-  return changePct(card.matched ?? card.value, card.previous);
+  return changePct(card.matched ?? null, card.previous);
 }
 
 export function changeTone(card: OverviewCard): "good" | "bad" | "flat" | null {

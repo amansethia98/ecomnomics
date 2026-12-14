@@ -93,7 +93,7 @@ function CardView({
   const pct =
     cardKey === "profit" || !shown
       ? null
-      : changePct(cell.matchedPaise ?? cell.paise, cell.previousPaise);
+      : changePct(cell.matchedPaise ?? null, cell.previousPaise);
   const rawText = formatChangePct(pct);
   const text = rawText === "0%" ? "0.0%" : rawText;
   const rounded = pct == null ? null : roundedChangePct(pct);
