@@ -1006,13 +1006,6 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       `Changes compare ${dayCount(notePairs.length)} only (${spanText(notePairs.map((p) => p[0]))} with ${spanText(notePairs.map((p) => p[1]))}): the other earlier days have no data. The cards cover all the chosen dates.`,
     );
   }
-  // Whenever a change % is shown, the note names the days it compares, also when every chosen day
-  // has a partner (the chip alone is not enough).
-  if (compareOn && notePairs.length > 0 && notePairs.length >= nominalDays.length) {
-    notes.push(
-      `Changes compare ${spanText(notePairs.map((p) => p[0]))} with ${spanText(notePairs.map((p) => p[1]))}.`,
-    );
-  }
   if (compareOn && !noPayout && notePairs.length > 0) {
     const cut = new Set(estimate.compareDroppedDays);
     const payoutPairs = notePairs.filter(([, cmp]) => !cut.has(cmp));

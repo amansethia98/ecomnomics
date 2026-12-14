@@ -414,7 +414,7 @@ describe("one app on its own: the note and the chip name that app's paired days"
   });
 });
 
-describe("the comparison note is on every page whenever a change % is shown", () => {
+describe("the comparison note shows only for a short comparison or a left-out app", () => {
   const run = (
     range: Range,
     platform: "all" | OverviewApp,
@@ -429,43 +429,46 @@ describe("the comparison note is on every page whenever a change % is shown", ()
   };
   const shows = (data: OverviewData) =>
     data.cards.some((card) => card.value != null && card.previous != null);
+  const platforms = ["all", "zomato", "swiggy"] as const;
+  const pages = [
+    ["Overview", { keepLaggingFeeds: true }],
+    ["Charges", { charges: true }],
+  ] as const;
+  /** The short form: fewer compared days than the chosen period. */
+  const SHORT = /Changes compare \d+ days? only \(.+ with .+\)/;
+  /** The full form the chip already covers: no count, no "only". */
+  const FULL = /Changes compare [^()]+ with [^()]+\./;
 
   for (const range of RANGES) {
-    for (const platform of ["all", "zomato", "swiggy"] as const) {
-      for (const [page, extra] of [
-        ["Overview", { keepLaggingFeeds: true }],
-        ["Charges", { charges: true }],
-      ] as const) {
-        it(
-          range.name +
-            ", " +
-            platform +
-            ", " +
-            page +
-            ": a shown % comes with a Changes compare line",
-          () => {
-            const data = run(range, platform, extra);
-            if (shows(data)) expect(data.note, data.compareLabel).toMatch(/Changes compare /);
-          },
-        );
+    for (const platform of platforms) {
+      for (const [page, extra] of pages) {
+        it(range.name + ", " + platform + ", " + page + ": never the full-comparison line", () => {
+          const data = run(range, platform, extra);
+          expect(data.note).not.toMatch(FULL);
+          if (/Changes compare/.test(data.note)) expect(data.note).toMatch(SHORT);
+        });
       }
     }
   }
 
-  it("names the days even when every chosen day has an earlier partner", () => {
-    const notes = RANGES.flatMap((range) =>
-      (["all", "zomato", "swiggy"] as const).map(
-        (platform) => run(range, platform, { keepLaggingFeeds: true }).note,
-      ),
-    );
-    const full = notes.filter((note) => /Changes compare [^()]+ with [^()]+\./.test(note));
-    expect(full.length).toBeGreaterThan(0);
+  it("a full comparison shows a % and no Changes compare line (the chip names the days)", () => {
+    const data = run(RANGES[0] as Range, "zomato", { keepLaggingFeeds: true });
+    expect(shows(data)).toBe(true);
+    expect(data.compareLabel).toMatch(/^vs /);
+    expect(data.note).not.toContain("Changes compare");
   });
 
-  it("Topline names the days too", () => {
-    let seen = 0;
+  it("a short comparison still names its days", () => {
+    const notes = RANGES.flatMap((range) =>
+      platforms.map((platform) => run(range, platform, { keepLaggingFeeds: true }).note),
+    );
+    expect(notes.some((note) => SHORT.test(note))).toBe(true);
+  });
+
+  it("Topline follows the same rule", () => {
+    let short = 0;
     for (const range of RANGES) {
-      for (const platform of ["all", "zomato", "swiggy"] as const) {
+      for (const platform of platforms) {
         const base = input(range, platform);
         const data = assembleTopline({
           ...base,
@@ -473,18 +476,15 @@ describe("the comparison note is on every page whenever a change % is shown", ()
           cycles: [],
           orders: [],
         });
-        const compared = data.compareLabel && !/^No earlier/.test(data.compareLabel);
-        if (compared) expect(data.note, range.name + " " + platform).toMatch(/Changes compare /);
-        seen += compared ? 1 : 0;
+        expect(data.note, range.name + " " + platform).not.toMatch(FULL);
+        short += SHORT.test(data.note) ? 1 : 0;
       }
     }
-    expect(seen).toBeGreaterThan(0);
+    expect(short).toBeGreaterThan(0);
   });
 
   it("puts a stopped app's last day inside the one bracket", () => {
-    const notes = RANGES.flatMap((range) =>
-      (["all"] as const).map((platform) => run(range, platform, { keepLaggingFeeds: true }).note),
-    );
+    const notes = RANGES.map((range) => run(range, "all", { keepLaggingFeeds: true }).note);
     const joined = notes.join(" ");
     expect(joined).toMatch(
       /counts in the changes on \d+ days only \([^;()]+ with [^;()]+; its figures stop on [^)]+\)/,

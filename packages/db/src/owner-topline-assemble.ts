@@ -453,17 +453,6 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
       `Changes compare ${dayCount(pairs.length)} only (${spanText(pairs.map((p) => p[0]))} with ${spanText(pairs.map((p) => p[1]))}): the other earlier days have no data. The cards cover all the chosen dates.`,
     );
   }
-  // Whenever a change % is shown, the note names the days it compares, also when every chosen day
-  // has a partner.
-  if (compareOn && pairs.length > 0 && pairs.length >= chosenDays) {
-    notes.push(
-      "Changes compare " +
-        spanText(pairs.map((p) => p[0])) +
-        " with " +
-        spanText(pairs.map((p) => p[1])) +
-        ".",
-    );
-  }
   if (compareOn && pairs.length > 0 && apps.length > 1) {
     for (const app of apps) {
       const own = appPairs.get(app)?.length ?? 0;

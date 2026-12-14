@@ -604,8 +604,11 @@ export function AdsScreen({
         APP_NAME[app] + " " + span(now.first, now.last) + " with " + span(before.first, before.last)
       );
     });
-    // The days are named whenever a change % is shown, also when the app has every chosen day.
-    if (!pieces[0]) return undefined;
+    const whole = appsWithDays.every((app) => {
+      const item = perApp.get(app);
+      return item?.current.first === cur.from && item.current.last === end;
+    });
+    if (whole && lagLines.length === 0) return undefined;
     // One app only: with two apps the page note (built on the server) names each app's days once.
     return t`Changes compare ${pieces[0]}.`;
   })();
