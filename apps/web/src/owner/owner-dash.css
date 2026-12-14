@@ -2989,7 +2989,8 @@
     justify-content: start;
     justify-items: start;
     align-items: start;
-    min-height: 0;
+    /* Two rows of items and the hint, whichever apps are picked, so the chart under it never moves. */
+    min-height: 126px;
   }
   .owner-dash fieldset.leg:not(.leg-inline) button,
   .owner-dash fieldset.leg:not(.leg-inline) .owner-scrub-more {
@@ -3092,6 +3093,9 @@
   }
   .owner-dash .card .ch .est-tag {
     vertical-align: middle;
+    /* The tag never makes the line taller than a plain change line, so a card keeps its height
+       whether it shows the tag or the change. */
+    margin-block: -3px;
   }
   /* The statement's sub-line ("₹6,74,851 for 13 Nov–12 Dec") wraps inside its column. */
   .owner-dash.acct-page.pnl-page .st-r .c .s,
