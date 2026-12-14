@@ -115,7 +115,7 @@ export async function readAccounting(
   const nameOf = new Map((loaded.outlets ?? []).map((outlet) => [outlet.id, outlet.name] as const));
   const shownName = (id: string, fallback: string) => nameOf.get(id) ?? fallback;
 
-  const [restaurantRow, licence, adsInputs, blankRows, cycleRows] = await Promise.all([
+  const [restaurantRow, licence, adsInputs, blankRows, cycleRows, lastCycles] = await Promise.all([
     db.restaurant.findFirst({
       where: { id: scope.restaurantId, spaceId: scope.spaceId },
       select: { name: true },
@@ -181,7 +181,32 @@ export async function readAccounting(
             adSpendPaise: true,
           },
         }),
+    // The last order day any paid cycle covers, per outlet and app, whatever the range.
+    selectedIds.length === 0
+      ? Promise.resolve([])
+      : db.payoutCycle.groupBy({
+          by: ["outletId", "platform"],
+          where: {
+            restaurantId: scope.restaurantId,
+            spaceId: scope.spaceId,
+            outletId: { in: selectedIds },
+            platform: { in: [...APPS] },
+            supersededAt: null,
+            settlementDate: { not: null },
+          },
+          _max: { cycleEnd: true },
+        }),
   ]);
+
+  // Per app, the earliest outlet's last covered order day (the day a Both figure is exact to).
+  const stopBy = new Map<AccountingApp, string>();
+  for (const row of lastCycles) {
+    if (!isApp(row.platform) || !row._max.cycleEnd) continue;
+    const day = addIsoDays(indiaCivilDate(row._max.cycleEnd), -1);
+    const known = stopBy.get(row.platform);
+    if (known == null || day < known) stopBy.set(row.platform, day);
+  }
+  const payoutStops = [...stopBy].map(([app, ordersTo]) => ({ app, ordersTo }));
 
   // Bank payments: each cycle paid inside the range, with its orders minus its ad charge.
   const paidCycles = cycleRows.filter((row) => {
@@ -278,6 +303,7 @@ export async function readAccounting(
     adsIncludeGst,
     gstUnknown: { zomato: zomatoBlank(selectedIds) },
     payments,
+    payoutStops,
     gstins,
     outlets: loaded.outlets?.map((outlet) => ({
       ...outlet,

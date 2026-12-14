@@ -357,6 +357,8 @@ export const AccountingBlockSchema = z.object({
   ),
   /** The orders behind those payments (first and last order day), for the panel caption. */
   paymentOrderSpan: z.object({ from: IsoDate, toInclusive: IsoDate }).nullable(),
+  /** Per shown app: the last order day any payout file covers, whatever the range (the earliest outlet's). */
+  payoutStops: z.array(z.object({ app: App, ordersTo: IsoDate })).default([]),
   gstins: z.array(AccountingGstinSchema),
   /** The last full calendar month, offered when the range is not one month. */
   monthSuggestion: z.object({ from: IsoDate, toInclusive: IsoDate, label: z.string() }).nullable(),
@@ -411,6 +413,8 @@ export type AccountingBuildInput = {
   /** Apps with blank GST cells inside the range (only Zomato's blank cells are unknown). */
   gstUnknown?: Partial<Record<AccountingApp, boolean>>;
   payments: readonly AccountingPaymentInput[];
+  /** Last order day covered by a payout file, per app, over all time (not just the range). */
+  payoutStops?: readonly { app: AccountingApp; ordersTo: string }[];
   gstins: readonly AccountingGstin[];
   /** The picked outlets with their own payout blocks, for the By-outlet view (2 or more). */
   outlets?: readonly {
@@ -797,6 +801,7 @@ export function buildAccounting(input: AccountingBuildInput): AccountingBlock {
     payments,
     paymentTotals,
     paymentOrderSpan,
+    payoutStops: (input.payoutStops ?? []).filter((item) => shownApps.has(item.app)),
     gstins: [...input.gstins],
     monthSuggestion,
     madeOn: input.today,

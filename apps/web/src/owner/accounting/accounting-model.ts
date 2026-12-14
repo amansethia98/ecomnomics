@@ -158,6 +158,15 @@ function pctText(value: number | null | undefined): string | null {
   return `${value.toFixed(2)}%`;
 }
 
+/** The earliest day any shown app's payout files stop at: a Both figure is exact only to there. */
+export function bothExactTo(columns: readonly AccountingColumn[]): string | null {
+  const days = columns
+    .filter((column) => column.app != null && column.confirmedTo)
+    .map((column) => column.confirmedTo as string)
+    .sort();
+  return days[0] ?? null;
+}
+
 function appName(app: string): string {
   return app === "zomato" ? "Zomato" : "Swiggy";
 }
@@ -197,8 +206,10 @@ function figureLine(
       return pct ? `${pct} of the GST` : null;
     }
     case "gst_fees": {
-      if (cell.state === "estimated" && cell.confirmedPaise != null && column.confirmedTo)
-        return `${payoutRupees(cell.confirmedPaise)} exact to ${shortDay(column.confirmedTo)}`;
+      if (cell.state === "estimated" && cell.confirmedPaise != null) {
+        const to = column.app == null ? bothExactTo(columns) : column.confirmedTo;
+        if (to) return `${payoutRupees(cell.confirmedPaise)} exact to ${shortDay(to)}`;
+      }
       const pct = pctText(cell.ratePct);
       return pct && cell.basePaise != null
         ? `${pct} of ${payoutRupees(cell.basePaise)} fees`
@@ -424,8 +435,27 @@ export function plainWords(block: AccountingBlock, rangeName: string): string | 
   }
   const charged = amount(total.rows.gst_charged);
   const held = amount(total.rows.tax_held);
-  if (charged) parts.push(`The apps also charged you ${charged} of GST on their fees and ads.`);
-  if (held) parts.push(`They held back ${held} of tax that you can claim.`);
+  if (charged || held) {
+    // Both apps' totals are shown: one sentence for the apps together.
+    if (charged) parts.push(`The apps also charged you ${charged} of GST on their fees and ads.`);
+    if (held) parts.push(`They held back ${held} of tax that you can claim.`);
+  } else {
+    // A total is Not in yet: say what each app with a shown figure charged and held back.
+    for (const column of block.columns) {
+      if (column.app == null) continue;
+      const own = amount(column.rows.gst_charged);
+      const kept = amount(column.rows.tax_held);
+      if (own && kept) {
+        parts.push(
+          `${column.name} also charged you ${own} of GST on its fees and ads, and held back ${kept} of tax that you can claim.`,
+        );
+      } else if (own) {
+        parts.push(`${column.name} also charged you ${own} of GST on its fees and ads.`);
+      } else if (kept) {
+        parts.push(`${column.name} held back ${kept} of tax that you can claim.`);
+      }
+    }
+  }
   return parts.length > 0 ? parts.join(" ") : null;
 }
 

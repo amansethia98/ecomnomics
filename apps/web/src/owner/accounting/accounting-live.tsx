@@ -21,6 +21,7 @@ type LoadState =
   | { kind: "loading" }
   | { kind: "off" }
   | { kind: "failed" }
+  | { kind: "bad-range" }
   | { kind: "ready"; data: AccountingData };
 
 /**
@@ -54,9 +55,18 @@ export function LiveAccounting({
   const [attempt, setAttempt] = useState(0);
   const lastKey = useRef("");
   const key = overviewQueryString(query);
+  const backwards =
+    query.preset === "custom" &&
+    query.custom != null &&
+    query.custom.from > query.custom.toInclusive;
 
   useEffect(() => {
     void attempt;
+    if (backwards) {
+      setState({ kind: "bad-range" });
+      setUpdating(false);
+      return;
+    }
     const controller = new AbortController();
     setUpdating(true);
     setUpdateFailed(false);
@@ -88,7 +98,7 @@ export function LiveAccounting({
         if (!controller.signal.aborted) setUpdating(false);
       });
     return () => controller.abort();
-  }, [restaurantId, readOnly, key, attempt]);
+  }, [restaurantId, readOnly, key, attempt, backwards]);
 
   const onQuery = useCallback((next: AccountingLiveQuery) => {
     const nextKey = overviewQueryString(next);
@@ -97,6 +107,10 @@ export function LiveAccounting({
     setQuery(next);
   }, []);
   const onRetry = useCallback(() => setAttempt((count) => count + 1), []);
+  const onResetRange = useCallback(() => {
+    lastKey.current = "";
+    setQuery((current) => ({ ...current, preset: "last_month", custom: undefined }));
+  }, []);
 
   if (state.kind === "off") return <>{fallback}</>;
   const inChrome = (node: ReactNode) =>
@@ -108,6 +122,8 @@ export function LiveAccounting({
       node
     );
   if (state.kind === "loading") return inChrome(<AccountingLoadingView />);
+  if (state.kind === "bad-range")
+    return inChrome(<AccountingBadRangeView onReset={onResetRange} />);
   if (state.kind === "failed")
     return inChrome(<AccountingFailedView onRetry={onRetry} busy={updating} />);
   return (
@@ -148,6 +164,19 @@ export function AccountingLoadingView() {
           ))}
         </div>
       </div>
+    </div>
+  );
+}
+
+/** A range typed into the address with its end before its start: say so, don't call it a failure. */
+export function AccountingBadRangeView({ onReset }: { onReset: () => void }) {
+  const { t } = useLingui();
+  return (
+    <div className="p-8 text-body" data-testid="acct-bad-range" role="alert">
+      <p>{t`The end date is before the start date. Choose dates where the end is the same day or later.`}</p>
+      <button type="button" className="btn mt-3" onClick={onReset}>
+        {t`Show last month`}
+      </button>
     </div>
   );
 }

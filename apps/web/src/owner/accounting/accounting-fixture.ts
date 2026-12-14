@@ -282,6 +282,10 @@ export function accountingFixture(
       toInclusive,
       base.asOf,
     ),
+    payoutStops: [
+      { app: "zomato", ordersTo: base.asOf },
+      { app: "swiggy", ordersTo: options.settled ? base.asOf : addIsoDays(base.asOf, -10) },
+    ],
     gstins,
     outlets:
       allOutlets.length > 1

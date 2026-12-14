@@ -16,10 +16,17 @@ vi.mock("@lingui/react", () => ({ useLingui: () => ({ t: tag }) }));
 import { gstinError } from "../settings";
 import type { AccountingFixtureOptions } from "./accounting-fixture";
 import { accountingFixture } from "./accounting-fixture";
-import { AccountingFailedView, AccountingLoadingView } from "./accounting-live";
-import { ACCOUNTING_SECTIONS, accountingCsv, accountingFace } from "./accounting-model";
+import { AccountingFailedView, AccountingLoadingView, LiveAccounting } from "./accounting-live";
+import {
+  ACCOUNTING_SECTIONS,
+  accountingCsv,
+  accountingFace,
+  plainWords,
+  shortDay,
+} from "./accounting-model";
 import type { AccountingInitial } from "./accounting-screen";
 import { AccountingFixtureScreen } from "./accounting-screen";
+import { BankPayments } from "./bank-payments";
 
 // Made-up figures only: "Outlet N", sample GSTIN shapes.
 
@@ -197,5 +204,85 @@ describe("Settings › Profile GSTIN box", () => {
     expect(gstinError("22aaaaa0000a1z5")).toBeNull();
     expect(gstinError("22 AAAAA 0000 A1Z5")).toBeNull();
     expect(gstinError("22AAAAA0000A1Z")).toMatch(/15 letters and numbers/);
+  });
+});
+
+describe("fix round", () => {
+  const feesRow = ACCOUNTING_SECTIONS.flatMap((section) => section.rows).find(
+    (row) => row.key === "gst_fees",
+  );
+
+  it("words the Both column's exact-to note from the earliest app's last paid day, on screen and in the CSV", () => {
+    const data = accountingFixture({ outlets: 1 });
+    const apps = data.accounting.columns.filter((column) => column.app != null);
+    const stops = apps.map((column) => column.confirmedTo as string).sort();
+    expect(stops[0]).not.toBe(stops[1]);
+    const both = data.accounting.columns.find((column) => column.app == null);
+    const face = accountingFace({
+      cell: both?.rows.gst_fees,
+      row: feesRow as NonNullable<typeof feesRow>,
+      column: both as NonNullable<typeof both>,
+      columns: data.accounting.columns,
+    });
+    expect(face.sub).toContain(`exact to ${shortDay(stops[0] as string)}`);
+    expect(face.sub).not.toContain(`exact to ${shortDay(stops[1] as string)}`);
+    const csv = accountingCsv({
+      data,
+      columns: data.accounting.columns,
+      restaurant: "Sample Kitchen",
+      rangeLabel: "Last month",
+    });
+    expect(csv).toContain(`exact to ${shortDay(stops[0] as string)}`);
+    expect(csv).not.toContain(`exact to ${shortDay(stops[1] as string)}`);
+  });
+
+  it("keeps the second plain-words sentence when Both is not final: each app's fees GST and tax held back", () => {
+    const data = accountingFixture({ outlets: 1 });
+    const total = data.accounting.columns.find((column) => column.app == null);
+    expect(total?.rows.gst_charged?.state).toBe("not-in-yet");
+    const words = plainWords(data.accounting, "Nov") ?? "";
+    expect(words).toMatch(
+      /Zomato also charged you ≈? ?₹[\d,]+ of GST on its fees and ads, and held back ₹?≈? ?[\d,]+ of tax that you can claim\./,
+    );
+    expect(words).not.toContain("Swiggy also charged");
+  });
+
+  it("says which app's payouts stop when it has no payment in the list", () => {
+    const data = accountingFixture({ outlets: 1 });
+    const swiggyStop = data.accounting.payoutStops.find((stop) => stop.app === "swiggy");
+    const block = {
+      ...data.accounting,
+      payments: data.accounting.payments.filter((payment) => payment.app !== "swiggy"),
+    };
+    const host = render(<BankPayments block={block} rangeName="Nov" multiOutlet={false} />);
+    expect(host.querySelector('[data-testid="acct-bank-stops"]')?.textContent).toBe(
+      `Swiggy payouts stop at ${shortDay(swiggyStop?.ordersTo as string)}, so its newer payments aren't in this list yet.`,
+    );
+  });
+
+  it("shows no stop note when every app has a payment in the list", () => {
+    const data = accountingFixture({ outlets: 1 });
+    const host = render(
+      <BankPayments block={data.accounting} rangeName="Nov" multiOutlet={false} />,
+    );
+    expect(host.querySelector('[data-testid="acct-bank-stops"]')).toBeNull();
+  });
+
+  it("answers a backwards range with a plain message, without calling the API", async () => {
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    const host = render(
+      <LiveAccounting
+        restaurantId="r1"
+        fallback={<p>off</p>}
+        initial={{ preset: "custom", custom: { from: "2026-12-12", toInclusive: "2026-12-01" } }}
+      />,
+    );
+    expect(host.querySelector('[data-testid="acct-bad-range"]')?.textContent).toContain(
+      "The end date is before the start date",
+    );
+    expect(host.querySelector('[data-testid="acct-failed"]')).toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

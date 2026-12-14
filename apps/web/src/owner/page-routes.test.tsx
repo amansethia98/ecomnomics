@@ -19,6 +19,7 @@ vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: lingui.t }) }));
 vi.mock("@lingui/react", () => ({ useLingui: () => ({ t: lingui.t }) }));
 vi.mock("../lib/i18n", () => ({ setUiLocale: vi.fn() }));
 
+import { accountingFixture } from "./accounting/accounting-fixture";
 import { costsFixture } from "./costs/costs-fixture";
 import { OwnerPage } from "./page";
 import { payoutsFixture } from "./payouts/payouts-fixture";
@@ -58,11 +59,13 @@ beforeEach(() => {
           ? profile
           : url.includes("/payouts?")
             ? payoutsFixture({ outlets: 3 })
-            : url.includes("/pnl?")
-              ? pnlFixture({ outlets: 3, costs: "all" })
-              : url.endsWith("/owner-inputs")
-                ? costsFixture({ state: "filled", outlets: 3 })
-                : null;
+            : url.includes("/accounting?")
+              ? accountingFixture({ outlets: 3, gstin: "none" })
+              : url.includes("/pnl?")
+                ? pnlFixture({ outlets: 3, costs: "all" })
+                : url.endsWith("/owner-inputs")
+                  ? costsFixture({ state: "filled", outlets: 3 })
+                  : null;
       return new Response(JSON.stringify(body), {
         status: body ? 200 : 409,
         headers: { "content-type": "application/json" },
@@ -192,4 +195,23 @@ it("still sends an unknown screen to Home in the old owner frame", async () => {
   const host = await open("/restaurants/r1/nonsense");
   expect(host.querySelector("aside")).not.toBeNull();
   expect(host.querySelector(".owner-dash .side")).toBeNull();
+});
+
+it("opens Accounting Summary at /restaurants/:id/accounting and its P&L and GSTIN links are real paths", async () => {
+  const host = await open("/restaurants/r1/accounting");
+  expect(requested.some((url) => url.startsWith("/api/v1/restaurants/r1/accounting?"))).toBe(true);
+  expect(host.querySelector(".side .it.on")?.textContent).toBe("Accounting Summary");
+  const hrefs = [...host.querySelectorAll("a")].map((link) => link.getAttribute("href") ?? "");
+  expect(hrefs).toContain("/restaurants/r1/pnl");
+  expect(hrefs).toContain("/restaurants/r1/settings");
+  expect(hrefs.filter((href) => href.includes("\\") || href.includes("${"))).toEqual([]);
+  const gstin = host.querySelector("[data-testid='acct-gstin'] a");
+  expect(gstin?.getAttribute("href")).toBe("/restaurants/r1/settings");
+});
+
+it("keeps ?readonly=1 on the P&L link and hides the GSTIN Add link for staff", async () => {
+  const host = await open("/restaurants/r1/accounting?readonly=1");
+  const hrefs = [...host.querySelectorAll("a")].map((link) => link.getAttribute("href") ?? "");
+  expect(hrefs).toContain("/restaurants/r1/pnl?readonly=1");
+  expect(host.querySelector("[data-testid='acct-gstin'] a")).toBeNull();
 });

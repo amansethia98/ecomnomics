@@ -4,7 +4,12 @@ import { useSearchParams } from "react-router-dom";
 import "../owner.css";
 import "../owner-dash.css";
 import { accountingFixtureOptionsFromSearch } from "./accounting-fixture";
-import { AccountingFailedView, AccountingLoadingView, LiveAccounting } from "./accounting-live";
+import {
+  AccountingBadRangeView,
+  AccountingFailedView,
+  AccountingLoadingView,
+  LiveAccounting,
+} from "./accounting-live";
 import type { AccountingInitial } from "./accounting-screen";
 import { AccountingFixtureScreen } from "./accounting-screen";
 
@@ -56,6 +61,18 @@ export default function AccountingPage() {
           pnlLink="/owner-pnl"
           fallback={<p className="p-8">Live Accounting Summary is off for this restaurant.</p>}
         />
+      </div>
+    );
+  }
+  const initial = initialFrom(params);
+  if (
+    initial.preset === "custom" &&
+    initial.custom &&
+    initial.custom.from > initial.custom.toInclusive
+  ) {
+    return (
+      <div className="ecomnomics" data-theme="light">
+        <AccountingBadRangeView onReset={() => window.location.assign(window.location.pathname)} />
       </div>
     );
   }

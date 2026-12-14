@@ -329,4 +329,23 @@ describe("buildAccounting", () => {
     const block = buildAccounting(input({ from: "2026-11-03", toInclusive: "2026-11-30" }));
     expect(block.monthSuggestion?.label).toBe("Nov 2026");
   });
+  it("carries each shown app's last payout order day, and only for shown apps", () => {
+    const stops = [
+      { app: "zomato" as const, ordersTo: "2026-11-29" },
+      { app: "swiggy" as const, ordersTo: "2026-11-21" },
+    ];
+    expect(buildAccounting(input({ payoutStops: stops })).payoutStops).toEqual(stops);
+    expect(
+      buildAccounting(
+        input({
+          payoutStops: stops,
+          filter: "swiggy",
+          platforms: [
+            { platform: "swiggy", name: "Swiggy", payoutEstimate: estimate("swiggy", 9) },
+          ],
+        }),
+      ).payoutStops,
+    ).toEqual([stops[1]]);
+    expect(buildAccounting(input()).payoutStops).toEqual([]);
+  });
 });

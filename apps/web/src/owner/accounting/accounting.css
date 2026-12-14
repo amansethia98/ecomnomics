@@ -324,6 +324,11 @@
   .owner-dash.acct-page .st-sec {
     break-after: avoid;
   }
+  /* A section (heading, rows and its total) stays on one page: "On ads" never ends a page
+     with "Total GST charged to you" alone on the next. */
+  .owner-dash.acct-page .st-section {
+    break-inside: avoid;
+  }
   .owner-dash.acct-page .st-check,
   .owner-dash.acct-page .ch-note,
   .owner-dash.acct-page .st-key {
@@ -378,5 +383,29 @@
 @media (max-width: 700px) {
   .owner-dash .tbl.bank td {
     line-height: 1.25;
+  }
+}
+
+.owner-dash .bank-note {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: #47605d;
+  margin: 8px 0 0;
+}
+@media (max-width: 700px) {
+  /* Phone: no separator dots (a wrapped line would start with one); the gap does the job. */
+  .owner-dash .acct-meta {
+    gap: 4px 12px;
+  }
+  .owner-dash .acct-meta span:before,
+  .owner-dash .acct-meta b + span:before {
+    content: none;
+  }
+  /* The empty platform chip keeps its room on desktop only; on a phone it left a gap. */
+  .owner-dash.acct-page .chipsrow .c-off {
+    display: none;
+  }
+  .owner-dash.acct-page .st-r .c .s {
+    white-space: nowrap;
   }
 }

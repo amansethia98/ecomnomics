@@ -19,6 +19,12 @@ export function BankPayments({
 }) {
   const summary = bankSummary(block);
   const span = block.paymentOrderSpan;
+  // An app with no payment in these dates, whose payout files stop before the range ends.
+  const stops = (block.payoutStops ?? []).filter(
+    (stop) =>
+      stop.ordersTo < block.toInclusive &&
+      !block.payments.some((payment) => payment.app === stop.app),
+  );
   return (
     <div className="panel bankp" data-testid="acct-bank">
       <div className="ph">
@@ -38,6 +44,16 @@ export function BankPayments({
           </div>
         </div>
       </div>
+      {stops.length > 0 ? (
+        <p className="bank-note" data-testid="acct-bank-stops">
+          {stops
+            .map(
+              (stop) =>
+                `${stop.app === "zomato" ? "Zomato" : "Swiggy"} payouts stop at ${shortDay(stop.ordersTo)}, so its newer payments aren't in this list yet.`,
+            )
+            .join(" ")}
+        </p>
+      ) : null}
       {block.payments.length === 0 ? (
         <p className="bank-sum" data-testid="acct-bank-none">
           No payments reached your bank in these dates.

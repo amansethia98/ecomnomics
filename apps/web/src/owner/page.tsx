@@ -351,8 +351,8 @@ export function OwnerPage() {
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
-          pnlLink={`\${base}/pnl\${keep}`}
-          profileLink={readOnly ? undefined : `\${base}/settings\${keep}`}
+          pnlLink={`${base}/pnl${keep}`}
+          profileLink={readOnly ? undefined : `${base}/settings${keep}`}
           fallback={
             <OverviewChrome links={sidebarLinks} current="Accounting Summary">
               <p className="p-8 text-body">{t`Accounting figures will appear here once this restaurant's reports are connected.`}</p>
