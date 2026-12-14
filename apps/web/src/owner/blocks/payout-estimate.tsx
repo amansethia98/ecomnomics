@@ -93,10 +93,12 @@ export function payoutFace(
 /** "₹2,94,990 so far · Swiggy not in yet 2 – 12 Dec" (the app is named when others are shown). */
 export function soFarText(estimate: PayoutCardEstimate, text: string): string {
   const pending = estimate.pending ?? [];
-  const named = estimate.lastActual.length > 1;
+  // Name the app unless it is the only app on the card.
+  const named = (app: PayoutEstimateApp) =>
+    !(estimate.lastActual.length === 1 && estimate.lastActual[0]?.app === app);
   const gaps = pending.map(
     (item) =>
-      (named ? APP_NAME[item.app] + " " : "") +
+      (named(item.app) ? APP_NAME[item.app] + " " : "") +
       "not in yet " +
       (item.from === item.to ? day(item.from) : formatOwnerDateRange(item.from, item.to, "never")),
   );
@@ -299,7 +301,12 @@ export function PayoutSecondLine({
 }) {
   if (face.second?.kind === "estimate") {
     return (
-      <div className={`${className} est-line`} data-estimate="line" title={face.second.text}>
+      <div
+        // A "so far" line names the missing app and days: it wraps instead of being cut.
+        className={`${className} est-line${face.second.text.includes(" so far") ? " est-wrap" : ""}`}
+        data-estimate="line"
+        title={face.second.text}
+      >
         <span className="est-text">{face.second.text}</span>
       </div>
     );

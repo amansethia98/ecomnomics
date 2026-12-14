@@ -460,6 +460,11 @@ export function OverviewChart({
     ? `Last period (${compareRangeLabel.replace(/^vs\s/, "")})`
     : "Last period";
   const settled = (index: number) => series[index]?.part === false;
+  // A day an app has no report for: its line breaks there and the legend says "No data".
+  const gapAt = (id: string, index: number) => {
+    const bucket = bucketsOf(id)[index];
+    return Boolean(bucket?.missing && !Number.isFinite(bucket.value));
+  };
   const figureFor = (id: string) => {
     if (columns || metric === "complaints_pct" || isDiscountMetric(metric) || adsMetric) {
       // The scrubbed bucket, else the newest one; an app with no days there reads "—", never a
@@ -520,7 +525,7 @@ export function OverviewChart({
           rows: [
             ...drawn.map((item) => ({
               name: item.label,
-              value: bucketsOf(item.id)[active]?.missing
+              value: gapAt(item.id, active)
                 ? "No data"
                 : formatChartValue(bucketsOf(item.id)[active]?.value ?? null, metric),
             })),
@@ -656,7 +661,9 @@ export function OverviewChart({
           {legendSeries.map((item) => {
             const value = (
               <span className="owner-scrub-value" data-testid="scrub-value">
-                {formatChartValue(figureFor(item.id), metric)}
+                {active != null && gapAt(item.id, active)
+                  ? "No data"
+                  : formatChartValue(figureFor(item.id), metric)}
               </span>
             );
             if ("plotted" in item && item.plotted === false) {

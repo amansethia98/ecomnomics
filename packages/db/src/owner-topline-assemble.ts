@@ -482,7 +482,11 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
         }
       : {}),
   });
-  const staleNote = staleFeedNote(spans, input.outlets, apps);
+  // A lagging app picked on its own is shown (its own days), so it is not "left out".
+  const shownLagging = new Map(
+    pickedLive.length === 0 ? expected.map((span) => [span, true] as const) : [],
+  );
+  const staleNote = staleFeedNote(spans, input.outlets, apps, shownLagging);
   if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
 
   const nameOf = new Map(input.outlets.map((outlet) => [outlet.id, outlet.name]));

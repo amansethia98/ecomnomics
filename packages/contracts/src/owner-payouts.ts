@@ -178,11 +178,12 @@ function derived(
   const state =
     net.state === "none"
       ? "none"
-      : failing.length > 0
+      : failing.length > 0 || (net.pending ?? []).length > 0
         ? "not-in-yet"
         : net.state === "not-in-yet"
           ? "estimated"
           : net.state;
+  // An app with days it can't work out keeps the derived figure at "Not in yet" too.
   return { ...net, state, confirmed, estimated, failing: [...failing], carryovers: [] };
 }
 

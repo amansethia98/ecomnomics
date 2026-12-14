@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { payoutsView } from "./owner-payouts.js";
 import type { PayoutEstimateBlock } from "./payout-estimate.js";
 import {
   adSpendCard,
@@ -288,5 +289,19 @@ describe("payoutCard per-app missing days", () => {
     expect(card.value).toBeNull();
     expect(card.estimate?.noFiles).toBe(true);
     expect(card.estimate?.state).toBe("none");
+  });
+});
+
+describe("payouts view with an app's missing days", () => {
+  it("keeps Total Deductions at Not in yet with Net Payout", () => {
+    const zomato = block({ estimatedDays: 0, estimatedFrom: null, estimatedTo: null });
+    const swiggy = block({ pendingDays: ["2026-12-06"] });
+    const view = payoutsView([
+      { platform: "zomato", payoutEstimate: zomato },
+      { platform: "swiggy", payoutEstimate: swiggy },
+    ]);
+    const state = (key: string) => view.cards.find((card) => card.key === key)?.estimate?.state;
+    expect(state("net_payout")).toBe("not-in-yet");
+    expect(state("total_deductions")).toBe("not-in-yet");
   });
 });
