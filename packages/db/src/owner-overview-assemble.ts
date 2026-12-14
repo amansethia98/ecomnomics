@@ -988,16 +988,6 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   }
   // Days before an app's first payout file will never have a payout; only the rest are pending.
   const beforeFirst = new Set(estimate.droppedBeforeFirstFile);
-  const droppedNow = estimate.droppedDays.filter((day) => currentDays.has(day));
-  const leftOutNote = (days: string[], reason: string) => {
-    if (days.length === 0) return;
-    const sorted = [...days].sort();
-    const first = sorted[0] ?? "";
-    const last = sorted.at(-1) ?? first;
-    const span = first === last ? shortDay(first) : formatOwnerDateRange(first, last, "never");
-    const count = sorted.length === 1 ? "1 day" : `${sorted.length} days`;
-    notes.push(`Payout cards leave out ${count} (${span}), ${reason}.`);
-  };
   const spanText = (days: readonly string[]) => {
     const sorted = [...days].sort();
     const first = sorted[0] ?? "";
@@ -1007,16 +997,20 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   const dayCount = (n: number) => (n === 1 ? "1 day" : `${n} days`);
   // The comparison side only: the chosen dates are never cut because of it.
   const nominalDays = daysBetweenInclusive(range.current.from, addIsoDays(range.current.to, -1));
-  if (compareOn && pairs.length > 0 && pairs.length < nominalDays.length) {
+  // One app on its own: the paired days are that app's own, so the note and the chip name the same
+  // days (a lagging app is not described by the other app's days).
+  const onlyApp = apps.length === 1 ? apps[0] : undefined;
+  const notePairs = onlyApp ? (appPairs.get(onlyApp) ?? []) : pairs;
+  if (compareOn && notePairs.length > 0 && notePairs.length < nominalDays.length) {
     notes.push(
-      `Changes compare ${dayCount(pairs.length)} only (${spanText(pairs.map((p) => p[0]))} with ${spanText(pairs.map((p) => p[1]))}): the other earlier days have no data. The cards cover all the chosen dates.`,
+      `Changes compare ${dayCount(notePairs.length)} only (${spanText(notePairs.map((p) => p[0]))} with ${spanText(notePairs.map((p) => p[1]))}): the other earlier days have no data. The cards cover all the chosen dates.`,
     );
   }
-  if (compareOn && !noPayout && pairs.length > 0) {
+  if (compareOn && !noPayout && notePairs.length > 0) {
     const cut = new Set(estimate.compareDroppedDays);
-    const payoutPairs = pairs.filter(([, cmp]) => !cut.has(cmp));
-    if (payoutPairs.length > 0 && payoutPairs.length < pairs.length) {
-      const earlierCut = pairs.filter(([, cmp]) => cut.has(cmp)).map(([, cmp]) => cmp);
+    const payoutPairs = notePairs.filter(([, cmp]) => !cut.has(cmp));
+    if (payoutPairs.length > 0 && payoutPairs.length < notePairs.length) {
+      const earlierCut = notePairs.filter(([, cmp]) => cut.has(cmp)).map(([, cmp]) => cmp);
       const reason = earlierCut.every((day) => beforeFirst.has(day))
         ? "there are no payout files for the earlier days"
         : "the earlier days' payout data isn't in";
@@ -1073,9 +1067,6 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     }
     notes.push(...pendingNotes);
   }
-  void leftOutNote;
-  void droppedNow;
-  void beforeFirst;
   const nominal = comparisonRange({
     preset: request.preset,
     asOf,
@@ -1141,7 +1132,14 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     outlets,
     note: notes.join(" "),
     ...(lagNote ? { lagNote } : {}),
-    ...(compareOn ? { compareLabel: range.compareLabel } : {}),
+    ...(compareOn
+      ? {
+          compareLabel:
+            onlyApp && notePairs.length > 0 && notePairs.length < pairs.length
+              ? `vs ${spanText(notePairs.map((p) => p[1]))}`
+              : range.compareLabel,
+        }
+      : {}),
     cards,
     platforms,
     daily,

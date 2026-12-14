@@ -185,17 +185,37 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
     pickedLive.length > 0 ? pickedLive : spans.filter((span) => apps.includes(span.platform));
   const { available, missing } = likeForLikeDays(facts, expected, loadFrom, asOf);
   const firstDataDay = minIso(spans.map((span) => span.first));
+  // "Last week" is the latest complete week of the live feeds of every app, as on Overview. A
+  // lagging app picked on its own must not slide it back to the last week that app has in full
+  // (Compare on used to show the week before). The cards still use only that app's own days.
+  const ownWindow =
+    pickedLive.length === 0 && request.preset === "last_week"
+      ? comparisonRange({
+          preset: "last_week",
+          asOf,
+          compare: "on",
+          availableDays: daysBetweenInclusive(loadFrom, asOf).filter((day) =>
+            live.some((span) => span.first <= day && day <= span.latest),
+          ),
+          firstDataDay,
+        }).current
+      : null;
+  const rangeInput = ownWindow
+    ? {
+        preset: "custom" as const,
+        asOf,
+        custom: { from: ownWindow.from, toInclusive: addIsoDays(ownWindow.to, -1) },
+      }
+    : { preset: request.preset, asOf, custom: request.custom };
   const range =
     request.compare === "on"
       ? comparisonRange({
-          preset: request.preset,
-          asOf,
+          ...rangeInput,
           compare: "on",
-          custom: request.custom,
           availableDays: available,
           firstDataDay,
         })
-      : comparisonRange({ preset: request.preset, asOf, compare: "off", custom: request.custom });
+      : comparisonRange({ ...rangeInput, compare: "off" });
   const dropped = new Set(range.droppedDays);
   const availableSet = new Set(available);
   const currentDays = new Set(

@@ -371,3 +371,45 @@ describe("one comparison note on every page (compare on)", () => {
     expect(note).toMatch(/Swiggy counts in the changes on \d+ days only \(.+ with .+\)/);
   });
 });
+
+describe("one app on its own: the note and the chip name that app's paired days", () => {
+  const run = (
+    range: Range,
+    platform: "all" | OverviewApp,
+    extra: Partial<OverviewAssembleInput>,
+  ) => {
+    const base = input(range, platform);
+    return assembleOverviewDetailed({
+      ...base,
+      request: { ...base.request, compare: "on" },
+      ...extra,
+    }).data;
+  };
+  const LAST_30 = RANGES[1] as Range;
+  const sentence = (note: string) =>
+    /Changes compare (\d+) days only \(([^)]+) with ([^)]+)\)/.exec(note);
+
+  for (const [name, extra] of [
+    ["Overview", { keepLaggingFeeds: true }],
+    ["Charges", { charges: true }],
+  ] as const) {
+    it(name + ": Swiggy only names its own days, and the chip shows the same earlier days", () => {
+      const data = run(LAST_30, "swiggy", extra);
+      const found = sentence(data.note);
+      expect(found, data.note).not.toBeNull();
+      const days = Number(found?.[1]);
+      expect(days).toBeGreaterThan(0);
+      expect(days).toBeLessThan(30);
+      expect(data.compareLabel).toBe("vs " + found?.[3]);
+      // The cards' change base is built from the same days.
+      const sales = data.cards.find((card) => card.key === "sales");
+      expect(sales?.matched).not.toBeNull();
+    });
+  }
+
+  it("Both apps keep the whole-range chip, Swiggy only does not", () => {
+    const both = run(LAST_30, "all", { keepLaggingFeeds: true });
+    const swiggy = run(LAST_30, "swiggy", { keepLaggingFeeds: true });
+    expect(both.compareLabel).not.toBe(swiggy.compareLabel);
+  });
+});

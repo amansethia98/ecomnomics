@@ -475,7 +475,11 @@ export function scopeOverview(
         previous: null,
       }))
     : unfiltered
-      ? data.cards
+      ? // Live answers carry exact paise. Payout cards are rebuilt from the shown apps so the
+        // rounding rule is the same as on the other pages: the sum of each app's rounded figure.
+        live
+        ? data.cards.map((card) => payoutCardFrom(card, platforms) ?? card)
+        : data.cards
       : cardsFromPlatforms(data.cards, platforms, filter.platform, live).map((card) =>
           noPayoutScope && card.key in PAYOUT_CARD_METRIC
             ? { ...withoutEstimate(card), value: null, previous: null }

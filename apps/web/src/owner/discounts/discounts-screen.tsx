@@ -487,25 +487,7 @@ export function DiscountsScreen({
       lagLines.push(t`${APP_NAME[app]} figures after ${day(latest)} haven't come in yet.`);
     }
   }
-  const compareSentence = (() => {
-    if (!compareWindow || appsWithDays.length === 0 || appsWithDays.length > 1) return undefined;
-    const pieces = appsWithDays.map((app) => {
-      const item = perApp.get(app);
-      const now = item?.matched;
-      const before = item?.previous;
-      if (!now?.first || !now.last || !before?.first || !before.last) return "";
-      return (
-        APP_NAME[app] + " " + span(now.first, now.last) + " with " + span(before.first, before.last)
-      );
-    });
-    const whole = appsWithDays.every((app) => {
-      const item = perApp.get(app);
-      return item?.current.first === cur.from && item.current.last === end;
-    });
-    if (whole && lagLines.length === 0) return undefined;
-    // One app only: with two apps the page note (built on the server) names each app's days once.
-    return t`Changes compare ${pieces[0]}.`;
-  })();
+  // One app on its own: the page note (built on the server) names that app's paired days.
   const lagNote = lagLines.join(" ");
   const failingMoney = shownMoney.filter(
     (item) =>
@@ -526,7 +508,6 @@ export function DiscountsScreen({
   const calloutNotes = [
     moneyLine,
     lagNote || undefined,
-    appsWithDays.length === 1 ? compareSentence : undefined,
     failNote,
     leftOutNote,
     // The shared note repeats "first payout file" when the range holds no payout days; the
