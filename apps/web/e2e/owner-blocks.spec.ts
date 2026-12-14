@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 // Stage 5 shared blocks on the dev test page, with made-up fixtures, at desktop and phone widths.
-for (const width of [1280, 390]) {
+for (const width of [1280, 768, 390]) {
   test(`shared blocks fit and explain missing days at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width > 600 ? 900 : 844 });
     // No API is stubbed: the page needs no account and no service.

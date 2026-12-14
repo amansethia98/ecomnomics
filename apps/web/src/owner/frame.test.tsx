@@ -284,17 +284,17 @@ it("closes More after a screen is chosen", async () => {
   act(() => {
     more?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
   });
-  const kitchen = [...host.querySelectorAll("button")].find(
-    (item) => item.textContent === "Kitchen",
+  const discounts = [...host.querySelectorAll("button")].find(
+    (item) => item.textContent === "Discounts",
   );
-  expect(kitchen).toBeTruthy();
+  expect(discounts).toBeTruthy();
   await act(async () => {
-    kitchen?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    discounts?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     await Promise.resolve();
   });
-  expect([...host.querySelectorAll("button")].some((item) => item.textContent === "Kitchen")).toBe(
-    false,
-  );
+  expect(
+    [...host.querySelectorAll("button")].some((item) => item.textContent === "Discounts"),
+  ).toBe(false);
 });
 
 it("keeps every phone tab inside the bar", () => {
@@ -382,9 +382,9 @@ it("leaves the old Ads & offers placeholder out of the phone More menu", () => {
       more?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
     const items = [...host.querySelectorAll("button")].map((item) => item.textContent);
-    expect(items).toContain("Kitchen");
+    expect(items).toContain("Discounts");
+    expect(items).toContain("Advertisements");
     expect(items).not.toContain("Ads & offers");
-    if (bare) expect(items).toContain("Advertisements");
     act(() => root?.unmount());
     root = null;
     document.body.replaceChildren();
@@ -419,4 +419,63 @@ it("shows each outlet's GSTIN box: editable for an owner, read only for staff", 
   expect(staffBox?.value).toBe("22AAAAA0000A1Z5");
   expect(staffBox?.readOnly).toBe(true);
   expect(staff.querySelector('[data-testid="profile-read-only"]')).not.toBeNull();
+});
+
+it("phone tabs are four live pages, and More lists the other live pages and no unbuilt one", () => {
+  const host = render(
+    <OwnerFrame
+      restaurantId="r1"
+      profile={profile}
+      screen="overview"
+      view={view}
+      today="2026-11-16"
+      onView={() => undefined}
+      confirmLeave={() => true}
+      bare
+    >
+      <p>Page</p>
+    </OwnerFrame>,
+  );
+  const tabs = [...host.querySelectorAll(".owner-tabbar a")].map((item) => item.textContent);
+  expect(tabs).toEqual(["Overview", "Payouts", "P&L", "Charges"]);
+  const hrefs = [...host.querySelectorAll(".owner-tabbar a")].map((item) =>
+    item.getAttribute("href"),
+  );
+  expect(hrefs.every((href) => !/\/(home|payments|bots)/.test(href ?? ""))).toBe(true);
+  act(() => {
+    (host.querySelector("[data-testid='owner-more']") as HTMLElement).click();
+  });
+  const more = [...host.querySelectorAll(".owner-tabbar button")].map((item) => item.textContent);
+  for (const live of ["Topline", "Advertisements", "Discounts", "Refunds", "Accounting Summary"]) {
+    expect(more).toContain(live);
+  }
+  for (const unbuilt of ["Customers", "Kitchen", "Payments", "Bots", "Home"]) {
+    expect(more).not.toContain(unbuilt);
+  }
+});
+
+it("the sidebar shows unbuilt pages as grey Coming soon text, not as links", () => {
+  const host = render(
+    <OwnerFrame
+      restaurantId="r1"
+      profile={profile}
+      screen="home"
+      view={view}
+      today="2026-11-16"
+      onView={() => undefined}
+      confirmLeave={() => true}
+    >
+      <p>Home</p>
+    </OwnerFrame>,
+  );
+  const soon = [...host.querySelectorAll("aside [data-soon='true']")];
+  expect(soon.length).toBeGreaterThan(0);
+  for (const item of soon) {
+    expect(item.tagName).toBe("DIV");
+    expect(item.textContent).toContain("Coming soon");
+  }
+  const links = [...host.querySelectorAll("aside a")].map((item) => item.textContent ?? "");
+  for (const name of ["Customers", "Kitchen", "Payments", "Bots"]) {
+    expect(links.some((label) => label.includes(name))).toBe(false);
+  }
 });

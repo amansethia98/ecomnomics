@@ -128,6 +128,17 @@ it("an app filter slices the same answer: Zomato alone estimates every step", ()
   expect(host.querySelectorAll("[data-plat]")).toHaveLength(1);
 });
 
+it("marks every bank row that carries the Worked out tag, so it gets the two-line layout", () => {
+  const host = render(<PayoutsScreen data={payoutsFixture()} showSidebar />);
+  const rows = [...host.querySelectorAll("[data-bank-row=zomato], [data-bank-row=swiggy]")];
+  const worked = rows.filter((row) => (row.textContent ?? "").includes("Worked out"));
+  expect(worked.length).toBeGreaterThan(0);
+  for (const row of rows) {
+    const tagged = (row.textContent ?? "").includes("Worked out");
+    expect(row.getAttribute("data-worked-out")).toBe(tagged ? "true" : null);
+  }
+});
+
 it("shows bank payments with the worked-out label, and a plain line when none landed", () => {
   const host = render(<PayoutsScreen data={payoutsFixture()} showSidebar />);
   expect(host.querySelectorAll("[data-bank-row=zomato], [data-bank-row=swiggy]")).toHaveLength(3);

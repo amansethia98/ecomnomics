@@ -1547,12 +1547,22 @@
   color: #92400e;
   vertical-align: top;
 }
+/* The "Estimated ≈ ₹X" line wraps when the card is narrow; it is never cut. */
 .owner-dash .est-line {
   color: #47605d;
   font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+}
+.owner-dash .card .ch.est-line {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  height: auto;
+  min-height: 1.5em;
 }
 /* The narrow six-up cards: a touch smaller so "Estimated ≈ ₹12,34,567" still fits on one line. */
 .owner-dash .est-line.est-wrap {
@@ -1893,23 +1903,28 @@
 /* Desktop: the due row's amount ("Not in file yet") can squeeze the date column, so the date takes
    its second line across the whole row instead of wrapping. */
 @media (min-width: 701px) {
+  .owner-dash .po-brow[data-worked-out="true"],
   .owner-dash .po-brow[data-bank-row="due"] {
     grid-template-columns: 52px auto minmax(0, 1fr);
     grid-template-areas: "d p a" "c c c";
     column-gap: 10px;
     padding: 6px 0;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .d,
   .owner-dash .po-brow[data-bank-row="due"] .d {
     grid-area: d;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .pill,
   .owner-dash .po-brow[data-bank-row="due"] .pill {
     grid-area: p;
     justify-self: start;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .a,
   .owner-dash .po-brow[data-bank-row="due"] .a {
     grid-area: a;
     justify-self: end;
   }
+  .owner-dash .po-brow[data-worked-out="true"] .c,
   .owner-dash .po-brow[data-bank-row="due"] .c {
     grid-area: c;
   }
@@ -2761,4 +2776,105 @@
 /* The callout slides between heights (Web Animations, 200ms); clip its lines while it does. */
 .owner-dash .owner-data-callout {
   overflow: hidden;
+}
+
+/* Not built yet: the sidebar entry is plain grey text, never a link. */
+.owner-dash .side .it.soon {
+  color: #7a8f8c;
+  cursor: default;
+}
+.owner-dash .side .it.soon::after {
+  content: "Coming soon";
+  margin-left: 6px;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+}
+
+/*
+ * Tablet, 701-1000 px. The phone tab bar and More menu replace the sidebar (see owner.css), so the
+ * content has the full width. KPI rows fill the width in cards of at least 150 px, and the two-app
+ * blocks stack below 900 px. 1280 and above and 700 and below are unchanged.
+ */
+@media (min-width: 701px) and (max-width: 1000px) {
+  .owner-dash .side {
+    display: none;
+  }
+  /* At most 4 cards per row (a card is never narrower than 150 px or a quarter of the row). */
+  .owner-dash .g3,
+  .owner-dash .g4,
+  .owner-dash .g5,
+  .owner-dash .g6 {
+    grid-template-columns: repeat(auto-fill, minmax(max(150px, calc(25% - 16px)), 1fr));
+  }
+  /* A figure never runs past its card: the font shrinks with the card's inner width (15cqw leaves
+     room for a 10-character figure such as "₹13,07,908" and the bigger ones the cards allow). */
+  .owner-dash .g3 > .card,
+  .owner-dash .g4 > .card,
+  .owner-dash .g5 > .card,
+  .owner-dash .g6 > .card {
+    container-type: inline-size;
+  }
+  .owner-dash .g3 .card .v,
+  .owner-dash .g4 .card .v {
+    font-size: min(26px, 15cqw);
+  }
+  .owner-dash .g5 .card .v,
+  .owner-dash .g6 .card .v {
+    font-size: min(22px, 15cqw);
+  }
+}
+@media (min-width: 701px) and (max-width: 900px) {
+  .owner-dash .plats {
+    grid-template-columns: 1fr;
+  }
+  .owner-dash .mg,
+  .owner-dash [data-testid="payouts-by-platform"] .mg {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/*
+ * 1001-1180 px: the sidebar stays, so the content is 770-950 px wide. The 6-card and 5-card rows
+ * fill the width in cards of at least 150 px, and the two app blocks stack, so no figure box is
+ * squeezed below 110 px. 1181 and above is unchanged.
+ */
+@media (min-width: 1001px) and (max-width: 1180px) {
+  .owner-dash .g5,
+  .owner-dash .g6 {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+  .owner-dash .plats {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 1001-1180 px: the bank card is about 230 px wide, so every payment row takes the two-line layout
+   (date, app and amount; the cycle and reference on the second line) instead of squeezing the cycle
+   text to a letter per line. */
+@media (min-width: 1001px) and (max-width: 1180px) {
+  .owner-dash .po-brow[data-bank-row="zomato"],
+  .owner-dash .po-brow[data-bank-row="swiggy"] {
+    grid-template-columns: 52px auto minmax(0, 1fr);
+    grid-template-areas: "d p a" "c c c";
+    column-gap: 10px;
+    padding: 6px 0;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .d,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .d {
+    grid-area: d;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .pill,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .pill {
+    grid-area: p;
+    justify-self: start;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .a,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .a {
+    grid-area: a;
+    justify-self: end;
+  }
+  .owner-dash .po-brow[data-bank-row="zomato"] .c,
+  .owner-dash .po-brow[data-bank-row="swiggy"] .c {
+    grid-area: c;
+  }
 }

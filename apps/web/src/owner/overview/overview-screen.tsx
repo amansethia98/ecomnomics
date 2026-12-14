@@ -802,7 +802,11 @@ export function OverviewSidebar({
         {item}
       </Link>
     ) : (
-      <div key={item} className={className}>
+      <div
+        key={item}
+        className={links ? className + " soon" : className}
+        {...(links ? { "aria-disabled": true, title: "Coming soon" } : {})}
+      >
         {item}
       </div>
     );
