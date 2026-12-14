@@ -43,7 +43,7 @@ const RULES: Rule[] = [
     (m) => [`Changes compare ${m[1]} only (${m[2]} vs ${m[3]})`],
   ],
   [
-    re(`${APP} is left out of the changes(?: ((.+?)))?, as it has no figures on matching days`),
+    re(`${APP} is left out of the changes(?: \\((.+?)\\))?, as it has no figures on matching days`),
     (m) => [
       `${m[1]} left out of the changes`,
       ...(m[2] ? [cap(m[2]).replace(/^Its /, `${m[1]}'s `)] : []),
