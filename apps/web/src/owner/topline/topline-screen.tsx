@@ -33,8 +33,8 @@ import {
 } from "../overview/overview-labels";
 import type { TrendGrain, TrendMetric } from "../overview/overview-model";
 import {
+  cardChangePct,
   changeArrow,
-  changePct,
   formatChangePct,
   formatCount,
   formatPctCard,
@@ -259,6 +259,8 @@ export function ToplineScreen({
       ? { from: range.current.from, toInclusive: rangeEnd }
       : trendGrainRange(grain, rangeEnd);
   const slicedDaily = sliceDaily(data.historyDaily, grainRange.from, grainRange.toInclusive);
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const compareWindow = range.compare
     ? { from: range.compare.from, toInclusive: addIsoDays(range.compare.to, -1) }
     : null;
@@ -289,7 +291,7 @@ export function ToplineScreen({
       grain === "day"
         ? range.currentLabel
         : formatOwnerDateRange(grainRange.from, grainRange.toInclusive, "always"),
-    compareLabel: range.compareLabel,
+    compareLabel: shownCompareLabel,
     compareOff: grainCompareOff,
     platform,
   })
@@ -481,8 +483,8 @@ export function ToplineScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={platformOnlyLabel(platform)}
@@ -625,7 +627,7 @@ export function ToplineScreen({
                 asOf={data.asOf}
                 compareOff={grainCompareOff}
                 platform={platform}
-                compareRangeLabel={range.compareLabel}
+                compareRangeLabel={shownCompareLabel}
                 showLegendDay
                 evenDayLabels
               />
@@ -672,7 +674,7 @@ function ToplineCardView({
   noEarlier: boolean;
   onSelect?: () => void;
 }) {
-  const pct = changePct(card.value, card.previous);
+  const pct = cardChangePct(card);
   const shownPct = formatChangePct(pct);
   const rounded = pct == null ? null : roundedChangePct(pct);
   const packaging = card.key === "packaging" || card.key === "packaging_pct";

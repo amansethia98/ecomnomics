@@ -127,6 +127,11 @@ export const OverviewCardSchema = z.object({
   metricKey: z.string(),
   value: z.number().nullable(),
   previous: z.number().nullable(),
+  /**
+   * Compare on: the current figure over only the days that have a matching earlier day (per app).
+   * The change % is matched vs previous; `value` always covers the whole chosen period.
+   */
+  matched: z.number().nullable().optional(),
   unit: z.enum(["paise", "count", "pct"]),
   waiting: z.boolean().optional(),
   empty: z.enum(["no-payout", "add-in-settings"]).optional(),
@@ -163,6 +168,8 @@ export const PlatformBlockSchema = z.object({
   grossSalesPaise: z.number(),
   payoutPct: z.number(),
   previous: PlatformHistorySchema,
+  /** Compare on: this app's current figures over only its paired days (the change % base). */
+  matched: PlatformHistorySchema.optional(),
   latestDaily: IsoDate.nullable(),
   /** Newest stored daily-report day, even when it is too far behind to count (wording only). */
   lastDaily: IsoDate.nullable().optional(),
@@ -203,6 +210,8 @@ export const OverviewDataSchema = z.object({
   outlets: z.array(OverviewOutletSchema),
   note: z.string(),
   lagNote: z.string().optional(),
+  /** Compare on: "vs …" for the comparison days actually used (shorter when days have no pair). */
+  compareLabel: z.string().optional(),
   cards: z.array(OverviewCardSchema),
   platforms: z.array(PlatformBlockSchema),
   daily: z.array(OverviewPointSchema),

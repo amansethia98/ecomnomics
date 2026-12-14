@@ -224,38 +224,44 @@ function calendarDays(from: string, toInclusive: string): string[] {
 }
 
 /**
- * One app's figures for the range and the earlier period, like for like: a day counts only when
- * the app has a daily report on it and (with compare on) on its paired earlier day; a missing day
- * drops its pair too (the same pairing as Refunds and Discounts).
+ * One app's figures for the range and the earlier period. The current side covers every day the
+ * app reported; with compare on, a day counts in the change (matched / previous) only when its
+ * paired earlier day was reported too, so the chosen dates are never cut (the same pairing as Refunds and Discounts).
  */
 export function adsAppTotals(input: {
   days: readonly AdsDay[];
   app: AdsApp;
   current: { from: string; toInclusive: string };
   compare: { from: string; toInclusive: string } | null;
-}): { current: AdsTotals; previous: AdsTotals | null; used: string[] } {
+}): {
+  current: AdsTotals;
+  previous: AdsTotals | null;
+  /** Compare on: the current figures over only the paired days (the change % base). */
+  matched: AdsTotals | null;
+  used: string[];
+} {
   const byDay = new Map<string, AdsDay>();
   for (const day of input.days) if (day.app === input.app) byDay.set(day.date, day);
   const current = emptyAdsTotals();
   const previous = input.compare ? emptyAdsTotals() : null;
+  const matched = input.compare ? emptyAdsTotals() : null;
   const cur = calendarDays(input.current.from, input.current.toInclusive);
   const cmp = input.compare ? calendarDays(input.compare.from, input.compare.toInclusive) : [];
   const used: string[] = [];
   cur.forEach((date, index) => {
     const now = byDay.get(date);
     if (!now) return;
-    if (previous) {
-      const pairDate = cmp[index];
-      const before = pairDate ? byDay.get(pairDate) : undefined;
-      if (!before) return;
-      addDay(current, now);
-      addDay(previous, before);
-    } else {
-      addDay(current, now);
-    }
+    // The chosen dates are never cut: a missing earlier day only leaves this day out of the change.
+    addDay(current, now);
     used.push(date);
+    if (!previous || !matched) return;
+    const pairDate = cmp[index];
+    const before = pairDate ? byDay.get(pairDate) : undefined;
+    if (!before) return;
+    addDay(matched, now);
+    addDay(previous, before);
   });
-  return { current, previous, used };
+  return { current, previous, matched, used };
 }
 
 /** num ÷ den, null when the base is 0 (shown as "—", never ∞). */

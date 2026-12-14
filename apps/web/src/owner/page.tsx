@@ -18,6 +18,13 @@ import { MetricState } from "./marks";
 import "./owner.css";
 import { LiveAccounting } from "./accounting/accounting-live";
 import { LiveAds } from "./ads/ads-live";
+import { BadRangeView } from "./blocks/bad-range";
+import {
+  isBackwardsRange,
+  lastMonthParams,
+  liveInitialFromUrl,
+  urlDatesKey,
+} from "./blocks/url-dates";
 import { LiveCharges } from "./charges/charges-live";
 import { LiveCosts } from "./costs/costs-live";
 import { LiveDiscounts } from "./discounts/discounts-live";
@@ -45,13 +52,30 @@ async function ownerJson<T>(path: string, init?: RequestInit, readOnly = false):
   return response.json() as Promise<T>;
 }
 
+/** Live pages that show the backwards-dates message in their own frame (Accounting has its own). */
+const BAD_RANGE_CURRENT: Record<string, string> = {
+  overview: "Overview",
+  topline: "Topline",
+  payouts: "Payouts",
+  charges: "Charges",
+  refunds: "Refunds",
+  discounts: "Discounts",
+  pnl: "P&L",
+  ads: "Advertisements",
+};
+
 export function OwnerPage() {
   const { t } = useLingui();
   const { restaurantId, screen: routeScreen } = useParams();
   // Settings > Your costs has its own address under Settings.
   const costsPage = useMatch("/restaurants/:restaurantId/settings/costs") !== null;
   const screenParam = costsPage ? "settings" : routeScreen;
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  // Typed dates in the address (?preset=…&from=…&to=…&platform=…&compare=…) open every live page.
+  const urlInitial = liveInitialFromUrl(params);
+  const urlBackwards = isBackwardsRange(urlInitial);
+  const datesKey = urlDatesKey(params);
+  const showLastMonth = () => setParams((current) => lastMonthParams(current), { replace: true });
   const readOnly = params.get("readonly") === "1";
   const navigate = useNavigate();
   const today = indiaCivilDate(new Date());
@@ -247,8 +271,14 @@ export function OwnerPage() {
             ) : null}
           </>
         )
+      ) : urlBackwards && restaurantId && screen && screen in BAD_RANGE_CURRENT ? (
+        <OverviewChrome links={sidebarLinks} current={BAD_RANGE_CURRENT[screen]}>
+          <BadRangeView onReset={showLastMonth} />
+        </OverviewChrome>
       ) : screen === "overview" && restaurantId ? (
         <LiveOverview
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -271,6 +301,8 @@ export function OwnerPage() {
         />
       ) : screen === "topline" && restaurantId ? (
         <LiveTopline
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -292,6 +324,8 @@ export function OwnerPage() {
         />
       ) : screen === "payouts" && restaurantId ? (
         <LivePayouts
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -303,6 +337,8 @@ export function OwnerPage() {
         />
       ) : screen === "charges" && restaurantId ? (
         <LiveCharges
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -314,6 +350,8 @@ export function OwnerPage() {
         />
       ) : screen === "refunds" && restaurantId ? (
         <LiveRefunds
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -325,6 +363,8 @@ export function OwnerPage() {
         />
       ) : screen === "discounts" && restaurantId ? (
         <LiveDiscounts
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -336,6 +376,8 @@ export function OwnerPage() {
         />
       ) : screen === "pnl" && restaurantId ? (
         <LivePnl
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -348,6 +390,11 @@ export function OwnerPage() {
         />
       ) : screen === "accounting" && restaurantId ? (
         <LiveAccounting
+          key={datesKey}
+          initial={{
+            ...urlInitial,
+            ...(params.get("view") === "outlet" ? { view: "outlet" } : {}),
+          }}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
@@ -363,6 +410,8 @@ export function OwnerPage() {
         />
       ) : screen === "ads" && restaurantId ? (
         <LiveAds
+          key={datesKey}
+          initial={urlInitial}
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}

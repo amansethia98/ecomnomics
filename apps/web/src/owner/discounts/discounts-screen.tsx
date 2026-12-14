@@ -302,6 +302,8 @@ export function DiscountsScreen({
   }, [onQuery, preset, custom, compare, platform, outletIds, shownGrain]);
 
   const compareOff = compare === "off" || range.compareOff;
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const noEarlier = range.compareLabel === "No earlier data to compare";
   const compareWindow = !compareOff && !noEarlier && cmp ? cmp : null;
   const perApp = useMemo(
@@ -325,8 +327,14 @@ export function DiscountsScreen({
         appsWithDays.map((app) => perApp.get(app)?.previous).filter(Boolean) as DiscountsTotals[],
       )
     : null;
+  const matchedTotals = compareWindow
+    ? addDiscountsTotals(
+        appsWithDays.map((app) => perApp.get(app)?.matched).filter(Boolean) as DiscountsTotals[],
+      )
+    : null;
   const nowCards = discountsCardValues(nowTotals);
   const beforeCards = beforeTotals ? discountsCardValues(beforeTotals) : null;
+  const matchedCards = matchedTotals ? discountsCardValues(matchedTotals) : null;
   const latestDaily = new Map(block.latestDaily.map((item) => [item.app, item.date] as const));
 
   const selectCard = (key: DiscountsCardKey) => {
@@ -483,7 +491,7 @@ export function DiscountsScreen({
     if (!compareWindow || appsWithDays.length === 0) return undefined;
     const pieces = appsWithDays.map((app) => {
       const item = perApp.get(app);
-      const now = item?.current;
+      const now = item?.matched;
       const before = item?.previous;
       if (!now?.first || !now.last || !before?.first || !before.last) return "";
       return (
@@ -571,6 +579,7 @@ export function DiscountsScreen({
     key,
     value: nowCards[key],
     previous: beforeCards ? beforeCards[key] : null,
+    matched: matchedCards ? matchedCards[key] : null,
   }));
   const multiOutlet = data.outlets.length > 1 && (outletIds === null ? true : outletIds.length > 1);
   const outletCount =
@@ -622,8 +631,10 @@ export function DiscountsScreen({
     const ordersNow = nowTotals.ordersWith.discount;
     const ordersBefore = beforeTotals?.ordersWith.discount ?? null;
     const moneyChange =
-      changeParts(nowCards.discounts, beforeCards?.discounts ?? null)?.change ?? null;
-    const orderChange = changeParts(ordersNow, ordersBefore)?.change ?? null;
+      changeParts(nowCards.discounts, beforeCards?.discounts ?? null, matchedCards?.discounts)
+        ?.change ?? null;
+    const orderChange =
+      changeParts(ordersNow, ordersBefore, matchedTotals?.ordersWith.discount)?.change ?? null;
     if (
       moneyChange != null &&
       orderChange != null &&
@@ -713,8 +724,8 @@ export function DiscountsScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={scopedNow.platformLabel}
@@ -746,6 +757,7 @@ export function DiscountsScreen({
                   label={cardLabel(card.key)}
                   value={card.value}
                   previous={card.previous}
+                  matched={card.matched}
                   sub={subLine[card.key]}
                   selected={selected === card.key}
                   compareOff={compareOff}
@@ -910,6 +922,7 @@ function DiscountsCardView({
   label,
   value,
   previous,
+  matched,
   sub,
   selected,
   compareOff,
@@ -920,6 +933,7 @@ function DiscountsCardView({
   label: string;
   value: number | null;
   previous: number | null;
+  matched?: number | null;
   sub: string | null;
   selected: boolean;
   compareOff: boolean;
@@ -927,7 +941,7 @@ function DiscountsCardView({
   onSelect: () => void;
 }) {
   const { t } = useLingui();
-  const parts = changeParts(value, previous);
+  const parts = changeParts(value, previous, matched);
   const tone = toneOf(parts?.change ?? null, "down");
   const changeLine =
     value == null ? null : !compareOff && !noEarlier && parts ? (
@@ -1062,8 +1076,11 @@ function AppColumn({
   }
   const now = totals.current;
   const before = totals.previous;
+  // The change compares only the paired days; the figures cover every chosen day.
+  const base = totals.matched ?? now;
   const nowCards = discountsCardValues(now);
   const beforeCards = before ? discountsCardValues(before) : null;
+  const baseCards = discountsCardValues(base);
   const daysText = now.days === 1 ? t`1 day` : t`${now.days} days`;
   const note =
     (now.last ? daysText + " · " + t`to ${day(now.last)}` : daysText) +
@@ -1081,6 +1098,10 @@ function AppColumn({
     discounts.previous != null && orderValue.previous
       ? (discounts.previous / orderValue.previous) * 100
       : null;
+  const payoutMatched =
+    discounts.matched != null && orderValue.matched
+      ? (discounts.matched / orderValue.matched) * 100
+      : null;
   const pe = block?.payoutEstimate;
   const confirmedRatio =
     orderValue.estimate.confirmed > 0
@@ -1091,7 +1112,12 @@ function AppColumn({
       ? span(pe.confirmedFrom, pe.confirmedTo < toInclusive ? pe.confirmedTo : toInclusive)
       : null;
   const cell: MoneyCell = moneyCell({
-    card: { value: payoutValue, previous: payoutPrev, estimate: { ...discounts.estimate, state } },
+    card: {
+      value: payoutValue,
+      previous: payoutPrev,
+      matched: payoutMatched,
+      estimate: { ...discounts.estimate, state },
+    },
     format: (value) => per100Text(value),
     good: "down",
     compareOn,
@@ -1110,7 +1136,7 @@ function AppColumn({
       <div className="ch-top">
         <span className="ch-big">{payoutRupees(discount)}</span>
         <span className="ch-sub" style={{ margin: 0 }}>
-          <Change value={discount} previous={before?.sums.discount ?? null} good="down" />
+          <Change value={base.sums.discount} previous={before?.sums.discount ?? null} good="down" />
         </span>
       </div>
       <div className="ch-sub">
@@ -1130,26 +1156,26 @@ function AppColumn({
       </div>
       <div className="ch-rows">
         <FigureRow figure="discount_sales" value={payoutRupees(now.sums.sales)}>
-          <Change value={now.sums.sales} previous={before?.sums.sales ?? null} good="up" />
+          <Change value={base.sums.sales} previous={before?.sums.sales ?? null} good="up" />
         </FigureRow>
         <FigureRow figure="discount_per100" value={per100Text(nowCards.per100)}>
-          <Change value={nowCards.per100} previous={beforeCards?.per100 ?? null} good="down" />
+          <Change value={baseCards.per100} previous={beforeCards?.per100 ?? null} good="down" />
         </FigureRow>
         <FigureRow
           figure="discount_orders"
           value={t`${count(now.sums.discountedOrders)} of ${count(now.ordersWith.discountedOrders)}`}
           share={pct(nowCards.orders, 1)}
         >
-          <Change value={nowCards.orders} previous={beforeCards?.orders ?? null} good="down" />
+          <Change value={baseCards.orders} previous={beforeCards?.orders ?? null} good="down" />
         </FigureRow>
         <FigureRow figure="discount_avg" value={avgText(nowCards.avg)}>
-          <Change value={nowCards.avg} previous={beforeCards?.avg ?? null} good="down" />
+          <Change value={baseCards.avg} previous={beforeCards?.avg ?? null} good="down" />
         </FigureRow>
         {app === "zomato" ? (
           <>
             <FigureRow figure="offer_order_sales" value={payoutRupees(now.sums.offerSales)}>
               <Change
-                value={now.sums.offerSales}
+                value={base.sums.offerSales}
                 previous={before?.sums.offerSales ?? null}
                 good="up"
               />
@@ -1159,7 +1185,7 @@ function AppColumn({
               value={pct(ratio(now.perOffer.discount, now.perOffer.offerSales), 1)}
             >
               <Change
-                value={ratio(now.perOffer.discount, now.perOffer.offerSales)}
+                value={ratio(base.perOffer.discount, base.perOffer.offerSales)}
                 previous={
                   before ? ratio(before.perOffer.discount, before.perOffer.offerSales) : null
                 }
@@ -1171,13 +1197,13 @@ function AppColumn({
           <>
             <FigureRow figure="discount_order_value" value={payoutRupees(now.sums.orderValue)}>
               <Change
-                value={now.sums.orderValue}
+                value={base.sums.orderValue}
                 previous={before?.sums.orderValue ?? null}
                 good="up"
               />
             </FigureRow>
             <FigureRow figure="discount_of_order_value" value={pct(nowCards.per100, 1)}>
-              <Change value={nowCards.per100} previous={beforeCards?.per100 ?? null} good="down" />
+              <Change value={baseCards.per100} previous={beforeCards?.per100 ?? null} good="down" />
             </FigureRow>
           </>
         )}

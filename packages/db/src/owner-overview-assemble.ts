@@ -426,7 +426,7 @@ export function overviewPoints(
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-type DailySums = {
+export type DailySums = {
   sales: number | null;
   orders: number | null;
   ads: number | null;
@@ -453,6 +453,53 @@ export function sumDaily(
     else if (fact.key === OVERVIEW_DISCOUNT_KEY) sums.discounts = addTo(sums.discounts, fact.value);
   }
   return sums;
+}
+
+/** Σ of several DailySums; a figure stays null only when every part is null. */
+export function addDailySums(list: readonly DailySums[]): DailySums {
+  const out: DailySums = { sales: null, orders: null, ads: null, discounts: null };
+  for (const item of list) {
+    for (const k of ["sales", "orders", "ads", "discounts"] as const) {
+      const v = item[k];
+      if (v != null) out[k] = (out[k] ?? 0) + v;
+    }
+  }
+  return out;
+}
+
+/**
+ * Like-for-like per app: a [current, earlier] pair counts for an app only when that app has a
+ * delivered-orders row on both days for every outlet that should report then. An app missing
+ * from one side is left out of the change on those days, never mixed in.
+ */
+export function appDayPairs(
+  pairs: ReadonlyArray<readonly [string, string]>,
+  facts: readonly OverviewDailyFact[],
+  spans: readonly OverviewFeedSpan[],
+  apps: readonly OverviewApp[],
+): {
+  appPairs: Map<OverviewApp, Array<readonly [string, string]>>;
+  appHasDay: (app: OverviewApp, day: string) => boolean;
+} {
+  const hasRow = new Set<string>();
+  for (const fact of facts) {
+    if (fact.key === OVERVIEW_ORDERS_KEY && fact.value != null) {
+      hasRow.add(`${fact.outletId}|${fact.platform}|${fact.date}`);
+    }
+  }
+  const appHasDay = (app: OverviewApp, day: string) => {
+    const due = spans.filter(
+      (span) => span.platform === app && span.first <= day && day <= span.latest,
+    );
+    return due.length > 0 && due.every((span) => hasRow.has(`${span.outletId}|${app}|${day}`));
+  };
+  const appPairs = new Map(
+    apps.map((app) => [
+      app,
+      pairs.filter(([cur, cmp]) => appHasDay(app, cur) && appHasDay(app, cmp)),
+    ]),
+  );
+  return { appPairs, appHasDay };
 }
 
 export type PaidWeek = {
@@ -714,7 +761,22 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   const compareDaily = historyDaily.filter((point) => compareDays.has(point.date));
 
   const now = sumDaily(facts, currentDays, apps);
-  const before = compareOn ? sumDaily(facts, compareDays, apps) : null;
+  // Like-for-like per app: a [current, earlier] pair counts for an app only when that app has a
+  // delivered-orders row on both days for every outlet that should report then. The current
+  // figures always cover the whole period; only the comparison side (and the % base) shrinks.
+  const pairs = compareOn
+    ? (range.pairs ?? []).filter(([cur, cmp]) => currentDays.has(cur) && compareDays.has(cmp))
+    : [];
+  const { appPairs, appHasDay } = appDayPairs(pairs, facts, spans, allApps);
+  const pairedDays = (app: OverviewApp, side: 0 | 1) =>
+    new Set((appPairs.get(app) ?? []).map((pair) => pair[side]));
+  const addSums = addDailySums;
+  const before = compareOn
+    ? addSums(apps.map((app) => sumDaily(facts, pairedDays(app, 1), [app])))
+    : null;
+  const matchedNow = compareOn
+    ? addSums(apps.map((app) => sumDaily(facts, pairedDays(app, 0), [app])))
+    : null;
 
   const prev = (value: number | null) => (compareOn ? value : null);
 
@@ -761,6 +823,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     orders: (input.payoutOrders ?? []).filter((row) => selected.has(row.outletId)),
     current: orderedDays(range.current, currentDays),
     compare: compareOn ? orderedDays(range.compare, compareDays) : null,
+    ...(compareOn ? { pairs } : {}),
     passList: input.passList ?? staticPassList(),
     ...(input.charges
       ? { chargeParts: true, chartDays: [...new Set(historyDaily.map((point) => point.date))] }
@@ -784,13 +847,16 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
 
   const platforms: PlatformBlock[] = apps.map((app) => {
     const dNow = sumDaily(facts, currentDays, [app]);
-    const dBefore = sumDaily(facts, compareDays, [app]);
+    const dBefore = sumDaily(facts, pairedDays(app, 1), [app]);
+    const dMatched = sumDaily(facts, pairedDays(app, 0), [app]);
     const choice = weekChoice.get(app);
     const payout = estimate.blocks.get(app) ?? null;
     const nowOf = (part: PayoutEstimatePart) =>
       payout ? payout.current[part].confirmed + payout.current[part].estimated : 0;
     const beforeOf = (part: PayoutEstimatePart) =>
       payout?.previous ? payout.previous[part].confirmed + payout.previous[part].estimated : 0;
+    const matchedOf = (part: PayoutEstimatePart) =>
+      payout?.matched ? payout.matched[part].confirmed + payout.matched[part].estimated : 0;
     const appSpans = live.filter((span) => span.platform === app);
     const latestDaily = minIso(appSpans.map((span) => span.latest)) ?? null;
     // The newest stored daily day even when the feed is too far behind to count (wording only).
@@ -807,6 +873,17 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       cancelledPayoutPaise: beforeOf("cancelled_payout"),
       grossSalesPaise: beforeOf("order_value"),
     };
+    const matched: PlatformHistory = {
+      salesPaise: dMatched.sales ?? 0,
+      orders: dMatched.orders ?? 0,
+      adsPaise: (app === "swiggy" ? matchedOf("ads") : dMatched.ads) ?? 0,
+      chargesPaise: matchedOf("platform_charges"),
+      discountsPaise: dMatched.discounts ?? 0,
+      refundsPaise: matchedOf("refunds"),
+      netPayoutPaise: matchedOf("net_payout"),
+      cancelledPayoutPaise: matchedOf("cancelled_payout"),
+      grossSalesPaise: matchedOf("order_value"),
+    };
     const block: PlatformBlock = {
       platform: app,
       name: APP_NAME[app],
@@ -821,6 +898,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       grossSalesPaise: nowOf("order_value"),
       payoutPct: pct(nowOf("net_payout"), nowOf("order_value")) ?? 0,
       previous,
+      ...(compareOn ? { matched } : {}),
       latestDaily,
       lastDaily,
       latestPaidWeek: choice?.chosen
@@ -833,32 +911,47 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     return block;
   });
 
+  // The change % base: the current figure over only the paired days (compare on).
+  const withMatched = (item: OverviewCard, matched: number | null | undefined): OverviewCard =>
+    compareOn && item.previous != null ? { ...item, matched: matched ?? null } : item;
   const payoutCardOf = (key: OverviewCardKey, metric: PayoutCardMetric): OverviewCard => {
     const result = payoutCard(metric, platforms);
-    return { ...card(key, result.value, prev(result.previous)), estimate: result.estimate };
+    return withMatched(
+      { ...card(key, result.value, prev(result.previous)), estimate: result.estimate },
+      result.matched,
+    );
   };
   const adSpendCardOf = (): OverviewCard => {
     const result = adSpendCard(platforms.filter((block) => block.latestDaily));
-    return {
-      ...card("ad_spend", result.value, prev(result.previous)),
-      label: result.label,
-      tooltip: result.tooltip,
-      ...(result.estimate ? { estimate: result.estimate } : {}),
-    };
+    return withMatched(
+      {
+        ...card("ad_spend", result.value, prev(result.previous)),
+        label: result.label,
+        tooltip: result.tooltip,
+        ...(result.estimate ? { estimate: result.estimate } : {}),
+      },
+      result.matched,
+    );
   };
   const noPayout = platforms.every((block) => !block.payoutEstimate?.lastActual);
   const cards: OverviewCard[] = [
-    card("sales", now.sales, prev(before?.sales ?? null)),
-    card("orders", now.orders, prev(before?.orders ?? null)),
-    card(
-      "aov",
-      aov(now.sales, now.orders),
-      prev(aov(before?.sales ?? null, before?.orders ?? null)),
+    withMatched(card("sales", now.sales, prev(before?.sales ?? null)), matchedNow?.sales),
+    withMatched(card("orders", now.orders, prev(before?.orders ?? null)), matchedNow?.orders),
+    withMatched(
+      card(
+        "aov",
+        aov(now.sales, now.orders),
+        prev(aov(before?.sales ?? null, before?.orders ?? null)),
+      ),
+      aov(matchedNow?.sales ?? null, matchedNow?.orders ?? null),
     ),
     payoutCardOf("net_payout", "net_payout"),
     adSpendCardOf(),
     payoutCardOf("platform_charges", "platform_charges"),
-    card("discounts", now.discounts, prev(before?.discounts ?? null)),
+    withMatched(
+      card("discounts", now.discounts, prev(before?.discounts ?? null)),
+      matchedNow?.discounts,
+    ),
     payoutCardOf("refunds", "refunds"),
     payoutCardOf("cancelled_payout", "cancelled_payout"),
     payoutCardOf("payout_pct", "payout_pct"),
@@ -894,9 +987,54 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     const last = sorted.at(-1) ?? first;
     const span = first === last ? shortDay(first) : formatOwnerDateRange(first, last, "never");
     const count = sorted.length === 1 ? "1 day" : `${sorted.length} days`;
-    const pair = compareOn ? ", and the matching earlier days" : "";
-    notes.push(`Payout cards leave out ${count} (${span})${pair}, ${reason}.`);
+    notes.push(`Payout cards leave out ${count} (${span}), ${reason}.`);
   };
+  const spanText = (days: readonly string[]) => {
+    const sorted = [...days].sort();
+    const first = sorted[0] ?? "";
+    const last = sorted.at(-1) ?? first;
+    return first === last ? shortDay(first) : formatOwnerDateRange(first, last, "never");
+  };
+  const dayCount = (n: number) => (n === 1 ? "1 day" : `${n} days`);
+  // The comparison side only: the chosen dates are never cut because of it.
+  const nominalDays = daysBetweenInclusive(range.current.from, addIsoDays(range.current.to, -1));
+  if (compareOn && pairs.length > 0 && pairs.length < nominalDays.length) {
+    notes.push(
+      `Changes compare ${dayCount(pairs.length)} only (${spanText(pairs.map((p) => p[0]))} with ${spanText(pairs.map((p) => p[1]))}): the other earlier days have no data. The cards cover all the chosen dates.`,
+    );
+  }
+  if (compareOn && !noPayout && pairs.length > 0) {
+    const cut = new Set(estimate.compareDroppedDays);
+    const payoutPairs = pairs.filter(([, cmp]) => !cut.has(cmp));
+    if (payoutPairs.length > 0 && payoutPairs.length < pairs.length) {
+      const earlierCut = pairs.filter(([, cmp]) => cut.has(cmp)).map(([, cmp]) => cmp);
+      const reason = earlierCut.every((day) => beforeFirst.has(day))
+        ? "there are no payout files for the earlier days"
+        : "the earlier days' payout data isn't in";
+      notes.push(
+        `Payout changes compare ${dayCount(payoutPairs.length)} only (${spanText(payoutPairs.map((p) => p[0]))} with ${spanText(payoutPairs.map((p) => p[1]))}), as ${reason}.`,
+      );
+    }
+  }
+  // An app missing from one side is left out of the change % on those days (never mixed in).
+  if (compareOn && pairs.length > 0 && apps.length > 1) {
+    for (const app of apps) {
+      const own = appPairs.get(app)?.length ?? 0;
+      if (own === pairs.length) continue;
+      const hasAny = pairs.some(([cur, cmp]) => appHasDay(app, cur) || appHasDay(app, cmp));
+      if (!hasAny) continue;
+      const last = maxIso(spans.filter((span) => span.platform === app).map((span) => span.latest));
+      const stop =
+        last && last < addIsoDays(range.current.to, -1)
+          ? ` (its figures stop on ${shortDay(last)})`
+          : "";
+      notes.push(
+        own === 0
+          ? `${APP_NAME[app]} is left out of the changes${stop}, as it has no figures on matching days.`
+          : `${APP_NAME[app]} counts in the changes on ${dayCount(own)} only${stop}, the days it has on both sides.`,
+      );
+    }
+  }
   if (!noPayout) {
     leftOutNote(
       droppedNow.filter((day) => beforeFirst.has(day)),
@@ -915,16 +1053,14 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
   });
   const inWindow = (day: string, window: { from: string; to: string } | null) =>
     window != null && day >= window.from && day < window.to;
-  const shownMissing = missing.filter(
-    (day) =>
-      inWindow(day, nominal.current) ||
-      (request.compare === "on" && inWindow(day, nominal.compare)),
-  );
+  // A chosen day with no data is left out (never counted as zero). An earlier day with no data
+  // only shortens the comparison, which the line above already says.
+  const shownMissing = missing.filter((day) => inWindow(day, nominal.current));
   if (shownMissing.length > 0) {
     const list = shownMissing.slice(0, 5).map(shortDay).join(", ");
     const more = shownMissing.length > 5 ? ` and ${shownMissing.length - 5} more` : "";
     notes.push(
-      `No data for ${list}${more}, so ${shownMissing.length === 1 ? "that day is" : "those days are"} left out of both periods.`,
+      `No data for ${list}${more}, so ${shownMissing.length === 1 ? "that day is" : "those days are"} left out.`,
     );
   }
 
@@ -974,6 +1110,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     outlets,
     note: notes.join(" "),
     ...(lagNote ? { lagNote } : {}),
+    ...(compareOn ? { compareLabel: range.compareLabel } : {}),
     cards,
     platforms,
     daily,

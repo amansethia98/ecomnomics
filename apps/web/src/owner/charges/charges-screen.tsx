@@ -318,6 +318,8 @@ export function ChargesScreen({
   }, [openCycle]);
 
   const compareOff = compare === "off" || range.compareOff;
+  // The server names the earlier days the change really uses (fewer when some have no data).
+  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const noEarlier = range.compareLabel === "No earlier data to compare";
   const cards = CHARGES_CARD_KEYS.map((key) => ({
     key,
@@ -462,8 +464,8 @@ export function ChargesScreen({
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={range.currentLabel}
               compareLabel={
-                !range.compareOff && range.compareLabel
-                  ? range.compareLabel.replace(/^vs\s/, "")
+                !range.compareOff && shownCompareLabel
+                  ? shownCompareLabel.replace(/^vs\s/, "")
                   : null
               }
               platformLabel={scopedNow.platformLabel}
@@ -498,6 +500,7 @@ export function ChargesScreen({
                   label={cardLabel(card.key)}
                   value={card.value}
                   previous={card.previous}
+                  matched={card.matched}
                   estimate={card.estimate}
                   selected={selected === card.key}
                   compareOff={compareOff}
@@ -633,6 +636,7 @@ function ChargesCardView({
   label,
   value,
   previous,
+  matched,
   estimate,
   selected,
   compareOff,
@@ -643,6 +647,8 @@ function ChargesCardView({
   label: string;
   value: number | null;
   previous: number | null;
+  /** Compare on: the figure over only the paired days (the change % base). */
+  matched?: number | null;
   estimate: PayoutCardEstimate;
   selected: boolean;
   compareOff: boolean;
@@ -654,7 +660,7 @@ function ChargesCardView({
   const face = payoutFace(estimate, value, unit);
   const state = estimate.state;
   const estimated = state === "estimated" || state === "not-in-yet";
-  const pct = changePct(value, previous);
+  const pct = changePct(matched ?? value, previous);
   const rawText = formatChangePct(pct);
   // The mock keeps one decimal on a flat change too ("0.0%").
   const text = rawText === "0%" ? "0.0%" : rawText;

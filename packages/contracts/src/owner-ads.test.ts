@@ -78,7 +78,7 @@ describe("adsAppTotals", () => {
     expect(adsRatio(current.pairs.ret)).toBe(4);
   });
 
-  it("drops a day whose earlier pair is missing, on both sides", () => {
+  it("keeps every chosen day; a missing earlier day only leaves it out of the change", () => {
     const days = [
       day("zomato", "2026-03-02", { spend: 100, adSales: 500 }),
       day("zomato", "2026-03-03", { spend: 200, adSales: 800 }),
@@ -90,8 +90,9 @@ describe("adsAppTotals", () => {
       current: { from: "2026-03-02", toInclusive: "2026-03-03" },
       compare: { from: "2026-02-23", toInclusive: "2026-02-24" },
     });
-    expect(result.used).toEqual(["2026-03-03"]);
-    expect(result.current.sums.spend).toBe(200);
+    expect(result.used).toEqual(["2026-03-02", "2026-03-03"]);
+    expect(result.current.sums.spend).toBe(300);
+    expect(result.matched?.sums.spend).toBe(200);
     expect(result.previous?.sums.spend).toBe(50);
   });
 

@@ -36,6 +36,8 @@ import type {
   OverviewRequest,
 } from "./owner-overview-assemble.js";
 import {
+  addDailySums,
+  appDayPairs,
   appLagNote,
   likeForLikeDays,
   liveFeeds,
@@ -268,14 +270,31 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
   const statsNow: ToplineOrderStats | null = covered
     ? toplineOrderStats(pooled(currentDays, apps))
     : null;
+  // Like-for-like per app: the cards cover every chosen day; only the comparison side (and the
+  // change base, matched) uses the days paired with an earlier day that has the same app.
+  const pairs = compareOn
+    ? (range.pairs ?? []).filter(([cur, cmp]) => currentDays.has(cur) && compareDays.has(cmp))
+    : [];
+  const { appPairs, appHasDay } = appDayPairs(pairs, facts, spans, apps);
+  const pairedDays = (app: ToplineApp, side: 0 | 1) =>
+    new Set((appPairs.get(app) ?? []).map((pair) => pair[side]));
+  const pooledPaired = (side: 0 | 1) => apps.flatMap((app) => pooled(pairedDays(app, side), [app]));
   const statsBefore: ToplineOrderStats | null = compareCovered
-    ? toplineOrderStats(pooled(compareDays, apps))
+    ? toplineOrderStats(pooledPaired(1))
     : null;
+  const statsMatched: ToplineOrderStats | null =
+    statsNow && compareCovered ? toplineOrderStats(pooledPaired(0)) : null;
 
   const now = sumDaily(facts, currentDays, apps);
-  const before = compareOn ? sumDaily(facts, compareDays, apps) : null;
+  const before = compareOn
+    ? addDailySums(apps.map((app) => sumDaily(facts, pairedDays(app, 1), [app])))
+    : null;
+  const matchedNow = compareOn
+    ? addDailySums(apps.map((app) => sumDaily(facts, pairedDays(app, 0), [app])))
+    : null;
   const govNow = gov(now.sales, now.discounts);
   const govBefore = before ? gov(before.sales, before.discounts) : null;
+  const govMatched = matchedNow ? gov(matchedNow.sales, matchedNow.discounts) : null;
 
   const orderValue = (stats: ToplineOrderStats | null, key: ToplineCardKey): number | null => {
     if (!stats) return null;
@@ -294,15 +313,24 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
       kind: def.kind,
       unit: def.unit,
     };
-    if (def.key === "gov") return { ...base, value: govNow, previous: govBefore, state: "shown" };
+    if (def.key === "gov") {
+      return { ...base, value: govNow, previous: govBefore, matched: govMatched, state: "shown" };
+    }
     if (def.key === "orders") {
-      return { ...base, value: now.orders, previous: before?.orders ?? null, state: "shown" };
+      return {
+        ...base,
+        value: now.orders,
+        previous: before?.orders ?? null,
+        matched: matchedNow?.orders ?? null,
+        state: "shown",
+      };
     }
     if (def.key === "aov") {
       return {
         ...base,
         value: ratio(govNow, now.orders),
         previous: before ? ratio(govBefore, before.orders) : null,
+        matched: matchedNow ? ratio(govMatched, matchedNow.orders) : null,
         state: "shown",
       };
     }
@@ -314,6 +342,7 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
       ...base,
       value: notIn ? null : value,
       previous: notIn ? null : orderValue(statsBefore, def.key),
+      matched: notIn ? null : orderValue(statsMatched, def.key),
       state: notIn ? "not-in" : "shown",
     };
   });
@@ -375,17 +404,49 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
   });
   const inWindow = (day: string, window: { from: string; to: string } | null) =>
     window != null && day >= window.from && day < window.to;
-  const shownMissing = missing.filter(
-    (day) =>
-      inWindow(day, nominal.current) ||
-      (request.compare === "on" && inWindow(day, nominal.compare)),
-  );
+  const shownMissing = missing.filter((day) => inWindow(day, nominal.current));
   if (shownMissing.length > 0) {
     const list = shownMissing.slice(0, 5).map(shortDay).join(", ");
     const more = shownMissing.length > 5 ? ` and ${shownMissing.length - 5} more` : "";
     notes.push(
-      `No data for ${list}${more}, so ${shownMissing.length === 1 ? "that day is" : "those days are"} left out of both periods.`,
+      `No data for ${list}${more}, so ${shownMissing.length === 1 ? "that day is" : "those days are"} left out.`,
     );
+  }
+  const spanText = (list: readonly string[]) => {
+    const sorted = [...list].sort();
+    const first = sorted[0] ?? "";
+    const last = sorted.at(-1) ?? first;
+    return first === last ? shortDay(first) : formatOwnerDateRange(first, last, "never");
+  };
+  const dayCount = (n: number) => (n === 1 ? "1 day" : `${n} days`);
+  const chosenDays = daysBetweenInclusive(
+    range.current.from,
+    addIsoDays(range.current.to, -1),
+  ).length;
+  if (compareOn && pairs.length > 0 && pairs.length < chosenDays) {
+    notes.push(
+      `Changes compare ${dayCount(pairs.length)} only (${spanText(pairs.map((p) => p[0]))} with ${spanText(pairs.map((p) => p[1]))}): the other earlier days have no data. The cards cover all the chosen dates.`,
+    );
+  }
+  if (compareOn && pairs.length > 0 && apps.length > 1) {
+    for (const app of apps) {
+      const own = appPairs.get(app)?.length ?? 0;
+      if (own === pairs.length) continue;
+      if (!pairs.some(([cur, cmp]) => appHasDay(app, cur) || appHasDay(app, cmp))) continue;
+      const last = [...spans.filter((span) => span.platform === app).map((span) => span.latest)]
+        .sort()
+        .at(-1);
+      const stop =
+        last && last < addIsoDays(range.current.to, -1)
+          ? ` (its figures stop on ${shortDay(last)})`
+          : "";
+      const name = app === "zomato" ? "Zomato" : "Swiggy";
+      notes.push(
+        own === 0
+          ? `${name} is left out of the changes${stop}, as it has no figures on matching days.`
+          : `${name} counts in the changes on ${dayCount(own)} only${stop}, the days it has on both sides.`,
+      );
+    }
   }
   if (withoutPayout.length > 0 && required.length > 0) {
     const nameOf = new Map(input.outlets.map((outlet) => [outlet.id, outlet.name]));
@@ -427,6 +488,7 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
     outlets,
     note: notes.join(" "),
     ...(lagNote ? { lagNote } : {}),
+    ...(compareOn ? { compareLabel: range.compareLabel } : {}),
     cards,
     gate: {
       covered,

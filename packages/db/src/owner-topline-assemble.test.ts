@@ -199,6 +199,19 @@ describe("assembleTopline", () => {
     expect(card(data, "median")).toMatchObject({ state: "shown", value: 550, previous: null });
   });
 
+  it("keeps every chosen day when earlier days have no data, and shortens only the comparison", () => {
+    const custom = { from: "2026-01-09", toInclusive: "2026-01-15" };
+    const on = run({ preset: "custom", custom });
+    const off = run({ preset: "custom", custom, compare: "off" });
+    // 2–4 Jan are before the first data day: 5–8 Jan pair with 12–15 Jan only.
+    expect(card(on, "gov").value).toBe(7 * 4 * 1_100);
+    expect(card(on, "gov").value).toBe(card(off, "gov").value);
+    expect(card(on, "gov")).toMatchObject({ previous: 4 * 4 * 1_100, matched: 4 * 4 * 1_100 });
+    expect(card(on, "orders")).toMatchObject({ value: 7 * 4 * 2, matched: 4 * 4 * 2 });
+    expect(on.note).toContain("Changes compare 4 days only (12 – 15 Jan with 5 – 8 Jan)");
+    expect(on.compareLabel).toBe("vs 5 – 8 Jan");
+  });
+
   it("covers a range once only Zomato is chosen", () => {
     const range = {
       preset: "custom" as const,

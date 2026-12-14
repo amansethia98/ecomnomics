@@ -56,6 +56,20 @@ describe("refundsAppTotals", () => {
     expect(result.current.orders).toBe(120);
   });
 
+  it("keeps a chosen day whose earlier day is missing; only the change leaves it out", () => {
+    const days = [
+      day("swiggy", "2026-11-01", 50, 2, 1),
+      day("swiggy", "2026-11-08", 60, 3, 2),
+      day("swiggy", "2026-11-09", 60, 3, 2),
+    ];
+    const result = refundsAppTotals({ days, app: "swiggy", current: now, compare: before });
+    expect(result.current.days).toBe(2);
+    expect(result.current.sums.complaints).toBe(6);
+    expect(result.matched?.days).toBe(1);
+    expect(result.matched?.sums.complaints).toBe(3);
+    expect(result.previous?.sums.complaints).toBe(2);
+  });
+
   it("leaves a Zomato day with no refund split out of Refunded, on both sides, and names it", () => {
     const days = [
       day("zomato", "2026-11-01", 40, 2, 1),

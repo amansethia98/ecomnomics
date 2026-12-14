@@ -232,6 +232,8 @@ export const PayoutEstimateBlockSchema = z.object({
   current: PartsSchema,
   /** Comparison days (same count, paired like-for-like). Null when comparison is off or empty. */
   previous: PartsSchema.nullable(),
+  /** Current figures over only the days paired with `previous` (the change % base). */
+  matched: PartsSchema.nullable().optional(),
   previousEstimatedDays: z.number(),
   /** Outlets left out because no estimate can be made for them (no files, or under 2 weeks). */
   leftOutOutlets: z.array(z.string()),
@@ -346,7 +348,13 @@ export function payoutCard(
     payoutEstimate?: PayoutEstimateBlock | null;
   }>,
   options?: { shown?: boolean },
-): { value: number | null; previous: number | null; estimate: PayoutCardEstimate } {
+): {
+  value: number | null;
+  previous: number | null;
+  /** The current figure over only the paired days (null when there is no comparison). */
+  matched: number | null;
+  estimate: PayoutCardEstimate;
+} {
   const withParts = blocks.filter(
     (block): block is { platform: PayoutEstimateApp; payoutEstimate: PayoutEstimateBlock } =>
       Boolean(block.payoutEstimate),
@@ -370,6 +378,15 @@ export function payoutCard(
   const prevTotal = (key: PayoutAnyPart) =>
     prevBlocks.reduce(
       (sum, b) => sum + round(total(b.payoutEstimate.previous?.[key] ?? zeroSplit())),
+      0,
+    );
+  // The change compares like with like: the current side over the same paired days. An older
+  // answer without `matched` falls back to the whole current figure.
+  const matchedTotal = (key: PayoutAnyPart) =>
+    prevBlocks.reduce(
+      (sum, b) =>
+        sum +
+        round(total((b.payoutEstimate.matched ?? b.payoutEstimate.current)[key] ?? zeroSplit())),
       0,
     );
   // Net Payout, Payout % and Ads also follow a cycle whose ad charge is worked out (or missing).
@@ -407,6 +424,7 @@ export function payoutCard(
     adMetric && prevBlocks.some((b) => b.payoutEstimate.previousAdsMissing);
   let value: number | null = null;
   let previous: number | null = null;
+  let matched: number | null = null;
   if (shown.length > 0) {
     if (isPct) {
       const orderValue = shown.reduce(
@@ -418,14 +436,17 @@ export function payoutCard(
         prevBlocks.length > 0 && !previousAdsMissing
           ? pct(prevTotal(part), prevTotal("order_value"))
           : null;
+      matched = previous != null ? pct(matchedTotal(part), matchedTotal("order_value")) : null;
     } else {
       value = shownSplit.reduce((sum, item) => sum + item.whole, 0);
       previous = prevBlocks.length > 0 && !previousAdsMissing ? prevTotal(part) : null;
+      matched = previous != null ? matchedTotal(part) : null;
     }
   }
   return {
     value,
     previous,
+    matched,
     estimate: {
       state,
       confirmed,
@@ -501,6 +522,7 @@ export function adSpendCard(
     platform: PayoutEstimateApp;
     adsPaise: number;
     previous: { adsPaise: number };
+    matched?: { adsPaise: number };
     payoutEstimate?: PayoutEstimateBlock | null;
   }>,
   options?: { shown?: boolean },
@@ -509,6 +531,7 @@ export function adSpendCard(
   tooltip: string;
   value: number | null;
   previous: number | null;
+  matched?: number | null;
   estimate: PayoutCardEstimate | undefined;
 } {
   const apps = blocks.map((block) => block.platform);
@@ -524,6 +547,10 @@ export function adSpendCard(
   const round = options?.shown ? shownPaise : (paise: number) => paise;
   const value = blocks.reduce((sum, block) => sum + round(block.adsPaise), 0);
   const previous = blocks.reduce((sum, block) => sum + round(block.previous.adsPaise), 0);
+  const matched = blocks.reduce(
+    (sum, block) => sum + round((block.matched ?? { adsPaise: block.adsPaise }).adsPaise),
+    0,
+  );
   const swiggy = blocks.find((block) => block.platform === "swiggy" && block.payoutEstimate);
   let estimate: PayoutCardEstimate | undefined;
   if (swiggy) {
@@ -532,7 +559,7 @@ export function adSpendCard(
       estimate = { ...part, confirmed: value - part.estimated };
     }
   }
-  return { label, tooltip, value, previous, estimate };
+  return { label, tooltip, value, previous, matched, estimate };
 }
 
 function fewestWeeks(blocks: ReadonlyArray<{ payoutEstimate: PayoutEstimateBlock }>): number {
