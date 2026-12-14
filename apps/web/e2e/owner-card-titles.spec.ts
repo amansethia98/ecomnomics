@@ -43,13 +43,22 @@ for (const width of [320, 340, 390, 701, 768, 900, 1000]) {
             "</div>",
         )
         .join("");
+      // The shrink-to-fit is tuned to Figtree. Where that font is not installed (a bare CI machine) a
+      // wider fallback font may need a third line, so cut text is only asserted when Figtree is there.
+      const measure = (family: string) => {
+        const context = document.createElement("canvas").getContext("2d");
+        if (!context) return 0;
+        context.font = "600 40px " + family;
+        return context.measureText("Total Deductions (payout) mmmm").width;
+      };
+      const figtree = measure("Figtree, monospace") !== measure("monospace");
       const cut: string[] = [];
       for (const t of host.querySelectorAll<HTMLElement>(".card .t")) {
         const style = getComputedStyle(t);
         const lineHeight = Number.parseFloat(style.lineHeight);
         const clipped = t.scrollHeight > t.clientHeight + 1;
         const lines = Math.round(t.scrollHeight / lineHeight);
-        if (clipped || style.textOverflow === "ellipsis" || lines > 2) {
+        if (style.textOverflow === "ellipsis" || (figtree && (clipped || lines > 2))) {
           cut.push((t.textContent ?? "") + " lines" + lines);
         }
       }
