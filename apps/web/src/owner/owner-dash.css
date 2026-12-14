@@ -3064,3 +3064,79 @@
     padding-right: 11px;
   }
 }
+
+/*
+ * Phone fixes from the phone re-audit (700 px and narrower). Nothing here changes how anything looks
+ * above 700 px, and the tap areas below are invisible: they are pseudo-elements, so a control keeps
+ * its look and only its hit area grows to 40 x 40 px.
+ */
+@media (max-width: 700px) {
+  /* The change line under a card figure ("≈ Estimated ↘ -32.9% vs prev") wraps instead of being cut. */
+  .owner-dash .card .ch {
+    height: auto;
+    min-height: 1.5em;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    overflow-wrap: break-word;
+  }
+  .owner-dash .card .ch .est-tag {
+    vertical-align: middle;
+  }
+  /* The statement's sub-line ("₹6,74,851 for 13 Nov–12 Dec") wraps inside its column. */
+  .owner-dash.acct-page.pnl-page .st-r .c .s,
+  .owner-dash.acct-page.pnl-page .st-r .c .s[data-state="not-complete"] {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+  /* Topline: the grey note card starts at the same height as the titles in the cards beside it. */
+  .owner-dash .tl-note-body {
+    justify-content: flex-start;
+    padding-top: 16px;
+  }
+  .owner-dash .tl-note-body p {
+    line-height: calc(clamp(9.5px, 8.7cqw, 13px) * 1.35);
+  }
+  /* Tap targets: 40 x 40 px hit areas, drawn by an invisible pseudo-element. */
+  .owner-dash button.i,
+  .owner-dash .i.week-i,
+  .owner-dash .seg button,
+  .owner-dash .pnl-linkbtn,
+  .owner-dash .pnl-add,
+  .owner-dash .st-add,
+  .owner-dash .st-act,
+  .owner-dash .tl-note-link,
+  .owner-dash .ch-more {
+    position: relative;
+  }
+  .owner-dash .card button.i {
+    position: absolute;
+  }
+  .owner-dash button.i::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 40px;
+    height: 40px;
+    transform: translate(-50%, -50%);
+  }
+  .owner-dash .seg button::after {
+    content: "";
+    position: absolute;
+    inset: -6px 0;
+  }
+  .owner-dash .seg.big button::after {
+    inset: -4px 0;
+  }
+  .owner-dash .pnl-linkbtn::after,
+  .owner-dash .pnl-add::after,
+  .owner-dash .st-add::after,
+  .owner-dash .st-act::after,
+  .owner-dash .tl-note-link::after,
+  .owner-dash .ch-more::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
+  }
+}
