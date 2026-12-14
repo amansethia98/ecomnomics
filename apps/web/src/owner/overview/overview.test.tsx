@@ -152,7 +152,7 @@ it("hides the Last Period chip and every change line when comparison is off", ()
   expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
 });
 
-it("keeps the last applied range until both custom dates are picked", () => {
+it("keeps the last applied range until both custom dates are picked and Apply is pressed", () => {
   const host = render(<OverviewScreen data={overviewFixture()} />);
   act(() => {
     host.querySelector(".filters .btn")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
@@ -172,6 +172,13 @@ it("keeps the last applied range until both custom dates are picked", () => {
   expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
   const end = host.querySelector('input[aria-label="Custom end date"]');
   setInputValue(end as HTMLInputElement, "2026-11-10");
+  // Both dates are only a draft until Apply.
+  expect(host.textContent).toContain("Last 7 Days");
+  act(() => {
+    host
+      .querySelector("[data-testid='filters-apply']")
+      ?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
   expect(host.textContent).toContain("1 – 10 Nov 2026");
   expect(host.querySelector(".chipsrow")?.textContent).toMatch(/Custom/);
 });

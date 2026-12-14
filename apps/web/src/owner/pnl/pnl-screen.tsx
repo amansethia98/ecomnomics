@@ -6,6 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link } from "react-router-dom";
 import { ChipsRow } from "../blocks/chips-row";
 import { DataCallout } from "../blocks/data-callout";
+import { useReportFilters } from "../blocks/filter-carry";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
@@ -226,6 +227,7 @@ export function PnlScreen({
   );
   const [compare, setCompare] = useState<"on" | "off">(initial?.compare ?? compareDefault);
   const [platform, setPlatform] = useState<OverviewPlatformFilter>(initial?.platform ?? "all");
+  useReportFilters({ preset, custom, platform, compare });
   const [outletIds, setOutletIds] = useState<string[] | null>(initial?.outletIds ?? null);
   const [view, setView] = useState<"app" | "outlet">(initial?.view ?? "app");
   const [showPrevious, setShowPrevious] = useState(false);

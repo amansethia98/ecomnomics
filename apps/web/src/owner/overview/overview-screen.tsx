@@ -10,14 +10,16 @@ import {
   payoutCard,
 } from "@rakazo/contracts";
 import type { ReactNode } from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
 import { Segmented } from "../blocks/filter-bar";
+import { useReportFilters } from "../blocks/filter-carry";
 import { MetricLabel, MgSource } from "../blocks/metric-label";
 import { OutletPicker } from "../blocks/outlet-picker";
+import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
 import {
   adChargeNotes,
@@ -63,17 +65,6 @@ import { hasDailyFigures, scopeOverview } from "./overview-scope";
 const OVERVIEW_CALLOUT_LINES = 3;
 const OVERVIEW_CALLOUT_LINES_NARROW = 8;
 
-const PRESETS: OwnerDatePreset[] = [
-  "latest_day",
-  "last_7",
-  "last_30",
-  "last_week",
-  "last_month",
-  "this_month",
-  "last_90",
-  "custom",
-];
-
 const MAIN_NAV = [
   "Briefing",
   "Overview",
@@ -87,16 +78,6 @@ const MAIN_NAV = [
   "Accounting Summary",
   "Compare",
 ];
-
-function presetDates(
-  preset: OwnerDatePreset,
-  asOf: string,
-  custom?: { from: string; toInclusive: string },
-): string {
-  if (preset === "custom" && !custom) return "Pick start and end";
-  const range = comparisonRange({ preset, asOf, compare: "off", custom });
-  return range.currentLabel;
-}
 
 const TREND_CARD_KEYS = ["sales", "orders", "aov"] as const;
 type TrendCardKey = (typeof TREND_CARD_KEYS)[number];
@@ -148,13 +129,11 @@ export function OverviewScreen({
   const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>(
     initial?.custom,
   );
-  const [customDraft, setCustomDraft] = useState({ from: "", toInclusive: "" });
-  const [pickingCustom, setPickingCustom] = useState(false);
   const [compare, setCompare] = useState<"on" | "off">(initial?.compare ?? compareDefault);
   const [platform, setPlatform] = useState<OverviewPlatformFilter>(initial?.platform ?? "all");
+  useReportFilters({ preset, custom, platform, compare });
   const [outletIds, setOutletIds] = useState<string[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersBtnRef = useRef<HTMLButtonElement>(null);
   const [outletPickerOpen, setOutletPickerOpen] = useState(false);
   const [selected, setSelected] = useState<OverviewCardKey>("sales");
   const [grain, setGrain] = useState<TrendGrain>("day");
@@ -224,35 +203,10 @@ export function OverviewScreen({
     });
   }, [onQuery, preset, custom, compare, platform, outletIds, grain]);
 
-  const applyCustom = (from: string, toInclusive: string) => {
-    if (!from || !toInclusive || from > toInclusive) return;
-    setCustom({ from, toInclusive });
-    setPreset("custom");
-    setPickingCustom(false);
-    setFiltersOpen(false);
-  };
-
-  const onPresetClick = (item: OwnerDatePreset) => {
-    if (item === "custom") {
-      setPickingCustom(true);
-      return;
-    }
-    setPreset(item);
-    setPickingCustom(false);
-    setFiltersOpen(false);
-  };
-
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setFiltersOpen(false);
-      filtersBtnRef.current?.focus();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [filtersOpen]);
+  const onOpenFilters = useCallback((open: boolean) => {
+    setFiltersOpen(open);
+    if (open) setOutletPickerOpen(false);
+  }, []);
 
   const share = salesShare(scoped.platforms);
   const shareLabel = `${Math.round(share.zomato)}/${Math.round(share.swiggy)}`;
@@ -338,101 +292,26 @@ export function OverviewScreen({
                   if (open) setFiltersOpen(false);
                 }}
               />
-              <div className="filters">
-                <button
-                  type="button"
-                  ref={filtersBtnRef}
-                  className="btn"
-                  data-testid="filters-btn"
-                  aria-expanded={filtersOpen}
-                  aria-controls="overview-filters"
-                  onClick={() => {
-                    setFiltersOpen((open) => {
-                      const next = !open;
-                      if (next) setOutletPickerOpen(false);
-                      return next;
-                    });
-                  }}
-                >
-                  ⚲ Filters
-                </button>
-                {filtersOpen ? (
-                  <div
-                    id="overview-filters"
-                    className="filter-panel"
-                    role="dialog"
-                    aria-label="Filters"
-                  >
-                    {new Set(data.outlets.flatMap((outlet) => outlet.platforms)).size > 1 ? (
-                      <Segmented
-                        label="Platform"
-                        options={[
-                          { id: "all" as const, label: "All" },
-                          { id: "zomato" as const, label: "Zomato" },
-                          { id: "swiggy" as const, label: "Swiggy" },
-                        ]}
-                        value={platform}
-                        onChange={setPlatform}
-                      />
-                    ) : null}
-                    <h2>Date range</h2>
-                    {PRESETS.map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        className="filter-choice"
-                        aria-pressed={
-                          item === "custom" ? preset === "custom" || pickingCustom : preset === item
-                        }
-                        onClick={() => onPresetClick(item)}
-                      >
-                        {OVERVIEW_PRESET_LABELS[item]}
-                        <span className="dates">{presetDates(item, data.asOf, custom)}</span>
-                      </button>
-                    ))}
-                    {pickingCustom ? (
-                      <div className="filter-custom">
-                        <label>
-                          Start
-                          <input
-                            type="date"
-                            aria-label="Custom start date"
-                            value={customDraft.from}
-                            onChange={(event) => {
-                              const from = event.target.value;
-                              const next = { ...customDraft, from };
-                              setCustomDraft(next);
-                              applyCustom(next.from, next.toInclusive);
-                            }}
-                          />
-                        </label>
-                        <label>
-                          End
-                          <input
-                            type="date"
-                            aria-label="Custom end date"
-                            value={customDraft.toInclusive}
-                            onChange={(event) => {
-                              const toInclusive = event.target.value;
-                              const next = { ...customDraft, toInclusive };
-                              setCustomDraft(next);
-                              applyCustom(next.from, next.toInclusive);
-                            }}
-                          />
-                        </label>
-                      </div>
-                    ) : null}
-                    <label className="filter-toggle">
-                      <input
-                        type="checkbox"
-                        checked={compare === "on"}
-                        onChange={(event) => setCompare(event.target.checked ? "on" : "off")}
-                      />{" "}
-                      Compare with last period
-                    </label>
-                  </div>
-                ) : null}
-              </div>
+              <OwnerFilters
+                id="overview-filters"
+                asOf={data.asOf}
+                showPlatform={
+                  new Set(data.outlets.flatMap((outlet) => outlet.platforms ?? [])).size > 1
+                }
+                preset={preset}
+                custom={custom}
+                compare={compare}
+                platform={platform}
+                open={filtersOpen}
+                onOpenChange={onOpenFilters}
+                onPreset={setPreset}
+                onCustom={(next) => {
+                  setCustom(next);
+                  setPreset("custom");
+                }}
+                onCompare={setCompare}
+                onPlatform={setPlatform}
+              />
             </OwnerPageHeader>
             <ChipsRow
               apps={scoped.apps}

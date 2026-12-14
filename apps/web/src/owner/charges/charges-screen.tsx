@@ -23,6 +23,7 @@ import { CycleDetail } from "../blocks/cycle-detail";
 import { CycleTable, pctText } from "../blocks/cycle-table";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
+import { useReportFilters } from "../blocks/filter-carry";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
@@ -208,6 +209,7 @@ export function ChargesScreen({
   );
   const [compare, setCompare] = useState<"on" | "off">(initial?.compare ?? compareDefault);
   const [platform, setPlatform] = useState<OverviewPlatformFilter>(initial?.platform ?? "all");
+  useReportFilters({ preset, custom, platform, compare });
   const [outletIds, setOutletIds] = useState<string[] | null>(initial?.outletIds ?? null);
   const [grain, setGrain] = useState<TrendGrain>(initial?.grain ?? "week");
   const [filtersOpen, setFiltersOpen] = useState(false);

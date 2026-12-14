@@ -181,8 +181,11 @@ export function OwnerFrame({
   confirmLeave,
   readOnly = false,
   bare = false,
+  carry,
   children,
 }: {
+  /** The chosen dates and app from the address; every nav link passes them on, so the range stays put. */
+  carry?: URLSearchParams;
   restaurantId: string;
   profile: OwnerProfile;
   screen: OwnerScreenId;
@@ -204,6 +207,7 @@ export function OwnerFrame({
   const base = `/restaurants/${restaurantId}`;
 
   const navigate = useNavigate();
+  const navSearch = windowSearch(view, readOnly, carry);
   const [moreOpen, setMoreOpen] = useState(false);
   const go = (next: OwnerView) => {
     if (!confirmLeave()) return;
@@ -220,7 +224,7 @@ export function OwnerFrame({
           <p className="px-2 py-3 text-body-lg font-medium">{t`Ecomnomics`}</p>
           <OwnerSidebarNav
             base={base}
-            search={windowSearch(view, readOnly)}
+            search={navSearch}
             outletCount={profile.outlets.length}
             onNavigate={() => confirmLeave()}
           />
@@ -320,7 +324,7 @@ export function OwnerFrame({
           return (
             <NavLink
               key={id}
-              to={`${base}/${id}${windowSearch(view, readOnly)}`}
+              to={`${base}/${id}${navSearch}`}
               onClick={(event) => {
                 if (!confirmLeave()) event.preventDefault();
               }}
@@ -357,7 +361,7 @@ export function OwnerFrame({
                     className="rounded-md px-2 py-2 text-left text-body-sm text-foreground"
                     onClick={() => {
                       if (!confirmLeave()) return;
-                      const path = `${base}/${item.id}${windowSearch(view, readOnly)}`;
+                      const path = `${base}/${item.id}${navSearch}`;
                       queueMicrotask(() => {
                         setMoreOpen(false);
                         queueMicrotask(() => navigate(path));
@@ -484,7 +488,7 @@ function civilIso(date: Date): string {
   return `${date.getFullYear()}-${month}-${day}`;
 }
 
-function windowSearch(view: OwnerView, readOnly: boolean): string {
+function windowSearch(view: OwnerView, readOnly: boolean, carry?: URLSearchParams): string {
   const params = new URLSearchParams();
   params.set("range", view.range);
   params.set("platform", view.platform);
@@ -493,6 +497,10 @@ function windowSearch(view: OwnerView, readOnly: boolean): string {
   if (view.range === "custom") {
     params.set("from", view.from);
     params.set("to", view.to);
+  }
+  // The dates and app a page wrote into the address ride along (the old range keys stay as they are).
+  if (carry) {
+    for (const [key, value] of carry) if (!params.has(key)) params.set(key, value);
   }
   const text = params.toString();
   return text ? `?${text}` : "";

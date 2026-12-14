@@ -9,6 +9,11 @@ import { signup } from "./helpers";
 // The e2e harness switches the live page on for every restaurant.
 const here = path.dirname(fileURLToPath(import.meta.url));
 
+// The seed lays its payout weeks out by weekday, and on a Tuesday (India date) Zomato's week that
+// has just been paid has no ad line, so Net Payout reads "Not in yet" with no estimate under it.
+// Pin the seed to a Monday so the test checks the same thing on every day it runs.
+const SEED_TODAY = "2026-12-14";
+
 function seed(email: string, outlets: string) {
   const out = execFileSync(
     "pnpm",
@@ -18,6 +23,7 @@ function seed(email: string, outlets: string) {
       path.join(here, "fixtures/overview-live-seed-cli.ts"),
       `--email=${email}`,
       `--outlets=${outlets}`,
+      `--today=${SEED_TODAY}`,
     ],
     { cwd: path.resolve(here, "../../.."), env: process.env, encoding: "utf8" },
   );

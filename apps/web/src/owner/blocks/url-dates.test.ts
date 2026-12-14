@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { isBackwardsRange, lastMonthParams, liveInitialFromUrl, urlDatesKey } from "./url-dates";
+import {
+  carriedParams,
+  carriedSearch,
+  isBackwardsRange,
+  lastMonthParams,
+  liveInitialFromUrl,
+  urlDatesKey,
+  withFilters,
+} from "./url-dates";
 
 const read = (query: string) => liveInitialFromUrl(new URLSearchParams(query));
 
@@ -44,3 +52,75 @@ describe("dates typed in the address", () => {
     expect(a).not.toBe(c);
   });
 });
+
+describe("dates and app carried between pages", () => {
+  it("writes a page's filters into the address and keeps the other keys", () => {
+    const next = withFilters(
+      new URLSearchParams("readonly=1&preset=last_7&compare=off&outlet=o1"),
+      {
+        preset: "custom",
+        custom: { from: "2026-11-01", toInclusive: "2026-11-10" },
+        platform: "swiggy",
+        compare: "on",
+      },
+    );
+    expect(Object.fromEntries(next)).toEqual({
+      readonly: "1",
+      outlet: "o1",
+      preset: "custom",
+      from: "2026-11-01",
+      to: "2026-11-10",
+      platform: "swiggy",
+    });
+  });
+
+  it("drops dates when a preset replaces a custom range, and 'all apps' leaves no platform", () => {
+    const next = withFilters(
+      new URLSearchParams(
+        "preset=custom&from=2026-11-01&to=2026-11-10&toInclusive=x&platform=zomato",
+      ),
+      {
+        preset: "last_30",
+        platform: "all",
+        compare: "off",
+      },
+    );
+    expect(Object.fromEntries(next)).toEqual({ preset: "last_30", compare: "off" });
+  });
+
+  it("builds a nav link search from the read-only flag plus the dates and app only", () => {
+    const params = new URLSearchParams(
+      "readonly=1&range=7d&preset=last_month&platform=swiggy&outlet=o1",
+    );
+    expect(Object.fromEntries(carriedParams(params))).toEqual({
+      preset: "last_month",
+      platform: "swiggy",
+    });
+    expect(query(carriedSearch(params, true))).toEqual({
+      readonly: "1",
+      preset: "last_month",
+      platform: "swiggy",
+    });
+    expect(carriedSearch(new URLSearchParams(""), false)).toBe("");
+    expect(carriedSearch(new URLSearchParams(""), true)).toBe("?readonly=1");
+  });
+
+  it("a written address reads back as the same filters", () => {
+    const filters = {
+      preset: "custom" as const,
+      custom: { from: "2026-11-01", toInclusive: "2026-11-10" },
+      platform: "zomato",
+      compare: "off" as const,
+    };
+    expect(liveInitialFromUrl(withFilters(new URLSearchParams(), filters))).toEqual({
+      preset: "custom",
+      custom: filters.custom,
+      platform: "zomato",
+      compare: "off",
+    });
+  });
+});
+
+function query(search: string) {
+  return Object.fromEntries(new URLSearchParams(search.replace(/^\?/, "")));
+}

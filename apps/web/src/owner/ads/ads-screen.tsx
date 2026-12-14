@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
+import { useReportFilters } from "../blocks/filter-carry";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
@@ -282,6 +283,7 @@ export function AdsScreen({
   );
   const [compare, setCompare] = useState<"on" | "off">(initial?.compare ?? compareDefault);
   const [platform, setPlatform] = useState<OverviewPlatformFilter>(initial?.platform ?? "all");
+  useReportFilters({ preset, custom, platform, compare });
   const [outletIds, setOutletIds] = useState<string[] | null>(initial?.outletIds ?? null);
   const [pickedGrain, setPickedGrain] = useState<TrendGrain | null>(initial?.grain ?? null);
   const [filtersOpen, setFiltersOpen] = useState(false);
