@@ -19,6 +19,7 @@ vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: lingui.t }) }));
 vi.mock("@lingui/react", () => ({ useLingui: () => ({ t: lingui.t }) }));
 vi.mock("../lib/i18n", () => ({ setUiLocale: vi.fn() }));
 
+import { costsFixture } from "./costs/costs-fixture";
 import { OwnerPage } from "./page";
 import { payoutsFixture } from "./payouts/payouts-fixture";
 import { pnlFixture } from "./pnl/pnl-fixture";
@@ -59,7 +60,9 @@ beforeEach(() => {
             ? payoutsFixture({ outlets: 3 })
             : url.includes("/pnl?")
               ? pnlFixture({ outlets: 3, costs: "all" })
-              : null;
+              : url.endsWith("/owner-inputs")
+                ? costsFixture({ state: "filled", outlets: 3 })
+                : null;
       return new Response(JSON.stringify(body), {
         status: body ? 200 : 409,
         headers: { "content-type": "application/json" },
@@ -84,6 +87,7 @@ async function open(path: string) {
     root?.render(
       <MemoryRouter initialEntries={[path]}>
         <Routes>
+          <Route path="/restaurants/:restaurantId/settings/costs" element={<OwnerPage />} />
           <Route path="/restaurants/:restaurantId?/:screen?" element={<OwnerPage />} />
         </Routes>
       </MemoryRouter>,
@@ -111,6 +115,22 @@ it("opens the P&L page at /restaurants/:id/pnl in a production build", async () 
   expect(host.querySelector(".side .it.on")?.textContent).toBe("P&L");
   // Three outlets: the By app / By outlet switch is there.
   expect(host.querySelector("[data-testid='pnl-view']")).not.toBeNull();
+});
+
+it("opens Settings > Your costs at /restaurants/:id/settings/costs in a production build", async () => {
+  const host = await open("/restaurants/r1/settings/costs");
+  expect(requested).toContain("/api/v1/restaurants/r1/owner-inputs");
+  expect(host.querySelector("[data-testid='owner-costs']")).not.toBeNull();
+  expect(host.querySelector("header")).toBeNull();
+  expect(host.querySelector(".side .it.on")?.textContent).toBe("Settings");
+});
+
+it("links the P&L's Add in Settings to Settings > Your costs", async () => {
+  const host = await open("/restaurants/r1/pnl");
+  const links = [...host.querySelectorAll("a")].filter(
+    (link) => link.getAttribute("href") === "/restaurants/r1/settings/costs",
+  );
+  expect(links.length).toBeGreaterThan(0);
 });
 
 it("links Payouts, Discounts, Charges, Refunds and P&L from the sidebar, keeping the other unbuilt pages as plain text", async () => {

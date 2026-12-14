@@ -1,6 +1,7 @@
 // biome-ignore-all lint/a11y/useSemanticElements: a grid of divs lays the columns out; the table roles keep it a table for screen readers.
 // biome-ignore-all lint/a11y/useFocusableInteractive: these rows and cells are read only, not controls.
 import type { PnlCell, PnlColumn } from "@rakazo/contracts";
+import { Link } from "react-router-dom";
 import { InfoTooltip } from "../overview/info-tooltip";
 import type { CellFace, StatementRowDef, StatementSectionDef } from "./pnl-model";
 import { cellFace } from "./pnl-model";
@@ -64,7 +65,10 @@ export function StatementTable({
   view,
   rangeDays,
   showPrevious,
+  actionLink,
 }: {
+  /** Where a section's action ("Add in Settings ›") goes. Plain text without it. */
+  actionLink?: string;
   columns: readonly PnlColumn[];
   sections: readonly StatementSectionDef[];
   view: "app" | "outlet";
@@ -95,7 +99,15 @@ export function StatementTable({
           <div key={section.key} className="st-section" role="rowgroup" data-section={section.key}>
             <div className="st-sec">
               {section.title}
-              {section.action ? <span className="st-act">{section.action}</span> : null}
+              {section.action ? (
+                actionLink ? (
+                  <Link className="st-act" to={actionLink}>
+                    {section.action}
+                  </Link>
+                ) : (
+                  <span className="st-act">{section.action}</span>
+                )
+              ) : null}
             </div>
             {section.rows.map((row) => (
               <Row

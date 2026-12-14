@@ -55,6 +55,7 @@ export default function PnlPage() {
           restaurantId={previewRestaurant}
           showSidebar
           initial={liveInitial(params)}
+          costsLink="/owner-costs"
           fallback={<p className="p-8">Live P&L is off for this restaurant.</p>}
         />
       </div>
@@ -79,6 +80,7 @@ export default function PnlPage() {
         fixture={pnlFixtureOptionsFromSearch(params.toString())}
         compareDefault={compare}
         initial={params.get("view") === "outlet" ? { view: "outlet" } : undefined}
+        costsLink="/owner-costs"
       />
     </div>
   );

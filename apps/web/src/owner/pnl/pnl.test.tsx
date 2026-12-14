@@ -59,7 +59,7 @@ const click = (el: Element | undefined) => {
   });
 };
 
-it("shows Not added for every cost, a plain-text Add in Settings, and no profit before the costs are in", () => {
+it("shows Not added for every cost, a plain-text Add in Settings without a costs address, and no profit before the costs are in", () => {
   const host = screen({});
   for (const id of [
     "food_packing",
@@ -79,6 +79,16 @@ it("shows Not added for every cost, a plain-text Add in Settings, and no profit 
   for (const el of Array.from(host.querySelectorAll("a, button"))) {
     expect(text(el)).not.toContain("Add in Settings");
   }
+});
+
+it("links Add in Settings and Add your costs to Settings > Your costs when it has the address", () => {
+  const host = render(<PnlFixtureScreen fixture={{}} costsLink="/restaurants/r1/settings/costs" />);
+  const links = Array.from(host.querySelectorAll("a")).filter(
+    (el) => el.getAttribute("href") === "/restaurants/r1/settings/costs",
+  );
+  const texts = links.map((el) => text(el));
+  expect(texts).toContain("Add in Settings ›");
+  expect(texts).toContain("Add your costs ›");
 });
 
 it("has the interest & income tax input and the three profit rows, each saying what it needs", () => {

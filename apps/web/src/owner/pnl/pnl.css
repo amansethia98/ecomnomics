@@ -292,6 +292,15 @@
   color: #47605d;
   font-weight: 700;
 }
+.owner-dash a.pnl-add,
+.owner-dash .st-sec a.st-act {
+  color: #0a7a72;
+  text-decoration: none;
+}
+.owner-dash a.pnl-add:hover,
+.owner-dash .st-sec a.st-act:hover {
+  text-decoration: underline;
+}
 .owner-dash .pnl-prev.on {
   background: rgb(10 122 114 / 0.1);
   border-color: rgb(10 122 114 / 0.35);

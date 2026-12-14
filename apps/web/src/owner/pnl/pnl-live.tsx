@@ -34,7 +34,9 @@ export function LivePnl({
   sidebarLinks,
   showSidebar = Boolean(sidebarLinks),
   initial,
+  costsLink,
 }: {
+  costsLink?: string;
   restaurantId: string;
   showSidebar?: boolean;
   initial?: PnlInitial;
@@ -111,6 +113,7 @@ export function LivePnl({
       sidebarLinks={sidebarLinks}
       initial={initial}
       live={{ onQuery, loading: updating, error: updateFailed, onRetry }}
+      costsLink={costsLink}
     />
   );
 }

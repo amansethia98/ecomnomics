@@ -98,6 +98,10 @@ const OwnerPnlPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/pnl/pnl-page").then((module) => module.default))
   : null;
 const OWNER_PNL_PATH = "/owner-pnl";
+const OwnerCostsPage = PREVIEW_PAGES
+  ? lazyComponent(() => import("./owner/costs/costs-page").then((module) => module.default))
+  : null;
+const OWNER_COSTS_PATH = "/owner-costs";
 const OwnerAdsPage = PREVIEW_PAGES
   ? lazyComponent(() => import("./owner/ads/ads-page").then((module) => module.default))
   : null;
@@ -184,6 +188,10 @@ export function App() {
           ) : OwnerPnlPage && window.location.pathname === OWNER_PNL_PATH ? (
             <Suspense fallback={<PageLoading />}>
               <OwnerPnlPage />
+            </Suspense>
+          ) : OwnerCostsPage && window.location.pathname === OWNER_COSTS_PATH ? (
+            <Suspense fallback={<PageLoading />}>
+              <OwnerCostsPage />
             </Suspense>
           ) : OwnerAdsPage && window.location.pathname === OWNER_ADS_PATH ? (
             <Suspense fallback={<PageLoading />}>
@@ -379,6 +387,16 @@ function SessionApp() {
                       <PlatformAdminPage />
                     ) : (
                       <Navigate to="/sign-in?next=/platform-admin" replace />
+                    )
+                  }
+                />
+                <Route
+                  path="/restaurants/:restaurantId/settings/costs"
+                  element={
+                    user ? (
+                      <OwnerPage />
+                    ) : (
+                      <Navigate to={`/sign-in?next=${encodeURIComponent(pathname)}`} replace />
                     )
                   }
                 />
