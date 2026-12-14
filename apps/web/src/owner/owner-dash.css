@@ -3237,7 +3237,7 @@
   .owner-dash .plat .sh .sh-short {
     display: inline;
   }
-  .owner-dash .plat .sh {
+  .owner-dash .plat .sh:has(.sh-short) {
     white-space: nowrap;
   }
 }
