@@ -3,7 +3,7 @@ import { connectionStatus, displayOutletName, normaliseGstin } from "@rakazo/con
 import type { PrismaClient } from "./client.js";
 import { requireRestaurantOwner, requireRestaurantViewer } from "./restaurant-access.js";
 import { RestaurantAgentError } from "./restaurant-agent.js";
-import { canViewRestaurant } from "./restaurant-roles.js";
+import { canManageRestaurant, canViewRestaurant } from "./restaurant-roles.js";
 import { runAsSystem, runAsTenant } from "./row-security.js";
 
 const PLATFORMS = ["zomato", "swiggy"] as const;
@@ -43,6 +43,7 @@ async function readProfile(
   userId: string,
   restaurantId: string,
   spaceId: string,
+  canEdit: boolean,
 ): Promise<OwnerProfile> {
   const [user, restaurant, outlets, fetches, licence] = await Promise.all([
     db.user.findUnique({
@@ -99,6 +100,7 @@ async function readProfile(
       })),
     })),
     restaurantGstin: normaliseGstin(licence?.gstin),
+    canEdit,
   };
 }
 
@@ -109,7 +111,13 @@ export async function readOwnerProfileForMember(
 ): Promise<OwnerProfile> {
   const restaurant = await requireRestaurantViewer(db, userId, restaurantId);
   return runAsTenant({ spaceId: restaurant.spaceId, userId }, () =>
-    readProfile(db, userId, restaurant.restaurantId, restaurant.spaceId),
+    readProfile(
+      db,
+      userId,
+      restaurant.restaurantId,
+      restaurant.spaceId,
+      canManageRestaurant(restaurant.role),
+    ),
   );
 }
 

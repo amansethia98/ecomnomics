@@ -26,6 +26,7 @@ describePostgres("owner profile read (PostgreSQL)", () => {
     a: { org: `prof-a-org-${suffix}`, user: `prof-a-user-${suffix}`, space: `prof-a-${suffix}` },
     b: { org: `prof-b-org-${suffix}`, user: `prof-b-user-${suffix}`, space: `prof-b-${suffix}` },
   };
+  const staffUser = `prof-s-user-${suffix}`;
   let restaurantA = "";
   let outletA = "";
 
@@ -44,7 +45,8 @@ describePostgres("owner profile read (PostgreSQL)", () => {
       prisma: db,
       getSession: async (headers) => {
         const token = headers.get("authorization")?.replace("Bearer ", "");
-        if (token === ids.a.user || token === ids.b.user) return { userId: token };
+        if (token === ids.a.user || token === ids.b.user || token === staffUser)
+          return { userId: token };
         return null;
       },
     });
@@ -91,6 +93,33 @@ describePostgres("owner profile read (PostgreSQL)", () => {
         });
         if (key === "a") restaurantA = restaurant.id;
       }
+      await ownerDb.user.create({
+        data: {
+          id: staffUser,
+          name: "Staff Member",
+          email: `${staffUser}@ecomnomics.test`,
+          emailVerified: true,
+        },
+      });
+      await ownerDb.member.create({
+        data: {
+          id: `${staffUser}-member`,
+          organizationId: ids.a.org,
+          userId: staffUser,
+          role: "member",
+          createdAt: new Date(),
+        },
+      });
+      await ownerDb.spaceMember.create({
+        data: {
+          id: `${staffUser}-space`,
+          spaceId: ids.a.space,
+          userId: staffUser,
+          organizationId: ids.a.org,
+          role: "staff",
+          createdAt: new Date(),
+        },
+      });
       const outlet = await createOutlet(ownerDb, restaurantA, {
         name: "Indiranagar",
         city: "Bengaluru",
@@ -164,6 +193,25 @@ describePostgres("owner profile read (PostgreSQL)", () => {
     ]);
     expect(body.owner).toMatchObject({ name: "Ravi Kumar" });
     expect(body.restaurantGstin).toBeNull();
+    expect(body.canEdit).toBe(true);
+  });
+
+  it("lets staff read the profile but not change it (canEdit false, PATCH refused)", async () => {
+    const read = await routes.request(`/api/v1/restaurants/${restaurantA}/profile`, {
+      headers: { authorization: `Bearer ${staffUser}` },
+    });
+    expect(read.status).toBe(200);
+    expect((await read.json()).canEdit).toBe(false);
+    const write = await routes.request(`/api/v1/restaurants/${restaurantA}/profile`, {
+      method: "PATCH",
+      headers: { authorization: `Bearer ${staffUser}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        outlets: [
+          { id: outletA, name: "Indiranagar", city: "Bengaluru", gstin: "22AAAAA0002A1Z5" },
+        ],
+      }),
+    });
+    expect(write.status).toBe(403);
   });
 
   it("hides the restaurant from another tenant", async () => {

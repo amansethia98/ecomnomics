@@ -201,6 +201,8 @@ export interface OwnerProfile {
   outlets: OwnerOutletProfile[];
   /** The restaurant's GSTIN from Licences (read only here): the fallback for outlets without one. */
   restaurantGstin?: string | null;
+  /** False for staff: the profile is shown but only an owner can change it. */
+  canEdit?: boolean;
 }
 
 /** Blank clears the outlet's own GSTIN (the restaurant's then applies). Shape-checked, not looked up. */

@@ -79,6 +79,8 @@ export function SettingsProfile({
     });
   };
   const restaurantGstin = profile.restaurantGstin ?? null;
+  // Staff can look at the profile; only an owner can change it (the server says no to staff too).
+  const editable = profile.canEdit !== false;
   useEffect(() => {
     onDirty?.(dirty);
   }, [dirty, onDirty]);
@@ -87,7 +89,7 @@ export function SettingsProfile({
       className="mx-auto flex max-w-3xl flex-col gap-8"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!dirty || badGstin) return;
+        if (!editable || !dirty || badGstin) return;
         onSave({
           ...draft,
           outlets: draft.outlets.map((outlet) => ({
@@ -97,6 +99,11 @@ export function SettingsProfile({
         });
       }}
     >
+      {editable ? null : (
+        <p className="text-body-sm text-muted-foreground" data-testid="profile-read-only">
+          {t`You can look at these details. Only an owner can change them.`}
+        </p>
+      )}
       <section className="flex flex-col gap-4">
         <SectionHeading as="h2" variant="label">
           {t`You`}
@@ -107,7 +114,7 @@ export function SettingsProfile({
             <Input
               id={nameId}
               value={draft.ownerName}
-              disabled={saving}
+              disabled={saving || !editable}
               onChange={(event) => setDraft({ ...draft, ownerName: event.target.value })}
             />
           </label>
@@ -121,7 +128,7 @@ export function SettingsProfile({
               id={languageId}
               className="h-8 rounded-lg border border-input bg-background px-2"
               value={draft.locale}
-              disabled={saving}
+              disabled={saving || !editable}
               onChange={(event) =>
                 setDraft({ ...draft, locale: event.target.value === "hi" ? "hi" : "en" })
               }
@@ -142,7 +149,7 @@ export function SettingsProfile({
           <Input
             id={restaurantId}
             value={draft.restaurantName}
-            disabled={saving}
+            disabled={saving || !editable}
             onChange={(event) => setDraft({ ...draft, restaurantName: event.target.value })}
           />
         </label>
@@ -151,7 +158,7 @@ export function SettingsProfile({
           <Input
             id={cityId}
             value={city}
-            disabled={saving}
+            disabled={saving || !editable}
             onChange={(event) => setCity(event.target.value)}
           />
         </label>
@@ -174,6 +181,7 @@ export function SettingsProfile({
                   outletId={outlet.id}
                   value={row?.gstin ?? ""}
                   fallback={restaurantGstin}
+                  readOnly={!editable}
                   onChange={(next) => setGstin(outlet.id, next)}
                 />
                 <div className="flex flex-wrap gap-2">
@@ -216,11 +224,13 @@ function GstinBox({
   outletId,
   value,
   fallback,
+  readOnly,
   onChange,
 }: {
   outletId: string;
   value: string;
   fallback: string | null;
+  readOnly: boolean;
   onChange: (value: string) => void;
 }) {
   const { t } = useLingui();
@@ -236,6 +246,7 @@ function GstinBox({
         maxLength={20}
         autoCapitalize="characters"
         spellCheck={false}
+        readOnly={readOnly}
         placeholder={fallback ?? t`15 letters and numbers`}
         aria-invalid={error ? true : undefined}
         aria-describedby={hintId}
