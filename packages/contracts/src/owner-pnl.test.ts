@@ -569,6 +569,28 @@ describe("buildPnl: owner inputs", () => {
     expect(out.inputs.find((item) => item.key === "rent")?.state).toBe("not-complete");
   });
 
+  it("lists the missing inputs that start inside the range, for the profit rows", () => {
+    const base = [
+      input("food_cost_pct", 30),
+      input("salaries_month", 1_000_000),
+      input("rent_month", 3_000_000),
+      input("electricity_month", 500_000),
+      input("dinein_sales_month", 0),
+    ];
+    // Other bills start on 6 Nov, inside the range: it is added today, but not for the first days.
+    const out = build({
+      inputs: [...base, input("other_month", 200_000, { effectiveFrom: "2026-11-06" })],
+    });
+    const profit = col(out, "both").rows.profit;
+    expect(profit?.state).toBe("not-complete");
+    expect(profit?.needs).toEqual(["other_bills"]);
+    expect(profit?.startsInside).toEqual(["other_bills"]);
+    // Nothing added at all is missing, not "starting inside".
+    const none = build({ inputs: base });
+    expect(col(none, "both").rows.profit?.needs).toEqual(["other_bills"]);
+    expect(col(none, "both").rows.profit?.startsInside).toBeUndefined();
+  });
+
   it("ignores a superseded row", () => {
     const out = build({
       inputs: [input("rent_month", 3_000_000, { supersededAt: "2026-11-02T00:00:00.000Z" })],
@@ -588,6 +610,60 @@ describe("buildPnl: owner inputs", () => {
     });
     expect(col(changing, "both").rows.food_packing?.state).toBe("not-complete");
     expect(col(changing, "both").rows.food_packing?.reason).toMatch(/percentage changes/);
+  });
+
+  it("reads food & packing as one input: the newest row across % and ₹ wins", () => {
+    // % from January, then ₹ a month from 1 Nov: the range 1–10 Nov uses only the ₹ row.
+    const switched = build({
+      inputs: [
+        input("food_cost_pct", 30),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-11-01" }),
+      ],
+    });
+    const food = col(switched, "both").rows.food_packing;
+    expect(food?.state).toBe("exact");
+    expect(food?.paise).toBe(1_000_000);
+    // Back to % from 1 Nov: the % row wins again.
+    const back = build({
+      inputs: [
+        input("food_cost_month", 3_000_000),
+        input("food_cost_pct", 30, { effectiveFrom: "2026-11-01" }),
+      ],
+    });
+    expect(col(back, "both").rows.food_packing?.paise).toBe(
+      Math.round(((82_000 + 41_000) * 30) / 100),
+    );
+    // A switch inside the range still can't be added up (Total sales isn't split by day).
+    const inside = build({
+      inputs: [
+        input("food_cost_pct", 30),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-11-05" }),
+      ],
+    });
+    expect(col(inside, "both").rows.food_packing?.state).toBe("not-complete");
+    expect(col(inside, "both").rows.food_packing?.reason).toMatch(/Food changes between % and ₹/);
+    // A switch on a month boundary names the months from the data.
+    const months = build({
+      from: "2026-11-28",
+      toInclusive: "2026-12-04",
+      inputs: [
+        input("food_cost_pct", 30),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-12-01" }),
+      ],
+    });
+    const mixed = col(months, "both").rows.food_packing;
+    expect(mixed?.state).toBe("not-complete");
+    expect(mixed?.reason).toBe("Food is a % in Nov and ₹ in Dec. Pick dates inside one month.");
+    // An outlet's own % beats an All-outlets ₹ row that starts later.
+    const own = build({
+      inputs: [
+        input("food_cost_pct", 30, { outletId: "outlet-1" }),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-11-01" }),
+      ],
+    });
+    expect(col(own, "both").rows.food_packing?.paise).toBe(
+      Math.round(((82_000 + 41_000) * 30) / 100),
+    );
   });
 
   it("lets an outlet's own row beat the all-outlets row, and counts the all-outlets row once", () => {

@@ -4,6 +4,7 @@ import { pnlFixture } from "./pnl-fixture";
 import {
   adsSplit,
   appLagNotes,
+  cellFace,
   checkLine,
   needsText,
   paidViewNote,
@@ -54,6 +55,42 @@ it("shortens the profit line to Needs N costs and lists them all for the tooltip
     "Profit needs these in Settings: Food & packing cost, Dine-in & takeaway sales.",
   );
   expect(needsText([])).toBeNull();
+});
+
+it("names the total on the profit line and the costs that start inside the dates", () => {
+  expect(needsText(["rent"], { ofAll: 6 })?.short).toBe("Needs 1 of your 6 costs");
+  expect(needsText(["rent", "salaries"], { ofAll: 6 })?.short).toBe("Needs 2 of your 6 costs");
+  expect(needsText(["rent"], { startsInside: ["rent"] })?.starts).toBe(
+    "1 cost starts inside these dates",
+  );
+  expect(
+    needsText(["rent", "salaries", "utilities"], { startsInside: ["rent", "salaries"] })?.starts,
+  ).toBe("2 costs start inside these dates");
+  // A cost that starts inside the range but isn't missing doesn't count; none gives no line.
+  expect(needsText(["rent"], { startsInside: ["salaries"] })?.starts).toBeNull();
+  expect(needsText(["rent"])?.starts).toBeNull();
+});
+
+it("gives the reason, not 'From … only', when a cost changes inside the range", () => {
+  const column = pnlFixture({ costs: "all" }).pnl.columns[0] as PnlColumn;
+  const cell: PnlCell = {
+    state: "not-complete",
+    paise: null,
+    confirmedPaise: null,
+    per100: null,
+    previousPaise: null,
+    coveredFrom: "2026-11-28",
+    reason: "Food is a % in Nov and ₹ in Dec. Pick dates inside one month.",
+  };
+  const face = cellFace({
+    cell,
+    row: { key: "food_packing", label: "Food", help: "", sign: "minus" },
+    column,
+    rangeDays: 7,
+    showPrevious: false,
+  });
+  expect(face.main).toBe("Not complete");
+  expect(face.sub).toBe("Food is a % in Nov and ₹ in Dec. Pick dates inside one month.");
 });
 
 it("shows each app figure and Both in whole rupees that add up exactly", () => {

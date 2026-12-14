@@ -140,7 +140,9 @@ export type { OwnerInputKey, OwnerInputRow, OwnerInputUnit } from "./owner-input
 export {
   OWNER_INPUT_KEYS,
   OWNER_INPUT_UNITS,
+  ownerInputDayValue,
   resolveOwnerInput,
+  resolveOwnerInputAcross,
 } from "./owner-inputs.js";
 export type {
   OwnerAdjustmentLine,

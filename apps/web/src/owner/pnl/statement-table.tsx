@@ -1,6 +1,8 @@
 // biome-ignore-all lint/a11y/useSemanticElements: a grid of divs lays the columns out; the table roles keep it a table for screen readers.
 // biome-ignore-all lint/a11y/useFocusableInteractive: these rows and cells are read only, not controls.
 import type { PnlCell, PnlColumn } from "@rakazo/contracts";
+import { Link } from "react-router-dom";
+import { costsLinkFor, loadsPreviewPage } from "../blocks/preview-link";
 import { InfoTooltip } from "../overview/info-tooltip";
 import type { CellFace, StatementRowDef, StatementSectionDef } from "./pnl-model";
 import { cellFace } from "./pnl-model";
@@ -31,13 +33,19 @@ function ColumnHead({ column }: { column: PnlColumn }) {
   );
 }
 
-function Value({ face }: { face: CellFace }) {
+function Value({ face, addLink }: { face: CellFace; addLink?: string }) {
   return (
     <>
       <div className={`m${face.tone ? ` ${face.tone}` : ""}`} data-state={face.state}>
         {face.approx ? <span className="ap">≈</span> : null}
         {face.approx ? " " : ""}
-        {face.main}
+        {addLink && face.state === "not-added" ? (
+          <Link className="st-add" to={addLink} reloadDocument={loadsPreviewPage(addLink)}>
+            {face.main}
+          </Link>
+        ) : (
+          face.main
+        )}
       </div>
       <div className="s">
         {face.sub ?? ""}
@@ -47,6 +55,7 @@ function Value({ face }: { face: CellFace }) {
           </InfoTooltip>
         ) : null}
       </div>
+      {face.note ? <div className="s note">{face.note}</div> : null}
       {face.before != null ? <div className="s prev">{face.before}</div> : null}
     </>
   );
@@ -64,7 +73,10 @@ export function StatementTable({
   view,
   rangeDays,
   showPrevious,
+  actionLink,
 }: {
+  /** Where a section's action ("Add in Settings ›") goes. Plain text without it. */
+  actionLink?: string;
   columns: readonly PnlColumn[];
   sections: readonly StatementSectionDef[];
   view: "app" | "outlet";
@@ -95,7 +107,19 @@ export function StatementTable({
           <div key={section.key} className="st-section" role="rowgroup" data-section={section.key}>
             <div className="st-sec">
               {section.title}
-              {section.action ? <span className="st-act">{section.action}</span> : null}
+              {section.action ? (
+                actionLink ? (
+                  <Link
+                    className="st-act"
+                    to={actionLink}
+                    reloadDocument={loadsPreviewPage(actionLink)}
+                  >
+                    {section.action}
+                  </Link>
+                ) : (
+                  <span className="st-act">{section.action}</span>
+                )
+              ) : null}
             </div>
             {section.rows.map((row) => (
               <Row
@@ -106,6 +130,7 @@ export function StatementTable({
                 view={view}
                 rangeDays={rangeDays}
                 showPrevious={showPrevious}
+                costsLink={actionLink}
               />
             ))}
           </div>
@@ -122,7 +147,9 @@ function Row({
   view,
   rangeDays,
   showPrevious,
+  costsLink,
 }: {
+  costsLink?: string;
   row: StatementRowDef;
   columns: readonly PnlColumn[];
   total: PnlColumn | undefined;
@@ -139,6 +166,8 @@ function Row({
       rangeDays,
       showPrevious,
     });
+  // A "Not added" cell opens Settings > Your costs on that cost's row.
+  const addLink = costsLink ? costsLinkFor(costsLink, row.key) : undefined;
   const className = `st-r${row.indent ? " sub" : ""}${row.total ? " tot" : ""}`;
   return (
     <div className={className} role="row" data-row={row.id ?? row.key}>
@@ -151,12 +180,12 @@ function Row({
       </div>
       {spanned && total ? (
         <div className="c span" role="cell" data-col={total.key}>
-          <Value face={face(total)} />
+          <Value face={face(total)} addLink={addLink} />
         </div>
       ) : (
         columns.map((column) => (
           <div key={column.key} className="c" role="cell" data-col={column.key}>
-            <Value face={face(column)} />
+            <Value face={face(column)} addLink={addLink} />
           </div>
         ))
       )}

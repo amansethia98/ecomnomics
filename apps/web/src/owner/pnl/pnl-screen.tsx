@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerDatePreset, PnlCell, PnlData } from "@rakazo/contracts";
-import { comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
+import { comparisonRange, formatOwnerDateRange, PNL_PROFIT_NEEDS } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { ChipsRow } from "../blocks/chips-row";
 import { DataCallout } from "../blocks/data-callout";
 import { OutletPicker } from "../blocks/outlet-picker";
@@ -14,6 +15,7 @@ import {
   payoutFace,
   payoutRupees,
 } from "../blocks/payout-estimate";
+import { loadsPreviewPage } from "../blocks/preview-link";
 import { InfoTooltip } from "../overview/info-tooltip";
 import { platformOnlyLabel } from "../overview/overview-labels";
 import {
@@ -71,11 +73,14 @@ function CardView({
   cell,
   compareOn,
   lagging,
+  costsLink,
 }: {
   cardKey: keyof typeof CARD_LABEL;
   cell: PnlCell;
   compareOn: boolean;
   lagging: boolean;
+  /** Settings > Your costs, for "Add your costs ›". */
+  costsLink?: string;
 }) {
   const label = CARD_LABEL[cardKey];
   const costs = cardKey === "app_costs";
@@ -90,9 +95,16 @@ function CardView({
   let main: string;
   let second: Parameters<typeof PayoutSecondLine>[0]["face"]["second"] = null;
   let extra: string | null = null;
+  let starts: string | null = null;
+  const needs = needsText(cell.needs, {
+    startsInside: cell.startsInside,
+    // The Profit card is profit before interest and tax, which names its total.
+    ofAll: cardKey === "profit" ? PNL_PROFIT_NEEDS.length : undefined,
+  });
   if (cell.state === "not-complete") {
     main = "Not complete";
-    extra = needsText(cell.needs)?.short ?? null;
+    extra = needs?.short ?? cell.reason ?? null;
+    starts = needs?.starts ?? null;
   } else if (cell.state === "na") {
     main = "—";
     extra = cell.reason ?? null;
@@ -127,7 +139,16 @@ function CardView({
       {extra ? (
         <div className="ch pnl-extra">
           <span>{extra}</span>
-          {cell.state === "not-complete" ? <span className="pnl-add">Add your costs ›</span> : null}
+          {cell.state === "not-complete" ? (
+            costsLink ? (
+              <Link className="pnl-add" to={costsLink} reloadDocument={loadsPreviewPage(costsLink)}>
+                Add your costs ›
+              </Link>
+            ) : (
+              <span className="pnl-add">Add your costs ›</span>
+            )
+          ) : null}
+          {starts ? <span className="pnl-starts">{starts}</span> : null}
         </div>
       ) : (
         <PayoutSecondLine face={{ ...face, second }} className="ch">
@@ -135,8 +156,8 @@ function CardView({
         </PayoutSecondLine>
       )}
       <InfoTooltip label={label}>
-        {cell.state === "not-complete" && needsText(cell.needs)
-          ? `${CARD_HELP[cardKey]} ${needsText(cell.needs)?.tip ?? ""}`
+        {cell.state === "not-complete" && needs
+          ? `${CARD_HELP[cardKey]} ${needs.tip}`
           : CARD_HELP[cardKey]}
       </InfoTooltip>
     </div>
@@ -179,7 +200,10 @@ export function PnlScreen({
   compareDefault = "on",
   live,
   initial,
+  costsLink,
 }: {
+  /** Settings > Your costs: where "Add your costs ›" and "Add in Settings ›" go. */
+  costsLink?: string;
   data: PnlData;
   showSidebar?: boolean;
   sidebarLinks?: OverviewSidebarLinks;
@@ -390,6 +414,7 @@ export function PnlScreen({
                       cell={card.cell}
                       compareOn={pnl.compareOn && !compareOff}
                       lagging={pnl.lagging.length > 0}
+                      costsLink={costsLink}
                     />
                   ))}
                 </div>
@@ -441,6 +466,7 @@ export function PnlScreen({
                     view={shownView}
                     rangeDays={rangeDays}
                     showPrevious={showPrevious && pnl.compareOn}
+                    actionLink={costsLink}
                   />
                   {outletNotes.length > 0 ? (
                     <ul className="st-notes" data-testid="pnl-outlet-notes">
@@ -488,7 +514,9 @@ export function PnlFixtureScreen({
   showSidebar = true,
   compareDefault = "on",
   initial,
+  costsLink,
 }: {
+  costsLink?: string;
   fixture: PnlFixtureOptions;
   showSidebar?: boolean;
   compareDefault?: "on" | "off";
@@ -523,6 +551,7 @@ export function PnlFixtureScreen({
       compareDefault={compareDefault}
       live={live}
       initial={initial}
+      costsLink={costsLink}
     />
   );
 }

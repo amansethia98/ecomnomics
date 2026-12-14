@@ -2,7 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import type { OwnerProfile, OwnerView } from "@rakazo/contracts";
 import { indiaCivilDate, parseOwnerView } from "@rakazo/contracts";
 import { useEffect, useState } from "react";
-import { Navigate, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import {
+  Link,
+  Navigate,
+  useMatch,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
 import { setUiLocale } from "../lib/i18n";
 import { useDiscardGuard } from "./discard-guard";
 import type { OwnerScreenId } from "./frame";
@@ -11,6 +18,7 @@ import { MetricState } from "./marks";
 import "./owner.css";
 import { LiveAds } from "./ads/ads-live";
 import { LiveCharges } from "./charges/charges-live";
+import { LiveCosts } from "./costs/costs-live";
 import { LiveDiscounts } from "./discounts/discounts-live";
 import { overviewFixture } from "./overview/overview-fixture";
 import { LiveOverview } from "./overview/overview-live";
@@ -38,7 +46,10 @@ async function ownerJson<T>(path: string, init?: RequestInit, readOnly = false):
 
 export function OwnerPage() {
   const { t } = useLingui();
-  const { restaurantId, screen: screenParam } = useParams();
+  const { restaurantId, screen: routeScreen } = useParams();
+  // Settings > Your costs has its own address under Settings.
+  const costsPage = useMatch("/restaurants/:restaurantId/settings/costs") !== null;
+  const screenParam = costsPage ? "settings" : routeScreen;
   const [params] = useSearchParams();
   const readOnly = params.get("readonly") === "1";
   const navigate = useNavigate();
@@ -192,6 +203,7 @@ export function OwnerPage() {
       readOnly={readOnly}
       confirmLeave={confirmLeave}
       bare={
+        costsPage ||
         screen === "overview" ||
         screen === "topline" ||
         screen === "payouts" ||
@@ -202,11 +214,30 @@ export function OwnerPage() {
         screen === "ads"
       }
     >
-      {screen === "settings" ? (
+      {costsPage && restaurantId ? (
+        <LiveCosts
+          restaurantId={restaurantId}
+          readOnly={readOnly}
+          sidebarLinks={sidebarLinks}
+          links={{ profile: `${base}/settings${keep}`, pnl: `${base}/pnl${keep}` }}
+          focus={params.get("focus")}
+          fallback={
+            <OverviewChrome links={sidebarLinks} current="Settings">
+              <p className="p-8 text-body">{t`Your costs will appear here once this restaurant's reports are connected.`}</p>
+            </OverviewChrome>
+          }
+        />
+      ) : screen === "settings" ? (
         readOnly ? (
           <p>{t`Read only. This view cannot change the restaurant.`}</p>
         ) : (
           <>
+            <nav className="mb-4 flex gap-5 text-body-sm font-semibold" aria-label={t`Settings`}>
+              <span aria-current="page">{t`Profile`}</span>
+              <Link className="text-muted-foreground" to={`${base}/settings/costs${keep}`}>
+                {t`Your costs`}
+              </Link>
+            </nav>
             <SettingsProfile profile={profile} saving={saving} onSave={save} onDirty={setDirty} />
             {saveError ? (
               <p className="mt-3 text-body-sm text-destructive">{t`Couldn't save. Try again.`}</p>
@@ -305,6 +336,7 @@ export function OwnerPage() {
           restaurantId={restaurantId}
           readOnly={readOnly}
           sidebarLinks={sidebarLinks}
+          costsLink={`${base}/settings/costs${keep}`}
           fallback={
             <OverviewChrome links={sidebarLinks} current="P&L">
               <p className="p-8 text-body">{t`P&L figures will appear here once this restaurant's reports are connected.`}</p>
