@@ -479,6 +479,29 @@ export function bankCheck(payment: AccountingPayment): {
   };
 }
 
+/**
+ * An app with no payment in these dates, whose payout files stop before the range ends:
+ * the "Swiggy payouts stop at 21 Nov…" note, on screen and in the CSV.
+ */
+export function bankStops(block: AccountingBlock): { app: string; ordersTo: string }[] {
+  return (block.payoutStops ?? []).filter(
+    (stop) =>
+      stop.ordersTo < block.toInclusive &&
+      !block.payments.some((payment) => payment.app === stop.app),
+  );
+}
+
+export function bankStopNote(block: AccountingBlock): string | null {
+  const stops = bankStops(block);
+  if (stops.length === 0) return null;
+  return stops
+    .map(
+      (stop) =>
+        `${stop.app === "zomato" ? "Zomato" : "Swiggy"} payouts stop at ${shortDay(stop.ordersTo)}, so its newer payments aren't in this list yet.`,
+    )
+    .join(" ");
+}
+
 /** "Zomato ₹2,84,209 in 4 payments (1 worked out) · Swiggy …" */
 export function bankSummary(
   block: AccountingBlock,
@@ -548,6 +571,8 @@ export function accountingCsv(input: {
   }
   lines.push([]);
   lines.push(["Money paid into your bank (by the day it arrived)"]);
+  const stopNote = bankStopNote(block);
+  if (stopNote) lines.push([stopNote]);
   lines.push(["Paid on", "App", "Outlet", "For orders of", "Amount (₹)", "Check"]);
   for (const payment of block.payments) {
     lines.push([

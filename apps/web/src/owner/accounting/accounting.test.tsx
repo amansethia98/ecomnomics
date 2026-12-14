@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useSearchParams } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const tag = (msg: string | TemplateStringsArray, ...values: unknown[]) =>
@@ -29,6 +29,31 @@ import { AccountingFixtureScreen } from "./accounting-screen";
 import { BankPayments } from "./bank-payments";
 
 // Made-up figures only: "Outlet N", sample GSTIN shapes.
+
+/** The preview page's wiring: the address bar sets the start query, and keys the page. */
+function RoutedLive() {
+  const [params] = useSearchParams();
+  const from = params.get("from");
+  const to = params.get("to");
+  const preset = params.get("preset");
+  return (
+    <>
+      <output data-testid="search">{params.toString()}</output>
+      <LiveAccounting
+        key={params.toString()}
+        restaurantId="r1"
+        fallback={<p>off</p>}
+        initial={
+          preset === "custom" && from && to
+            ? { preset: "custom", custom: { from, toInclusive: to } }
+            : preset === "last_month"
+              ? { preset: "last_month" }
+              : undefined
+        }
+      />
+    </>
+  );
+}
 
 let root: Root | null = null;
 function render(node: ReactNode) {
@@ -260,6 +285,25 @@ describe("fix round", () => {
     );
   });
 
+  it("puts the same payout-stop note in the CSV, and leaves it out when every app has a payment", () => {
+    const data = accountingFixture({ outlets: 1 });
+    const swiggyStop = data.accounting.payoutStops.find((stop) => stop.app === "swiggy");
+    const note = `Swiggy payouts stop at ${shortDay(swiggyStop?.ordersTo as string)}, so its newer payments aren't in this list yet.`;
+    const csvOf = (block: typeof data.accounting) =>
+      accountingCsv({
+        data: { ...data, accounting: block },
+        columns: block.columns,
+        restaurant: "Sample Kitchen",
+        rangeLabel: "Dec",
+      });
+    const without = {
+      ...data.accounting,
+      payments: data.accounting.payments.filter((payment) => payment.app !== "swiggy"),
+    };
+    expect(csvOf(without)).toContain(note);
+    expect(csvOf(data.accounting)).not.toContain("payouts stop at");
+  });
+
   it("shows no stop note when every app has a payment in the list", () => {
     const data = accountingFixture({ outlets: 1 });
     const host = render(
@@ -283,6 +327,49 @@ describe("fix round", () => {
     );
     expect(host.querySelector('[data-testid="acct-failed"]')).toBeNull();
     expect(fetchSpy).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+
+  it("Show last month clears the backwards dates from the address and shows last month", async () => {
+    const answer = accountingFixture({ outlets: 1 });
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL) => {
+        urls.push(String(input));
+        return new Response(JSON.stringify(answer), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      }),
+    );
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    act(() => {
+      root?.render(
+        <MemoryRouter
+          initialEntries={["/owner-accounting?preset=custom&from=2026-11-10&to=2026-11-05"]}
+        >
+          <RoutedLive />
+        </MemoryRouter>,
+      );
+    });
+    expect(host.querySelector('[data-testid="acct-bad-range"]')).not.toBeNull();
+    const button = [...host.querySelectorAll("button")].find(
+      (item) => item.textContent === "Show last month",
+    );
+    await act(async () => {
+      button?.click();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    const search = host.querySelector('[data-testid="search"]')?.textContent ?? "";
+    expect(search).toContain("preset=last_month");
+    expect(search).not.toContain("from=");
+    expect(search).not.toContain("to=");
+    expect(host.querySelector('[data-testid="acct-bad-range"]')).toBeNull();
+    expect(host.querySelector('[data-testid="acct-statement"]')).not.toBeNull();
+    expect(urls.some((url) => url.includes("preset=last_month"))).toBe(true);
     vi.unstubAllGlobals();
   });
 });

@@ -2,7 +2,7 @@ import type { AccountingBlock } from "@rakazo/contracts";
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import { payoutRupees } from "../blocks/payout-estimate";
 import { InfoTooltip } from "../overview/info-tooltip";
-import { bankCheck, bankSummary, shortDay } from "./accounting-model";
+import { bankCheck, bankStopNote, bankSummary, shortDay } from "./accounting-model";
 
 /**
  * Money paid into your bank inside the range, by the day it arrived, so it can be matched to the
@@ -20,11 +20,7 @@ export function BankPayments({
   const summary = bankSummary(block);
   const span = block.paymentOrderSpan;
   // An app with no payment in these dates, whose payout files stop before the range ends.
-  const stops = (block.payoutStops ?? []).filter(
-    (stop) =>
-      stop.ordersTo < block.toInclusive &&
-      !block.payments.some((payment) => payment.app === stop.app),
-  );
+  const stopNote = bankStopNote(block);
   return (
     <div className="panel bankp" data-testid="acct-bank">
       <div className="ph">
@@ -44,14 +40,9 @@ export function BankPayments({
           </div>
         </div>
       </div>
-      {stops.length > 0 ? (
+      {stopNote ? (
         <p className="bank-note" data-testid="acct-bank-stops">
-          {stops
-            .map(
-              (stop) =>
-                `${stop.app === "zomato" ? "Zomato" : "Swiggy"} payouts stop at ${shortDay(stop.ordersTo)}, so its newer payments aren't in this list yet.`,
-            )
-            .join(" ")}
+          {stopNote}
         </p>
       ) : null}
       {block.payments.length === 0 ? (

@@ -3,6 +3,7 @@ import type { AccountingData } from "@rakazo/contracts";
 import { ACCOUNTING_LIVE_OFF_CODE } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { overviewQueryString } from "../overview/overview-live";
 import type { OverviewSidebarLinks } from "../overview/overview-screen";
 import { OverviewChrome } from "../overview/overview-screen";
@@ -107,10 +108,24 @@ export function LiveAccounting({
     setQuery(next);
   }, []);
   const onRetry = useCallback(() => setAttempt((count) => count + 1), []);
+  const [, setSearchParams] = useSearchParams();
   const onResetRange = useCallback(() => {
     lastKey.current = "";
     setQuery((current) => ({ ...current, preset: "last_month", custom: undefined }));
-  }, []);
+    // The address bar still holds the backwards dates, and the screen reads them back on mount:
+    // clear them and set the preset, so the page really shows last month.
+    setSearchParams(
+      (current) => {
+        const next = new URLSearchParams(current);
+        next.delete("from");
+        next.delete("to");
+        next.delete("toInclusive");
+        next.set("preset", "last_month");
+        return next;
+      },
+      { replace: true },
+    );
+  }, [setSearchParams]);
 
   if (state.kind === "off") return <>{fallback}</>;
   const inChrome = (node: ReactNode) =>

@@ -126,7 +126,7 @@ export function SettingsProfile({
             {t`Language`}
             <select
               id={languageId}
-              className="h-8 rounded-lg border border-input bg-background px-2"
+              className="h-8 rounded-lg border border-input bg-background px-2 disabled:cursor-not-allowed disabled:bg-input/50 disabled:opacity-50"
               value={draft.locale}
               disabled={saving || !editable}
               onChange={(event) =>
@@ -247,6 +247,7 @@ function GstinBox({
         autoCapitalize="characters"
         spellCheck={false}
         readOnly={readOnly}
+        disabled={readOnly}
         placeholder={fallback ?? t`15 letters and numbers`}
         aria-invalid={error ? true : undefined}
         aria-describedby={hintId}
