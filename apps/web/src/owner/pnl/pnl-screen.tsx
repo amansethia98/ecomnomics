@@ -15,6 +15,7 @@ import {
   payoutFace,
   payoutRupees,
 } from "../blocks/payout-estimate";
+import { loadsPreviewPage } from "../blocks/preview-link";
 import { InfoTooltip } from "../overview/info-tooltip";
 import { platformOnlyLabel } from "../overview/overview-labels";
 import {
@@ -133,7 +134,7 @@ function CardView({
           <span>{extra}</span>
           {cell.state === "not-complete" ? (
             costsLink ? (
-              <Link className="pnl-add" to={costsLink}>
+              <Link className="pnl-add" to={costsLink} reloadDocument={loadsPreviewPage(costsLink)}>
                 Add your costs ›
               </Link>
             ) : (

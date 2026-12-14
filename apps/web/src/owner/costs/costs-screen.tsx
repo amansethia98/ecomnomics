@@ -20,6 +20,7 @@ import { Link } from "react-router-dom";
 import type { OutletPickerSelection } from "../blocks/outlet-picker";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerPageHeader } from "../blocks/page-header";
+import { loadsPreviewPage } from "../blocks/preview-link";
 import { useDiscardGuard } from "../discard-guard";
 import { InfoTooltip } from "../overview/info-tooltip";
 import type { OverviewSidebarLinks } from "../overview/overview-screen";
@@ -192,6 +193,29 @@ function CostBox({
       />
       <span className="suf">{pct ? "% of sales" : "a month"}</span>
     </label>
+  );
+}
+
+/**
+ * A "please check" box. When it appears under the sticky save bar (a phone, typing low on the
+ * page) it scrolls up just enough to be read and answered.
+ */
+function QuestionBox({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const bar = document.querySelector(".cost-savebar");
+    const barTop = bar ? bar.getBoundingClientRect().top : window.innerHeight;
+    const box = node.getBoundingClientRect();
+    if (box.bottom > barTop - 8) {
+      window.scrollBy?.({ top: box.bottom - barTop + 16, behavior: "smooth" });
+    }
+  }, []);
+  return (
+    <div className="cost-q" aria-live="polite" ref={ref}>
+      {children}
+    </div>
   );
 }
 
@@ -454,6 +478,7 @@ export function CostsScreen({
     links.pnl ? (
       <Link
         to={links.pnl}
+        reloadDocument={loadsPreviewPage(links.pnl)}
         onClick={(event) => (confirmLeave() ? undefined : event.preventDefault())}
       >
         {text}
@@ -481,7 +506,7 @@ export function CostsScreen({
           ? `Last time this was ${rowText(last.unit, last.value).amount}. Now ${shown.amount}. Is that right?`
           : `${scopeLabel} will now use its own ${shown.amount}. Your All-outlets ${view.inherited ? rowText(view.inherited.unit, view.inherited.value).amount : "number"} will then cover only your other outlets (${data.outlets.length - 1}). Change it if it still includes ${scopeLabel}.`;
     return (
-      <div className="cost-q" aria-live="polite">
+      <QuestionBox key={first}>
         <span>{text}</span>
         <span className="cost-q-act">
           <button type="button" className="cost-yes" onClick={() => onConfirm(first)}>
@@ -493,7 +518,7 @@ export function CostsScreen({
             </button>
           )}
         </span>
-      </div>
+      </QuestionBox>
     );
   };
 

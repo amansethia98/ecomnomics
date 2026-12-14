@@ -2,6 +2,7 @@
 // biome-ignore-all lint/a11y/useFocusableInteractive: these rows and cells are read only, not controls.
 import type { PnlCell, PnlColumn } from "@rakazo/contracts";
 import { Link } from "react-router-dom";
+import { loadsPreviewPage } from "../blocks/preview-link";
 import { InfoTooltip } from "../overview/info-tooltip";
 import type { CellFace, StatementRowDef, StatementSectionDef } from "./pnl-model";
 import { cellFace } from "./pnl-model";
@@ -101,7 +102,11 @@ export function StatementTable({
               {section.title}
               {section.action ? (
                 actionLink ? (
-                  <Link className="st-act" to={actionLink}>
+                  <Link
+                    className="st-act"
+                    to={actionLink}
+                    reloadDocument={loadsPreviewPage(actionLink)}
+                  >
                     {section.action}
                   </Link>
                 ) : (
