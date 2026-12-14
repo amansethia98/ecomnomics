@@ -154,6 +154,7 @@ const RULES: Rule[] = [
   ],
 ];
 
+const MONTH_DAYS = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** "2 Dec, 3 Dec, 4 Dec and 5 Dec" becomes "2 – 5 Dec" when the days run on one after another. */
@@ -163,7 +164,7 @@ export function collapseDays(list: string): string {
   if (days.length < 3 || days.some((day) => !day)) return list;
   const serial = days.map((day) => {
     const month = MONTHS.indexOf(day?.[2] ?? "");
-    return month < 0 ? Number.NaN : month * 31 + Number(day?.[1]);
+    return month < 0 ? Number.NaN : (MONTH_DAYS[month] ?? 0) + Number(day?.[1]);
   });
   if (serial.some((value, index) => index > 0 && value !== (serial[index - 1] ?? 0) + 1))
     return list;

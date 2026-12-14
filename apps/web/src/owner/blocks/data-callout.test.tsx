@@ -192,8 +192,7 @@ it("shows only the link at 600 px and under (the chip row already names the days
     "How these numbers work",
   );
   const bullets = [...host.querySelectorAll("[data-callout=bullets] li")].map((i) => i.textContent);
-  expect(bullets).toContain("Zomato: daily reports to 3 Dec");
-  expect(bullets).toContain("Swiggy: daily reports to 1 Dec");
+  expect(bullets).toContain("Zomato daily reports to 3 Dec · Swiggy daily reports to 1 Dec");
 });
 
 it("slides from the old height to the new one, with real pixel heights", () => {
@@ -249,8 +248,7 @@ it("opens and closes the notes in place, as bullets that follow the apps and the
   expect(link?.getAttribute("aria-expanded")).toBe("true");
   expect(list.hidden).toBe(false);
   expect([...list.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
-    "Zomato: daily reports to 3 Dec",
-    "Swiggy: daily reports to 1 Dec",
+    "Zomato daily reports to 3 Dec · Swiggy daily reports to 1 Dec",
     "Zomato: latest paid week 16 – 22 Nov",
     "Swiggy: latest paid week 15 – 21 Nov",
     "Swiggy: nothing after 1 Dec yet",
