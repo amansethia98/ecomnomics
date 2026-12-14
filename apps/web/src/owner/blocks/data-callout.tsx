@@ -1,7 +1,7 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import type { CSSProperties } from "react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import { noteBullets } from "./callout-bullets";
+import { compactBullets, noteBullets } from "./callout-bullets";
 import { notesForPickedApps } from "./callout-notes";
 import { useMaxWidth } from "./metric-label";
 import { payoutCalloutLine } from "./payout-estimate";
@@ -200,7 +200,7 @@ export function DataCallout({
   } as CSSProperties;
   if (folded) {
     // A phone: one line with the days the data runs to, and a link that opens the notes as bullets.
-    const bullets = [...dataBullets(apps, showPayoutWeek), ...noteBullets(extra)];
+    const bullets = compactBullets([...dataBullets(apps, showPayoutWeek), ...noteBullets(extra)]);
     return (
       <div
         ref={ref}

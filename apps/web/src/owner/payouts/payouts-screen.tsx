@@ -415,7 +415,14 @@ export function PayoutsScreen({
                         </span>
                         <span className="sh">
                           {block.payoutEstimate?.lastActual
-                            ? "Last actual payout " + day(block.payoutEstimate.lastActual)
+                            ? [
+                                <span key="long" className="sh-long">
+                                  {"Last actual payout " + day(block.payoutEstimate.lastActual)}
+                                </span>,
+                                <span key="short" className="sh-short">
+                                  {"Last payout " + day(block.payoutEstimate.lastActual)}
+                                </span>,
+                              ]
                             : "No payout file yet"}
                         </span>
                       </div>

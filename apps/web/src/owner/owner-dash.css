@@ -3224,3 +3224,41 @@
     min-width: 0;
   }
 }
+
+/* Payouts, a 320 px phone: "Last actual payout 21 Nov" stays on one line beside the app pill, as
+   "Last payout 21 Nov". Wider screens keep the full words. */
+.owner-dash .plat .sh .sh-short {
+  display: none;
+}
+@media (max-width: 360px) {
+  .owner-dash .plat .sh .sh-long {
+    display: none;
+  }
+  .owner-dash .plat .sh .sh-short {
+    display: inline;
+  }
+  .owner-dash .plat .sh {
+    white-space: nowrap;
+  }
+}
+
+/* Trends tabs (Sales, Orders, AOV, Platform, Outlet): one row on every phone, 320 to 430 px.
+   The buttons keep their look; only the side padding shrinks where the row would not fit. */
+@media (max-width: 700px) {
+  .owner-dash .seg.big {
+    flex-wrap: nowrap;
+    max-width: 100%;
+  }
+}
+@media (max-width: 389px) {
+  .owner-dash .seg.big button {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+}
+@media (max-width: 360px) {
+  .owner-dash .seg.big button {
+    padding-left: 5px;
+    padding-right: 5px;
+  }
+}
