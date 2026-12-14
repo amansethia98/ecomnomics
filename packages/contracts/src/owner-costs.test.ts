@@ -21,6 +21,7 @@ import {
   typedCostText,
 } from "./owner-costs.js";
 import type { OwnerInputRow } from "./owner-inputs.js";
+import { ownerInputDayValue } from "./owner-inputs.js";
 import type { PnlInputKey } from "./owner-pnl.js";
 import { buildPnl, PNL_INPUT_KEYS } from "./owner-pnl.js";
 
@@ -49,11 +50,13 @@ function statuses(rows: OwnerInputRow[], today = "2026-12-14", selected = ALL, a
 }
 
 describe("typing and checking a cost", () => {
-  it("formats money with Indian grouping while typing and drops letters", () => {
+  it("formats money with Indian grouping while typing, and keeps a minus or letters as typed", () => {
     expect(typedCostText("110000", "paise")).toBe("1,10,000");
     expect(typedCostText("₹ 1,20,000", "paise")).toBe("1,20,000");
     expect(typedCostText("1200.567", "paise")).toBe("1,200.56");
-    expect(typedCostText("abc", "paise")).toBe("");
+    expect(typedCostText("-5", "paise")).toBe("-5");
+    expect(typedCostText("1.5 lakh", "paise")).toBe("1.5 lakh");
+    expect(typedCostText("abc", "pct")).toBe("abc");
     expect(typedCostText("28.5", "pct")).toBe("28.5");
     expect(typedCostText("0", "paise")).toBe("0");
     expect(typedCostText("007", "paise")).toBe("7");
@@ -72,6 +75,16 @@ describe("typing and checking a cost", () => {
       kind: "error",
       message: "Type the number in full, like 150000.",
     });
+    expect(parseCostText("−5", "pct")).toEqual({ kind: "error", message: "Use 0 or more." });
+    expect(parseCostText("5k", "paise")).toEqual({
+      kind: "error",
+      message: "Type the number in full, like 150000.",
+    });
+    expect(parseCostText("abc", "paise")).toEqual({
+      kind: "error",
+      message: "Type the number in full, like 150000.",
+    });
+    expect(parseCostText("rs 5,000", "paise")).toEqual({ kind: "ok", value: 500_000 });
     expect(parseCostText("101", "pct")).toEqual({
       kind: "error",
       message: "A share can't be more than 100%.",
@@ -83,6 +96,8 @@ describe("typing and checking a cost", () => {
       value: COST_MONEY_MAX_PAISE,
     });
     expect(pastedCostProblem("120000")).toBeNull();
+    expect(pastedCostProblem("-1")).toBe("Use 0 or more.");
+    expect(pastedCostProblem("2 crore")).toBe("Type the number in full, like 150000.");
   });
 
   it("asks soft questions over 60% and on a 5 times jump", () => {
@@ -167,6 +182,12 @@ describe("the server's check of a save", () => {
       }).success,
     ).toBe(false);
     expect(OwnerCostsSaveSchema.safeParse({ version: "0:", changes: [] }).success).toBe(false);
+    // Text where a number belongs (the screen never sends it) is refused by the schema.
+    for (const value of ["1.5 lakh", "-5", null, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        OwnerCostsSaveSchema.safeParse({ version: "0:", changes: [{ ...ok, value }] }).success,
+      ).toBe(false);
+    }
   });
   it("changes the version when a row is added or replaced", () => {
     const a = [row("rent_month", 1)];
@@ -245,6 +266,42 @@ describe("counting what is added (in step with the P&L)", () => {
       row("food_cost_month", 100),
     ]);
     expect(costInputStatus(mixed, "food_packing", "2026-12-14", two, two).state).toBe("mixed");
+  });
+
+  it("an outlet's own number replaces All outlets for that outlet, and only for it", () => {
+    const two = ["outlet-1", "outlet-2"];
+    const rows = costRowsAsInputs([
+      row("rent_month", 5_500_000),
+      row("rent_month", 3_000_000, { outletId: "outlet-2", effectiveFrom: "2026-10-01" }),
+    ]);
+    const rent = ["rent_month"];
+    // Outlet 2 uses its own ₹30,000, Outlet 1 still uses All outlets' ₹55,000.
+    expect(ownerInputDayValue(rows, rent, "2026-12-14", ["outlet-2"], two)).toMatchObject({
+      unit: "paise",
+      value: 3_000_000,
+    });
+    expect(ownerInputDayValue(rows, rent, "2026-12-14", ["outlet-1"], two)).toMatchObject({
+      unit: "paise",
+      value: 5_500_000,
+    });
+    // Before its own number starts, All outlets covers both outlets again.
+    expect(ownerInputDayValue(rows, rent, "2026-09-30", two, two)).toMatchObject({
+      value: 5_500_000,
+    });
+    expect(ownerInputDayValue(rows, rent, "2026-09-30", ["outlet-2"], two)).toBeNull();
+    // A newer own number replaces the older own number; All outlets stays out of it.
+    const newer = [
+      ...rows,
+      ...costRowsAsInputs([
+        row("rent_month", 3_500_000, { outletId: "outlet-2", effectiveFrom: "2026-12-01" }),
+      ]),
+    ];
+    expect(ownerInputDayValue(newer, rent, "2026-12-14", ["outlet-2"], two)).toMatchObject({
+      value: 3_500_000,
+    });
+    expect(ownerInputDayValue(newer, rent, "2026-11-30", ["outlet-2"], two)).toMatchObject({
+      value: 3_000_000,
+    });
   });
 
   it("gives the same missing list as the P&L's Needs for a covered range", () => {

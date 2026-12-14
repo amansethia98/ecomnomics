@@ -6,3 +6,10 @@
 export function loadsPreviewPage(to: string): boolean {
   return /^\/owner-[a-z-]+(?:[?#]|$)/.test(to);
 }
+
+/** The costs address with the row to open: ".../settings/costs?readonly=1" becomes "...&focus=rent". */
+export function costsLinkFor(link: string, row: string): string {
+  const hash = link.indexOf("#");
+  const base = hash >= 0 ? link.slice(0, hash) : link;
+  return `${base}${base.includes("?") ? "&" : "?"}focus=${encodeURIComponent(row)}`;
+}

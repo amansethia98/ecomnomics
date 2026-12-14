@@ -947,3 +947,21 @@
     gap: 8px 14px;
   }
 }
+
+/* The sticky save bar is at most about 85px tall (2 lines at 320); a focused box clears it. */
+html:has(.owner-dash.costs-page) {
+  scroll-padding-bottom: 120px;
+}
+/* A box staff can see but not change: grey, like a disabled control, not a white box to type in. */
+.owner-dash.costs-page .fld.off {
+  background: rgb(11 27 26 / 0.06);
+  border-color: rgb(11 27 26 / 0.12);
+  box-shadow: none;
+  cursor: default;
+}
+.owner-dash.costs-page .fld.off .pre,
+.owner-dash.costs-page .fld.off .suf,
+.owner-dash.costs-page .fld.off input.fv,
+.owner-dash.costs-page .fld.off input.fv::placeholder {
+  color: #8a9a98;
+}

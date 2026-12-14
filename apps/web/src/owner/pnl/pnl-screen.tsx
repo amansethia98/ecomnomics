@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { OwnerDatePreset, PnlCell, PnlData } from "@rakazo/contracts";
-import { comparisonRange, formatOwnerDateRange } from "@rakazo/contracts";
+import { comparisonRange, formatOwnerDateRange, PNL_PROFIT_NEEDS } from "@rakazo/contracts";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
@@ -95,9 +95,16 @@ function CardView({
   let main: string;
   let second: Parameters<typeof PayoutSecondLine>[0]["face"]["second"] = null;
   let extra: string | null = null;
+  let starts: string | null = null;
+  const needs = needsText(cell.needs, {
+    startsInside: cell.startsInside,
+    // The Profit card is profit before interest and tax, which names its total.
+    ofAll: cardKey === "profit" ? PNL_PROFIT_NEEDS.length : undefined,
+  });
   if (cell.state === "not-complete") {
     main = "Not complete";
-    extra = needsText(cell.needs)?.short ?? null;
+    extra = needs?.short ?? cell.reason ?? null;
+    starts = needs?.starts ?? null;
   } else if (cell.state === "na") {
     main = "—";
     extra = cell.reason ?? null;
@@ -141,6 +148,7 @@ function CardView({
               <span className="pnl-add">Add your costs ›</span>
             )
           ) : null}
+          {starts ? <span className="pnl-starts">{starts}</span> : null}
         </div>
       ) : (
         <PayoutSecondLine face={{ ...face, second }} className="ch">
@@ -148,8 +156,8 @@ function CardView({
         </PayoutSecondLine>
       )}
       <InfoTooltip label={label}>
-        {cell.state === "not-complete" && needsText(cell.needs)
-          ? `${CARD_HELP[cardKey]} ${needsText(cell.needs)?.tip ?? ""}`
+        {cell.state === "not-complete" && needs
+          ? `${CARD_HELP[cardKey]} ${needs.tip}`
           : CARD_HELP[cardKey]}
       </InfoTooltip>
     </div>

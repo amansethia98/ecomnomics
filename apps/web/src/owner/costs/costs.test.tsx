@@ -144,6 +144,31 @@ it("keeps blank apart from ₹0, and says what is wrong with text that isn't a n
   expect(row(saved, "dine_in_sales")?.getAttribute("data-state")).not.toBe("not-added");
 });
 
+it("keeps a minus or words as typed, says why, and won't save them", async () => {
+  const onSave = vi.fn(async (): Promise<CostsSaveResult> => ({ ok: false, kind: "error" }));
+  const host = screen(costsFixture(), onSave);
+  const input = row(host, "rent")?.querySelector("input") as HTMLInputElement;
+  type(input, "-5");
+  expect(input.value).toBe("-5");
+  expect(text(row(host, "rent")?.querySelector('[role="alert"]'))).toBe("Use 0 or more.");
+  await act(async () => {
+    (host.querySelector('[data-testid="costs-save"]') as HTMLElement).click();
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  type(input, "1.5 lakh");
+  expect(input.value).toBe("1.5 lakh");
+  expect(text(row(host, "rent")?.querySelector('[role="alert"]'))).toBe(
+    "Type the number in full, like 150000.",
+  );
+  await act(async () => {
+    (host.querySelector('[data-testid="costs-save"]') as HTMLElement).click();
+  });
+  expect(onSave).not.toHaveBeenCalled();
+  type(input, "150000");
+  expect(row(host, "rent")?.querySelector('[role="alert"]')).toBeNull();
+  expect(text(row(host, "rent"))).toContain("Will add");
+});
+
 it("asks before saving food above 60% of sales", async () => {
   const onSave = vi.fn(async (): Promise<CostsSaveResult> => ({ ok: false, kind: "error" }));
   const host = screen(costsFixture(), onSave);
@@ -187,6 +212,34 @@ it("lets staff view the costs but not change them", () => {
     expect(input.disabled).toBe(true);
   }
   expect(text(host)).toMatch(/only the owner/i);
+  // The empty boxes are grey, not white boxes to type in.
+  const boxes = Array.from(host.querySelectorAll(".fld"));
+  expect(boxes.length).toBeGreaterThan(0);
+  for (const box of boxes) expect(box.classList.contains("off")).toBe(true);
+  // An owner's boxes are not.
+  act(() => root?.unmount());
+  const owner = screen(costsFixture());
+  for (const box of Array.from(owner.querySelectorAll(".fld"))) {
+    expect(box.classList.contains("off")).toBe(false);
+  }
+});
+
+it("says Earlier months keep their own numbers when there are several older numbers", () => {
+  const host = screen(costsFixture({ state: "filled" }));
+  click(buttonNamed(row(host, "rent") as Element, "Change"));
+  const rent = host.querySelector('[data-testid="cost-editor"]');
+  type(rent?.querySelector("input") as HTMLInputElement, "60000");
+  expect(text(rent?.querySelector(".ed-pre"))).toContain("Earlier months keep their own numbers.");
+  expect(text(rent?.querySelector(".ed-pre"))).not.toMatch(/and earlier stay/);
+  act(() => root?.unmount());
+  // One older number: it is named.
+  const one = screen(costsFixture({ state: "filled" }));
+  click(buttonNamed(row(one, "salaries") as Element, "Change"));
+  const salaries = one.querySelector('[data-testid="cost-editor"]');
+  type(salaries?.querySelector("input") as HTMLInputElement, "120000");
+  expect(text(salaries?.querySelector(".ed-pre"))).toContain(
+    "Nov 2026 and earlier stay ₹1,10,000.",
+  );
 });
 
 it("uses an outlet's own number over All outlets for that outlet", () => {

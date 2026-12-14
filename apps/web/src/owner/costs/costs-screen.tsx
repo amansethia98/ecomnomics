@@ -9,7 +9,6 @@ import {
   monthLabel,
   monthName,
   parseCostText,
-  pastedCostProblem,
   pctText,
   perDayRupees,
   typedCostText,
@@ -54,7 +53,6 @@ type Entry = {
   text: string;
   unit: "paise" | "pct";
   from: string | null;
-  pasteError?: string;
   confirmed: Question[];
 };
 
@@ -76,7 +74,6 @@ const GROUPS: Array<{ id: string; title: string; small: string; optional?: boole
 ];
 
 function parsed(entry: Entry) {
-  if (entry.pasteError) return { kind: "error" as const, message: entry.pasteError };
   return parseCostText(entry.text, entry.unit);
 }
 
@@ -131,7 +128,7 @@ function CostBox({
   describedBy,
   disabled,
   onText,
-  onPaste,
+  locked,
   onEnter,
   autoFocus,
   inputRef,
@@ -142,7 +139,8 @@ function CostBox({
   describedBy: string;
   disabled?: boolean;
   onText: (text: string) => void;
-  onPaste: (problem: string) => void;
+  /** Staff and the read-only view: shown grey, not as a box to type in. */
+  locked?: boolean;
   onEnter?: () => void;
   autoFocus?: boolean;
   inputRef?: (node: HTMLInputElement | null) => void;
@@ -150,7 +148,7 @@ function CostBox({
   const pct = entry.unit === "pct";
   const error = parsed(entry).kind === "error";
   return (
-    <label className={`fld${error ? " bad" : ""}`} htmlFor={id}>
+    <label className={`fld${error ? " bad" : ""}${locked ? " off" : ""}`} htmlFor={id}>
       {pct ? null : <span className="pre">₹</span>}
       <input
         id={id}
@@ -166,16 +164,8 @@ function CostBox({
         // biome-ignore lint/a11y/noAutofocus: the editor opens on purpose to type a new number
         autoFocus={autoFocus}
         value={entry.text}
-        onPaste={(event) => {
-          const text = event.clipboardData.getData("text");
-          const problem = pastedCostProblem(text);
-          if (problem) {
-            event.preventDefault();
-            onPaste(problem);
-          }
-        }}
+        onFocus={(event) => keepClearOfSaveBar(event.currentTarget)}
         onKeyDown={(event) => {
-          if (event.key === "-" || event.key === "e" || event.key === "E") event.preventDefault();
           if (event.key === "Enter" && onEnter) {
             event.preventDefault();
             onEnter();
@@ -194,6 +184,19 @@ function CostBox({
       <span className="suf">{pct ? "% of sales" : "a month"}</span>
     </label>
   );
+}
+
+/**
+ * The sticky save bar sits over the bottom of the page. If the box being typed in (or the one just
+ * focused) is under it, scroll up just enough to clear it, with room to spare.
+ */
+function keepClearOfSaveBar(node: Element | null) {
+  if (!node || typeof window === "undefined") return;
+  const bar = document.querySelector(".cost-savebar");
+  if (!bar) return;
+  const barTop = bar.getBoundingClientRect().top;
+  const bottom = node.getBoundingClientRect().bottom;
+  if (bottom > barTop - 12) window.scrollBy?.({ top: bottom - barTop + 20, behavior: "smooth" });
 }
 
 /**
@@ -342,8 +345,17 @@ export function CostsScreen({
       from: entry.from ?? newFrom,
     });
   }
-  const dirty = Object.values(entries).some((entry) => entry && (entry.text || entry.pasteError));
+  const dirty = Object.values(entries).some((entry) => entry?.text);
   const confirmLeave = useDiscardGuard(dirty, "You have numbers not saved. Leave without saving?");
+  // The save bar appears once something is typed; keep the box being typed in above it.
+  const typedKey = JSON.stringify(Object.values(entries).map((entry) => entry?.text ?? ""));
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again whenever the typed text changes
+  useEffect(() => {
+    const active = document.activeElement;
+    if (!dirty || !(active instanceof HTMLInputElement) || !active.closest(".costs-page")) return;
+    const frame = requestAnimationFrame(() => keepClearOfSaveBar(active));
+    return () => cancelAnimationFrame(frame);
+  }, [dirty, typedKey]);
 
   const liveViews = useMemo(
     () =>
@@ -385,7 +397,6 @@ export function CostsScreen({
       const merged = { ...before, ...next };
       if (next.text !== undefined || next.unit !== undefined)
         merged.confirmed = next.confirmed ?? [];
-      if (next.text !== undefined && next.pasteError === undefined) delete merged.pasteError;
       return { ...current, [key]: merged };
     });
     setNotice((current) => (current?.kind === "saved" ? null : current));
@@ -529,7 +540,10 @@ export function CostsScreen({
     const from = editor.from ?? data.currentMonth;
     const id = `cost-edit-${def.key}`;
     const sameMonth = view.history.find((line) => line.row.effectiveFrom === from);
-    const before = view.history.find((line) => line.row.effectiveFrom < from) ?? null;
+    const earlier = view.history.filter((line) => line.row.effectiveFrom < from);
+    const before = earlier[0] ?? null;
+    // With several older numbers, "Dec and earlier stay ₹X" would be wrong for the oldest months.
+    const several = earlier.length > 1;
     const beforeLabel = monthLabel(addMonths(from, -1));
     let preview: ReactNode = null;
     if (result.kind === "ok") {
@@ -538,14 +552,21 @@ export function CostsScreen({
         editor.unit === "pct" ? (
           <>
             From <b>{monthLabel(from)}</b>, food and packing is <b>{pctText(result.value)}</b> of
-            your Total sales. {before ? <b>{beforeLabel} and earlier stay as they are.</b> : null}
+            your Total sales.{" "}
+            {several ? (
+              <b>Earlier months keep their own numbers.</b>
+            ) : before ? (
+              <b>{beforeLabel} and earlier stay as they are.</b>
+            ) : null}
           </>
         ) : (
           <>
             From <b>{monthLabel(from)}</b>, {text.lower} is <b>{shown.amount} a month</b>, about{" "}
             <b>₹{perDayRupees(result.value, from).toLocaleString("en-IN")} a day</b> in{" "}
             {monthName(from)} ({daysInMonthOf(from)} days).{" "}
-            {before ? (
+            {several ? (
+              <b>Earlier months keep their own numbers.</b>
+            ) : before ? (
               <b>
                 {beforeLabel} and earlier stay {rowText(before.row.unit, before.row.value).amount}.
               </b>
@@ -600,19 +621,14 @@ export function CostsScreen({
               inputRef={(node) => {
                 if (node) inputs.current.set(`edit-${def.key}`, node);
               }}
-              onText={(value) =>
-                setEditor({ ...editor, text: value, confirmed: [], pasteError: undefined })
-              }
-              onPaste={(problem) => setEditor({ ...editor, pasteError: problem })}
+              onText={(value) => setEditor({ ...editor, text: value, confirmed: [] })}
               onEnter={save}
             />
             {def.pctKey ? (
               <UnitSwitch
                 unit={editor.unit}
                 label="Enter food & packing as"
-                onUnit={(unit) =>
-                  setEditor({ ...editor, unit, text: "", confirmed: [], pasteError: undefined })
-                }
+                onUnit={(unit) => setEditor({ ...editor, unit, text: "", confirmed: [] })}
               />
             ) : null}
             <p
@@ -825,7 +841,7 @@ export function CostsScreen({
               else inputs.current.delete(def.key);
             }}
             onText={(value) => setEntry(def.key, { text: value })}
-            onPaste={(problem) => setEntry(def.key, { pasteError: problem, text: "" })}
+            locked={!editable}
             onEnter={() => {
               const index = COST_INPUTS.findIndex((item) => item.key === def.key);
               const nextDef = COST_INPUTS.slice(index + 1).find((item) =>

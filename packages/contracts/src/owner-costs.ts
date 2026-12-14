@@ -224,9 +224,11 @@ export function pctText(pct: number): string {
 
 /**
  * What a box shows while typing: digits and one point, at most 2 digits after it, money with
- * Indian grouping. Letters and symbols are dropped.
+ * Indian grouping. Anything that isn't a number (a minus, letters like "lakh") is kept as typed,
+ * so the owner sees what they wrote next to the message that says why it can't be saved.
  */
 export function typedCostText(raw: string, unit: "paise" | "pct"): string {
+  if (/[^0-9.,\s₹%]/.test(raw)) return raw.slice(0, 40);
   const kept = raw.replace(/[^0-9.]/g, "");
   const point = kept.indexOf(".");
   const whole = (point >= 0 ? kept.slice(0, point) : kept).replace(/^0+(?=\d)/, "");
@@ -245,11 +247,12 @@ export function typedCostText(raw: string, unit: "paise" | "pct"): string {
   return fraction !== null ? `${shownWhole}.${fraction}` : shownWhole;
 }
 
-/** A message for a pasted text the box can't take as it is, or null. */
+/** A message for text that can't be a cost as it is, or null. */
 export function pastedCostProblem(raw: string): string | null {
-  if (/lakh|lac|crore|cr\b|\bk\b|thousand/i.test(raw))
-    return "Type the number in full, like 150000.";
   if (/-|−/.test(raw)) return "Use 0 or more.";
+  if (/[a-z]/i.test(raw.trim().replace(/^rs\.?/i, ""))) {
+    return "Type the number in full, like 150000.";
+  }
   return null;
 }
 

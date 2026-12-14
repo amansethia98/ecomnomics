@@ -218,6 +218,19 @@ describePostgres("Settings > Your costs (PostgreSQL)", () => {
     expect((await read()).rows).toEqual([]);
   });
 
+  it("refuses a minus number and text where a number belongs, and writes nothing", async () => {
+    // Typed text never reaches the server as a number: the screen blocks it. If it is sent anyway
+    // the server refuses it too, as a negative number or as a value that isn't a number.
+    for (const value of [-5, -0.01, "-5", "1.5 lakh", "abc", null, "150000"]) {
+      const response = await put(ids.a.user, {
+        version: "0:",
+        changes: [change({ value: value as unknown as number })],
+      });
+      expect(response.status, JSON.stringify(value)).toBe(400);
+    }
+    expect((await read()).rows).toEqual([]);
+  });
+
   it("adds rows, keeps the old row for a later month, and replaces a same-month mistake", async () => {
     let data = await read();
     let response = await put(ids.a.user, {

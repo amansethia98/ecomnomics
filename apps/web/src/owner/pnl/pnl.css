@@ -292,6 +292,23 @@
   color: #47605d;
   font-weight: 700;
 }
+.owner-dash .card .ch.pnl-extra .pnl-starts {
+  font-weight: 600;
+  color: #47605d;
+}
+/* A "Not added" cell is a link to that cost's row in Settings. */
+.owner-dash a.st-add {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-underline-offset: 3px;
+}
+.owner-dash a.st-add:hover {
+  text-decoration-style: solid;
+}
+.owner-dash .st-r .s.note {
+  color: #47605d;
+}
 .owner-dash a.pnl-add,
 .owner-dash .st-sec a.st-act {
   color: #0a7a72;

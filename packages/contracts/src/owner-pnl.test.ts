@@ -569,6 +569,28 @@ describe("buildPnl: owner inputs", () => {
     expect(out.inputs.find((item) => item.key === "rent")?.state).toBe("not-complete");
   });
 
+  it("lists the missing inputs that start inside the range, for the profit rows", () => {
+    const base = [
+      input("food_cost_pct", 30),
+      input("salaries_month", 1_000_000),
+      input("rent_month", 3_000_000),
+      input("electricity_month", 500_000),
+      input("dinein_sales_month", 0),
+    ];
+    // Other bills start on 6 Nov, inside the range: it is added today, but not for the first days.
+    const out = build({
+      inputs: [...base, input("other_month", 200_000, { effectiveFrom: "2026-11-06" })],
+    });
+    const profit = col(out, "both").rows.profit;
+    expect(profit?.state).toBe("not-complete");
+    expect(profit?.needs).toEqual(["other_bills"]);
+    expect(profit?.startsInside).toEqual(["other_bills"]);
+    // Nothing added at all is missing, not "starting inside".
+    const none = build({ inputs: base });
+    expect(col(none, "both").rows.profit?.needs).toEqual(["other_bills"]);
+    expect(col(none, "both").rows.profit?.startsInside).toBeUndefined();
+  });
+
   it("ignores a superseded row", () => {
     const out = build({
       inputs: [input("rent_month", 3_000_000, { supersededAt: "2026-11-02T00:00:00.000Z" })],
@@ -619,7 +641,19 @@ describe("buildPnl: owner inputs", () => {
       ],
     });
     expect(col(inside, "both").rows.food_packing?.state).toBe("not-complete");
-    expect(col(inside, "both").rows.food_packing?.reason).toMatch(/percentage on some days/);
+    expect(col(inside, "both").rows.food_packing?.reason).toMatch(/Food changes between % and ₹/);
+    // A switch on a month boundary names the months from the data.
+    const months = build({
+      from: "2026-11-28",
+      toInclusive: "2026-12-04",
+      inputs: [
+        input("food_cost_pct", 30),
+        input("food_cost_month", 3_000_000, { effectiveFrom: "2026-12-01" }),
+      ],
+    });
+    const mixed = col(months, "both").rows.food_packing;
+    expect(mixed?.state).toBe("not-complete");
+    expect(mixed?.reason).toBe("Food is a % in Nov and ₹ in Dec. Pick dates inside one month.");
     // An outlet's own % beats an All-outlets ₹ row that starts later.
     const own = build({
       inputs: [

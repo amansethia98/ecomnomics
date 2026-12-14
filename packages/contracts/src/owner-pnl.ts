@@ -159,6 +159,8 @@ export const PnlCellSchema = z.object({
   coveredFrom: IsoDate.nullable().optional(),
   /** Plain reason when there is no figure (inputs that change inside the range, and so on). */
   reason: z.string().optional(),
+  /** Profit rows: the missing inputs that start inside the range (Settings counts them as added). */
+  startsInside: z.array(z.enum(PNL_INPUT_KEYS)).optional(),
 });
 export type PnlCell = z.infer<typeof PnlCellSchema>;
 
@@ -261,7 +263,36 @@ type InputPlan = {
   /** Food & packing as a share of Total sales (percent), when that is how it was entered. */
   pct: number | null;
   reason?: string;
+  /** The input starts after the range's first day and covers every day from then on. */
+  startsInside?: boolean;
 };
+
+const SHORT_MONTHS = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
+
+/** "Nov", "Nov and Dec", "Oct, Nov and Dec": the months of some days, in order. */
+function monthsOf(days: readonly string[]): string {
+  const names: string[] = [];
+  for (const day of days) {
+    const name = SHORT_MONTHS[Number(day.slice(5, 7)) - 1] ?? day.slice(5, 7);
+    if (!names.includes(name)) names.push(name);
+  }
+  return names.length < 2
+    ? (names[0] ?? "")
+    : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
 
 function planInput(
   rows: readonly OwnerInputRow[],
@@ -277,6 +308,8 @@ function planInput(
   let pct: number | null = null;
   let sawPaise = false;
   let reason: string | undefined;
+  const pctDays: string[] = [];
+  const moneyDays: string[] = [];
   for (const day of days) {
     let dayCovered = false;
     let dayMoney = 0;
@@ -293,8 +326,10 @@ function planInput(
           reason = "The percentage changes inside this range. Pick dates inside one setting.";
         }
         pct = found.value;
+        pctDays.push(day);
       } else {
         sawPaise = true;
+        moneyDays.push(day);
         dayMoney += found.value / daysInMonth(day);
       }
     }
@@ -307,6 +342,14 @@ function planInput(
   if (days.length === 0 || covered === 0) {
     return { state: "not-added", coveredFrom: null, paise: null, pct: null };
   }
+  if (pct != null && sawPaise && !reason) {
+    // Food as a share in some months and as an amount in others: name the months from the data.
+    const pctMonths = new Set(pctDays.map((day) => day.slice(0, 7)));
+    const sameMonth = moneyDays.some((day) => pctMonths.has(day.slice(0, 7)));
+    reason = sameMonth
+      ? "Food changes between % and ₹ inside this range. Pick dates on one side of the change."
+      : `Food is a % in ${monthsOf(pctDays)} and ₹ in ${monthsOf(moneyDays)}. Pick dates inside one month.`;
+  }
   if (covered < days.length || reason) {
     return {
       state: "not-complete",
@@ -314,15 +357,7 @@ function planInput(
       paise: null,
       pct: null,
       ...(reason ? { reason } : {}),
-    };
-  }
-  if (pct != null && sawPaise) {
-    return {
-      state: "not-complete",
-      coveredFrom,
-      paise: null,
-      pct: null,
-      reason: "It is entered as a percentage on some days and as an amount on others.",
+      ...(!reason && coveredFrom && coveredFrom !== days[0] ? { startsInside: true } : {}),
     };
   }
   return { state: "added", coveredFrom, paise: sawPaise ? Math.round(monthlyTotal) : null, pct };
@@ -731,7 +766,14 @@ function ownerRows(column: PnlColumn, plans: Record<PnlInputKey, InputPlan>): vo
     minus: readonly string[],
   ): PnlCell => {
     const missing = PNL_PROFIT_ROW_NEEDS[key].filter((item) => plans[item].state !== "added");
-    if (missing.length > 0) return cell({ state: "not-complete", needs: [...missing] });
+    if (missing.length > 0) {
+      const starts = missing.filter((item) => plans[item].startsInside);
+      return cell({
+        state: "not-complete",
+        needs: [...missing],
+        ...(starts.length > 0 ? { startsInside: starts } : {}),
+      });
+    }
     const parts = [
       start,
       ...plus.map((row) => column.rows[row] ?? NA_CELL),

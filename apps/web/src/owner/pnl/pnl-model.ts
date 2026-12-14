@@ -1,5 +1,5 @@
 import type { PnlCell, PnlColumn } from "@rakazo/contracts";
-import { formatOwnerDateRange } from "@rakazo/contracts";
+import { formatOwnerDateRange, PNL_PROFIT_NEEDS } from "@rakazo/contracts";
 import { payoutRupees } from "../blocks/payout-estimate";
 
 /**
@@ -332,6 +332,8 @@ export type CellFace = {
   before: string | null;
   /** The full list behind a short line ("Needs 3 costs"), for the (i) beside it. */
   tip: string | null;
+  /** A second small line, such as "1 cost starts inside these dates". */
+  note?: string | null;
   state: PnlCell["state"];
 };
 
@@ -346,20 +348,35 @@ export const NEED_LABELS: Record<string, string> = {
   interest_tax: "Interest & income tax",
 };
 
-/** "Needs 3 costs" and the full list for its tooltip. */
+/** "1 cost starts inside these dates" / "2 costs start inside these dates". */
+export function startsInsideText(count: number): string | null {
+  if (count <= 0) return null;
+  return `${count} ${count === 1 ? "cost starts" : "costs start"} inside these dates`;
+}
+
+/**
+ * "Needs 3 costs" and the full list for its tooltip. With ofAll (the profit before interest and
+ * tax line, which names its total) it reads "Needs 3 of your 6 costs". starts is the line for the
+ * missing costs that begin inside the range.
+ */
 export function needsText(
   needs: readonly string[] | undefined,
-): { short: string; tip: string } | null {
+  options: { startsInside?: readonly string[]; ofAll?: number } = {},
+): { short: string; tip: string; starts: string | null } | null {
   const list = needs ?? [];
   if (list.length === 0) return null;
+  const starting = (options.startsInside ?? []).filter((key) => list.includes(key)).length;
   // In the statement's order, whatever order the API lists them in.
   const order = Object.keys(NEED_LABELS);
   const names = [...list]
     .sort((x, y) => order.indexOf(x) - order.indexOf(y))
     .map((key) => NEED_LABELS[key] ?? key);
   return {
-    short: `Needs ${list.length} ${list.length === 1 ? "cost" : "costs"}`,
+    short: options.ofAll
+      ? `Needs ${list.length} of your ${options.ofAll} costs`
+      : `Needs ${list.length} ${list.length === 1 ? "cost" : "costs"}`,
     tip: `Profit needs these in Settings: ${names.join(", ")}.`,
+    starts: startsInsideText(starting),
   };
 }
 
@@ -391,13 +408,21 @@ export function cellFace(input: {
         tone: "miss",
       };
     case "not-complete": {
-      const needs = needsText(cell.needs);
+      const needs = needsText(cell.needs, {
+        startsInside: cell.startsInside,
+        ofAll: row.key === "profit" ? PNL_PROFIT_NEEDS.length : undefined,
+      });
       const sub = needs
         ? needs.short
-        : cell.coveredFrom
-          ? `From ${dayText(cell.coveredFrom)} only`
-          : (cell.reason ?? null);
-      return { ...base, main: "Not complete", tone: "grey", sub, tip: needs?.tip ?? null };
+        : (cell.reason ?? (cell.coveredFrom ? `From ${dayText(cell.coveredFrom)} only` : null));
+      return {
+        ...base,
+        main: "Not complete",
+        tone: "grey",
+        sub,
+        tip: needs?.tip ?? null,
+        note: needs?.starts ?? null,
+      };
     }
     case "not-in-yet": {
       const blocked = appNames(cell);

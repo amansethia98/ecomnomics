@@ -73,7 +73,7 @@ it("shows Not added for every cost, a plain-text Add in Settings without a costs
   }
   expect(row(host, "profit").querySelector("[data-state]")).not.toBeNull();
   expect(text(row(host, "profit"))).toContain("Not complete");
-  expect(text(row(host, "profit"))).toContain("Needs 6 costs");
+  expect(text(row(host, "profit"))).toContain("Needs 6 of your 6 costs");
   expect(host.textContent).toContain("Add in Settings ›");
   // Plain text: no link and no button wraps it.
   for (const el of Array.from(host.querySelectorAll("a, button"))) {
@@ -91,6 +91,45 @@ it("links Add in Settings and Add your costs to Settings > Your costs when it ha
   expect(texts).toContain("Add your costs ›");
 });
 
+it("makes every Not added cell a link to that cost's row in Settings", () => {
+  const host = render(
+    <PnlFixtureScreen fixture={{}} costsLink="/restaurants/r1/settings/costs?readonly=1" />,
+  );
+  for (const key of [
+    "food_packing",
+    "salaries",
+    "rent",
+    "utilities",
+    "other_bills",
+    "interest_tax",
+  ]) {
+    const link = row(host, key).querySelector("a.st-add");
+    expect(link?.getAttribute("href")).toBe(
+      `/restaurants/r1/settings/costs?readonly=1&focus=${key}`,
+    );
+    expect(text(link)).toBe("Not added");
+  }
+  expect(
+    row(host, "dine_in_sales_input").querySelector("a.st-add")?.getAttribute("href"),
+  ).toContain("focus=dine_in_sales");
+  // Without the address it stays plain text.
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+  const plain = screen({});
+  expect(plain.querySelector("a.st-add")).toBeNull();
+});
+
+it("says how many missing costs start inside the dates, with the right singular and plural", () => {
+  const host = screen({ costs: "partial" });
+  expect(text(host.querySelector('[data-card="profit"]'))).toContain(
+    "1 cost starts inside these dates",
+  );
+  expect(text(row(host, "profit"))).toContain("1 cost starts inside these dates");
+  expect(text(row(host, "net_profit"))).toContain("1 cost starts inside these dates");
+  // Gross profit doesn't need rent.
+  expect(text(row(host, "gross_profit"))).not.toContain("starts inside");
+});
+
 it("has the interest & income tax input and the three profit rows, each saying what it needs", () => {
   const host = screen({ costs: "all" });
   expect(text(row(host, "interest_tax"))).toContain("Not added");
@@ -105,7 +144,7 @@ it("has the interest & income tax input and the three profit rows, each saying w
   document.body.innerHTML = "";
   const empty = screen({});
   expect(text(row(empty, "gross_profit"))).toContain("Needs 2 costs");
-  expect(text(row(empty, "profit"))).toContain("Needs 6 costs");
+  expect(text(row(empty, "profit"))).toContain("Needs 6 of your 6 costs");
   expect(text(row(empty, "net_profit"))).toContain("Needs 7 costs");
   expect(text(empty.querySelector('[data-card="profit"]'))).toContain("Add your costs ›");
 });
@@ -279,7 +318,7 @@ it("says Not added for this outlet, the same words in every outlet column, when 
 it("says Needs N costs in full, with the list behind an (i), and never cuts the line off", () => {
   const host = screen({ costs: "partial" });
   const sub = row(host, "profit").querySelector(".c .s");
-  expect(text(sub)).toContain("Needs 5 costs");
+  expect(text(sub)).toContain("Needs 5 of your 6 costs");
   expect(sub?.querySelector("button")).not.toBeNull();
   expect(getComputedStyle(sub as Element).textOverflow).not.toBe("ellipsis");
 });
