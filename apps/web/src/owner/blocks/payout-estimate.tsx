@@ -90,7 +90,7 @@ export function payoutFace(
   return { main: text, second: null, showsChange: true };
 }
 
-/** "₹2,94,990 so far · Swiggy not in yet 2 – 12 Dec" (the app is named when others are shown). */
+/** "₹2,94,990 so far · Swiggy missing 2 – 12 Dec" (the app is named unless it is the only one). */
 export function soFarText(estimate: PayoutCardEstimate, text: string): string {
   const pending = estimate.pending ?? [];
   // Name the app unless it is the only app on the card.
@@ -99,7 +99,7 @@ export function soFarText(estimate: PayoutCardEstimate, text: string): string {
   const gaps = pending.map(
     (item) =>
       (named(item.app) ? APP_NAME[item.app] + " " : "") +
-      "not in yet " +
+      "missing " +
       (item.from === item.to ? day(item.from) : formatOwnerDateRange(item.from, item.to, "never")),
   );
   return [text + " so far", ...gaps].join(" · ");

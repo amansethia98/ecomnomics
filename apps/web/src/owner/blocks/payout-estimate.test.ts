@@ -285,7 +285,7 @@ describe("payout face for per-app missing days", () => {
       "paise",
     );
     expect(face.main).toBe("Not in yet");
-    expect(face.second?.text).toBe("₹2,94,990 so far · Swiggy not in yet 2 – 12 Dec");
+    expect(face.second?.text).toBe("₹2,94,990 so far · Swiggy missing 2 – 12 Dec");
     expect(face.showsChange).toBe(false);
   });
 
@@ -299,7 +299,7 @@ describe("payout face for per-app missing days", () => {
       100_000,
       "paise",
     );
-    expect(face.second?.text).toBe("₹1,000 so far · not in yet 5 Dec");
+    expect(face.second?.text).toBe("₹1,000 so far · missing 5 Dec");
   });
 
   it("says there are no payout files for days before the first file", () => {
