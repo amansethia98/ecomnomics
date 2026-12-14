@@ -42,12 +42,14 @@ const profile: OwnerProfile = {
 };
 
 let root: Root | null = null;
+let staffProfile = false;
 const requested: string[] = [];
 
 beforeEach(() => {
   vi.stubEnv("DEV", false);
   vi.stubEnv("VITE_OWNER_PREVIEW_RESTAURANT", "");
   requested.length = 0;
+  staffProfile = false;
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: RequestInfo | URL) => {
@@ -56,7 +58,7 @@ beforeEach(() => {
       const body = url.endsWith("/api/v1/restaurants")
         ? { restaurants: [{ id: "r1", name: "Sample Kitchen" }] }
         : url.endsWith("/profile")
-          ? profile
+          ? { ...profile, canEdit: !staffProfile }
           : url.includes("/payouts?")
             ? payoutsFixture({ outlets: 3 })
             : url.includes("/accounting?")
@@ -207,6 +209,13 @@ it("opens Accounting Summary at /restaurants/:id/accounting and its P&L and GSTI
   expect(hrefs.filter((href) => href.includes("\\") || href.includes("${"))).toEqual([]);
   const gstin = host.querySelector("[data-testid='acct-gstin'] a");
   expect(gstin?.getAttribute("href")).toBe("/restaurants/r1/settings");
+});
+
+it("hides the GSTIN Add link from staff (canEdit false)", async () => {
+  staffProfile = true;
+  const host = await open("/restaurants/r1/accounting");
+  expect(host.querySelector("[data-testid='acct-gstin']")).not.toBeNull();
+  expect(host.querySelector("[data-testid='acct-gstin'] a")).toBeNull();
 });
 
 it("keeps ?readonly=1 on the P&L link and hides the GSTIN Add link for staff", async () => {

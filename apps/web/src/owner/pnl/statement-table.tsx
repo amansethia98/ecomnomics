@@ -57,7 +57,7 @@ function Value({ face, addLink }: { face: CellFace; addLink?: string }) {
           face.main
         )}
       </div>
-      <div className="s">
+      <div className="s" data-state={face.state}>
         {face.sub ?? ""}
         {face.tip ? (
           <InfoTooltip label={face.sub ?? face.main} className="i week-i">

@@ -265,7 +265,7 @@ export function accountingFace(input: {
     const to = column.coveredTo;
     const sub =
       cell.paise != null && from && to
-        ? `${payoutRupees(cell.paise)} for ${formatOwnerDateRange(from, to, "never")}`
+        ? `${payoutRupees(cell.paise)} for ${formatOwnerDateRange(from, to, "never").replace(" – ", "–")}`
         : column.app == null
           ? blockedText(cell, "not complete")
           : null;

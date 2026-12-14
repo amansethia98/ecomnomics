@@ -203,15 +203,22 @@
 .owner-dash .tbl.bank .chk .week-i {
   margin-left: 4px;
 }
+.owner-dash .st-hd > div:has(.st-ohn) {
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  min-width: 0;
+}
 .owner-dash .st-hd .st-ohn {
   display: block;
   font-size: 10.5px;
   font-weight: 600;
   color: #47605d;
   margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  max-width: 100%;
+  text-align: right;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .owner-dash .acct-links {
   margin-top: 10px;
@@ -405,7 +412,16 @@
   .owner-dash.acct-page .chipsrow .c-off {
     display: none;
   }
-  .owner-dash.acct-page .st-r .c .s {
+}
+/* 361–700px: a second line like "₹10,532 for 1 – 12 Dec" stays on one line (a little tighter type).
+   At 320 it may wrap, as on the P&L page. */
+@media (min-width: 361px) and (max-width: 700px) {
+  .owner-dash.acct-page .st-r .c .s[data-state="not-complete"] {
     white-space: nowrap;
+    font-size: 10px;
+    letter-spacing: -0.02em;
+  }
+  .owner-dash.acct-page .st-r:has(.s[data-state="not-complete"]) {
+    gap: 2px 6px;
   }
 }
