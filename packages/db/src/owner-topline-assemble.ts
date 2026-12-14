@@ -177,16 +177,13 @@ export function assembleTopline(input: ToplineAssembleInput): ToplineData {
       fact.date >= loadFrom &&
       fact.date <= asOf,
   );
-  // Every app's feeds decide which days exist (as on Overview), so a lagging app picked on its
-  // own still shows its days instead of none; the sums below stay per picked app.
-  const dayFacts = input.facts.filter(
-    (fact) => selected.has(fact.outletId) && fact.date >= loadFrom && fact.date <= asOf,
-  );
-  const { available, missing } = likeForLikeDays(dayFacts, live, loadFrom, asOf);
-  // The picked apps' feeds: a lagging app picked on its own keeps its own feeds.
+  // The picked apps' live feeds decide which days exist. A lagging app picked on its own (it has
+  // no live feed) uses its own feeds, so its days show instead of none (facts here are only the
+  // picked apps', so another app's feed can't be required).
   const pickedLive = live.filter((span) => apps.includes(span.platform));
   const expected =
     pickedLive.length > 0 ? pickedLive : spans.filter((span) => apps.includes(span.platform));
+  const { available, missing } = likeForLikeDays(facts, expected, loadFrom, asOf);
   const firstDataDay = minIso(spans.map((span) => span.first));
   const range =
     request.compare === "on"

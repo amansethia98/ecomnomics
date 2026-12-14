@@ -283,7 +283,13 @@ describe("a lagging app's own days (H1, M2)", () => {
       { name: "Feb", preset: "custom", custom: { from: "2026-02-02", toInclusive: "2026-02-22" } },
       "swiggy",
     );
-    const topline = assembleTopline({ ...base, cycles: [], orders: [] });
+    // The Topline loader reads facts only for the picked app; spans for every app.
+    const topline = assembleTopline({
+      ...base,
+      facts: base.facts.filter((fact) => fact.platform === "swiggy"),
+      cycles: [],
+      orders: [],
+    });
     expect(topline.daily).toHaveLength(21);
     expect(topline.daily.every((point) => point.swiggy.salesPaise > 0)).toBe(true);
   });
