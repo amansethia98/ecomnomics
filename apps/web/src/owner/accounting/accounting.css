@@ -230,6 +230,33 @@
   .owner-dash.acct-page {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+    background: #fff;
+  }
+  .owner-dash.acct-page .app,
+  .owner-dash.acct-page main {
+    background: #fff;
+  }
+  .owner-dash.acct-page *,
+  .owner-dash.acct-page *::before,
+  .owner-dash.acct-page *::after,
+  .owner-dash.acct-page::before,
+  .owner-dash.acct-page::after {
+    background-image: none;
+    box-shadow: none;
+  }
+  .owner-dash.acct-page .st-tbl .st-r .l .i,
+  .owner-dash.acct-page .st-tbl .i,
+  .owner-dash.acct-page .ph .pt .i,
+  .owner-dash.acct-page .grid.g4 .card .i,
+  .owner-dash.acct-page .tbl.bank .i {
+    display: none;
+  }
+  .owner-dash.acct-page .card .sub,
+  .owner-dash.acct-page .card .est-line,
+  .owner-dash.acct-page .card .est-text {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
   }
   .owner-dash.acct-page .app {
     display: block;
@@ -303,7 +330,7 @@
     break-inside: avoid;
   }
   .owner-dash.acct-page .bankp {
-    break-before: page;
+    break-inside: avoid;
   }
   .owner-dash.acct-page .tbl.bank {
     display: table;
@@ -333,5 +360,23 @@
   .owner-dash.acct-page .owner-data-callout {
     height: auto;
     break-inside: avoid;
+  }
+}
+
+/* Same line heights as the mock; no comparison chip on this page (one period only). */
+.owner-dash .acct-meta,
+.owner-dash .bank-sum,
+.owner-dash .bankp .ps {
+  line-height: 1.2;
+}
+.owner-dash .tbl.bank th {
+  line-height: 1.2;
+}
+.owner-dash.acct-page .chipsrow [data-chip="compare-space"] {
+  display: none;
+}
+@media (max-width: 700px) {
+  .owner-dash .tbl.bank td {
+    line-height: 1.25;
   }
 }

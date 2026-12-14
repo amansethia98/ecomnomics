@@ -79,15 +79,17 @@ function CardView({
       </div>
       <div className={face.nyi ? "v nyi" : "v"}>{face.main}</div>
       {face.second?.kind === "plain" ? (
-        <div className="ch pnl-extra">
-          <span>{face.second.text}</span>
-        </div>
+        <div className="sub">{face.second.text}</div>
       ) : (
         <PayoutSecondLine
           face={{ ...payoutFace(undefined, null, "paise"), second }}
           className="ch"
         />
       )}
+      {/* The empty change line keeps every card the height of Overview's (no comparison here). */}
+      <div className="ch" aria-hidden="true">
+        <span />
+      </div>
       <InfoTooltip label={label}>{ACCOUNTING_CARD_HELP[cardKey]}</InfoTooltip>
     </div>
   );

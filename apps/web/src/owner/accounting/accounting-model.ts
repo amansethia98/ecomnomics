@@ -326,8 +326,13 @@ export function coverageNotes(block: AccountingBlock): string[] {
       continue;
     }
     if (column.notComplete && column.coveredFrom && column.coveredTo) {
+      const covered = formatOwnerDateRange(column.coveredFrom, column.coveredTo, "never");
+      const why =
+        column.coveredFrom > block.from
+          ? `its first payout file starts on ${shortDay(column.coveredFrom)}`
+          : `it has no data after ${shortDay(column.coveredTo)}`;
       lines.push(
-        `${name}: payout files cover only ${formatOwnerDateRange(column.coveredFrom, column.coveredTo, "never")}, so its figures read Not complete. The amount for those days is under each one.`,
+        `${name}: ${why}, so its figures read Not complete. The amount for ${covered} is under each one.`,
       );
       continue;
     }
