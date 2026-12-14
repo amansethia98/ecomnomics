@@ -639,13 +639,36 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       map.set(day, dayValue(model, day, baseOf(model.outletId, model.app), maxLagDays));
     return map.get(day) ?? null;
   };
-  const dayOk = (day: string) =>
-    models.every((model) => !reportsOn(model, day) || cachedValue(model, day) != null);
-
-  // The current days keep every day that can be worked out, whatever the comparison holds.
-  const keptCurrent = input.current.filter((day) => dayOk(day));
-  const droppedDays = input.current.filter((day) => !dayOk(day));
-  const keptSet = new Set(keptCurrent);
+  // A feed is due from its first daily day on, also after its newest report (a lagging app):
+  // a due day with no actual and no estimate is that app's gap, never a zero.
+  const dueOn = (model: Model, day: string) => {
+    const span = spanOf.get(key(model.outletId, model.app));
+    return Boolean(span && span.first <= day);
+  };
+  // Per app and day: ok (every due outlet has a figure), pending (a due outlet has none yet),
+  // no-file (a due outlet has none and never will: before its first payout file), or none due.
+  const appDayState = (
+    app: PayoutEstimateApp,
+    day: string,
+  ): "ok" | "pending" | "no-file" | "not-due" => {
+    const due = models.filter((model) => model.app === app && dueOn(model, day));
+    if (due.length === 0) return "not-due";
+    const missing = due.filter((model) => cachedValue(model, day) == null);
+    if (missing.length === 0) return "ok";
+    return missing.every((model) => model.firstSettled != null && day < model.firstSettled)
+      ? "no-file"
+      : "pending";
+  };
+  const appDayOk = (app: PayoutEstimateApp, day: string) => appDayState(app, day) === "ok";
+  // Each app keeps its own days: a day one app can't work out never drops the other app's figures.
+  const keptOf = (app: PayoutEstimateApp) => input.current.filter((day) => appDayOk(app, day));
+  const droppedDays = input.current.filter((day) =>
+    input.apps.some((app) => {
+      const state = appDayState(app, day);
+      return state === "pending" || state === "no-file";
+    }),
+  );
+  const keptSet = new Set(input.current);
   let pairs: Array<readonly [string, string]> = [];
   if (input.compare) {
     if (input.pairs) {
@@ -660,10 +683,6 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
   }
   // An app counts a pair only when it has figures on both days, so an app missing from one side
   // (a lagging feed, a day with no file) never compares against a side that holds it.
-  const appDayOk = (app: PayoutEstimateApp, day: string) => {
-    const reporting = models.filter((model) => model.app === app && reportsOn(model, day));
-    return reporting.length > 0 && reporting.every((model) => cachedValue(model, day) != null);
-  };
   const pairsOf = (app: PayoutEstimateApp) =>
     pairs.filter(([cur, cmp]) => appDayOk(app, cur) && appDayOk(app, cmp));
   const pairedCompare = new Set(input.apps.flatMap((app) => pairsOf(app).map(([, cmp]) => cmp)));
@@ -672,13 +691,16 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
   const droppedBeforeFirstFile = [...new Set([...droppedDays, ...compareDroppedDays])].filter(
     (day) =>
       models.some(
-        (model) => reportsOn(model, day) && model.firstSettled != null && day < model.firstSettled,
+        (model) => dueOn(model, day) && model.firstSettled != null && day < model.firstSettled,
       ),
   );
 
   const blocks = new Map<PayoutEstimateApp, PayoutEstimateBlock>();
   for (const app of input.apps) {
     const appModels = models.filter((model) => model.app === app);
+    const keptCurrent = keptOf(app);
+    const pendingDays = input.current.filter((day) => appDayState(app, day) === "pending");
+    const noFileDays = input.current.filter((day) => appDayState(app, day) === "no-file");
     const current = startParts(outParts);
     const previous = startParts(outParts);
     const matched = startParts(outParts);
@@ -698,7 +720,7 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
     ) => {
       for (const day of days) {
         for (const model of appModels) {
-          if (!reportsOn(model, day)) continue;
+          if (!dueOn(model, day)) continue;
           const value = cachedValue(model, day);
           if (!value) continue;
           const side = value.kind === "actual" ? "confirmed" : "estimated";
@@ -775,7 +797,7 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
       for (const item of model.carryovers) {
         const shown = keptCurrent.some(
           (day) =>
-            item.from <= day && day <= item.to && model.settled.has(day) && reportsOn(model, day),
+            item.from <= day && day <= item.to && model.settled.has(day) && dueOn(model, day),
         );
         if (!shown) continue;
         const id = `${item.from}|${item.to}`;
@@ -804,6 +826,7 @@ export function estimatePayouts(input: PayoutEstimateInput): PayoutEstimateResul
         input.compare && appPairs.length > 0 && hasFigures ? roundParts(matched, outParts) : null,
       previousEstimatedDays: previousEstimated.size,
       leftOutOutlets: leftOut.get(app) ?? [],
+      ...(appModels.length > 0 ? { pendingDays, noFileDays } : {}),
       ...adCycleFields(appModels, adCycleDays.current, adFlags, Boolean(input.compare)),
     });
   }

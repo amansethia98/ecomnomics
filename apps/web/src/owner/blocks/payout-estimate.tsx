@@ -59,11 +59,23 @@ export function payoutFace(
   const text = payoutValueText(value, unit);
   if (!estimate) return { main: text, second: null, showsChange: true };
   if (estimate.state === "none" || value == null) {
+    // Days before the first payout file will never have a payout: say so, not "Not in yet".
+    if (estimate.noFiles) {
+      return { main: "No payout files for these days", second: null, showsChange: false };
+    }
     return { main: "Not in yet", second: null, showsChange: false };
   }
   if ((estimate.adsMissingCycles ?? []).length > 0) {
     // A cycle's ad charge is missing and can't be worked out: no figure to show, not even ≈.
     return { main: "Not in yet", second: null, showsChange: false };
+  }
+  if (estimate.state === "not-in-yet" && (estimate.pending ?? []).length > 0) {
+    // An app has days it can't work out yet: the figure is only what is known so far.
+    return {
+      main: "Not in yet",
+      second: { kind: "estimate", text: soFarText(estimate, text) },
+      showsChange: false,
+    };
   }
   if (estimate.state === "not-in-yet") {
     return {
@@ -76,6 +88,19 @@ export function payoutFace(
     return { main: text, second: { kind: "tag", text: "≈ Estimated" }, showsChange: true };
   }
   return { main: text, second: null, showsChange: true };
+}
+
+/** "₹2,94,990 so far · Swiggy not in yet 2 – 12 Dec" (the app is named when others are shown). */
+export function soFarText(estimate: PayoutCardEstimate, text: string): string {
+  const pending = estimate.pending ?? [];
+  const named = estimate.lastActual.length > 1;
+  const gaps = pending.map(
+    (item) =>
+      (named ? APP_NAME[item.app] + " " : "") +
+      "not in yet " +
+      (item.from === item.to ? day(item.from) : formatOwnerDateRange(item.from, item.to, "never")),
+  );
+  return [text + " so far", ...gaps].join(" · ");
 }
 
 /** "Last actual payout: Zomato 29 Nov · Swiggy 21 Nov" (only the apps shown). */

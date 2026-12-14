@@ -334,12 +334,20 @@ function cardsFromPlatforms(
  * selected block has any, the card says so ("—" / first payout not in yet)
  * instead of showing ₹0.
  */
+/**
+ * An app has daily figures in the shown days when the server counted any (a lagging app still has
+ * its earlier days). Older payloads without the count fall back to "has a newest day".
+ */
+export function hasDailyFigures(block: Pick<PlatformBlock, "daysShown" | "latestDaily">): boolean {
+  return block.daysShown != null ? block.daysShown > 0 : Boolean(block.latestDaily);
+}
+
 function liveCardsFromPlatforms(
   templates: readonly OverviewCard[],
   blocks: readonly PlatformBlock[],
   platform: OverviewPlatformFilter,
 ): OverviewCard[] {
-  const daily = blocks.filter((block) => block.latestDaily);
+  const daily = blocks.filter(hasDailyFigures);
   const paid = blocks.filter((block) => block.latestPaidWeek);
   const computed = cardsFromPlatforms(templates, daily, platform);
   const weekly = cardsFromPlatforms(templates, paid, platform);
@@ -435,7 +443,13 @@ export function scopeOverview(
       ? picked.map((block) => ({
           ...block,
           ...(noneSelected
-            ? { latestDaily: null, lastDaily: null, latestPaidWeek: null, pendingWeek: null }
+            ? {
+                latestDaily: null,
+                lastDaily: null,
+                daysShown: 0,
+                latestPaidWeek: null,
+                pendingWeek: null,
+              }
             : {}),
           payoutEstimate: null,
         }))

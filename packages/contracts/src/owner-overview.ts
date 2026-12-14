@@ -171,6 +171,8 @@ export const PlatformBlockSchema = z.object({
   /** Compare on: this app's current figures over only its paired days (the change % base). */
   matched: PlatformHistorySchema.optional(),
   latestDaily: IsoDate.nullable(),
+  /** Shown days this app has daily figures for (a lagging app still has its earlier days). */
+  daysShown: z.number().optional(),
   /** Newest stored daily-report day, even when it is too far behind to count (wording only). */
   lastDaily: IsoDate.nullable().optional(),
   latestPaidWeek: CivilWeek.nullable(),

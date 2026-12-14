@@ -806,13 +806,11 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     else row.discountPaise = fact.value;
     baseByKey.set(id, row);
   }
-  // Charges: a lagging feed that still has days in the shown range keeps them (its later days
-  // simply have no figures), as the approved Charges design shows. Overview and Payouts keep
-  // the stale-feed rule.
-  const rangeFrom = range.current.from;
+  // Every payout page reads the same payout days: a lagging feed keeps the days it has, and its
+  // later days are that app's gap ("Not in yet"), never a silent zero or a dropped app.
   const keepLagging = Boolean(input.charges || input.keepLaggingFeeds);
   const estimateSpans = keepLagging
-    ? [...expected, ...spans.filter((span) => !expected.includes(span) && span.latest >= rangeFrom)]
+    ? [...expected, ...spans.filter((span) => !expected.includes(span))]
     : expected;
   const estimate = estimatePayouts({
     apps: allApps,
@@ -858,6 +856,8 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     const matchedOf = (part: PayoutEstimatePart) =>
       payout?.matched ? payout.matched[part].confirmed + payout.matched[part].estimated : 0;
     const appSpans = live.filter((span) => span.platform === app);
+    // How many shown days this app really has daily figures for (a lagging app still counts).
+    const daysShown = [...currentDays].filter((day) => appHasDay(app, day)).length;
     const latestDaily = minIso(appSpans.map((span) => span.latest)) ?? null;
     // The newest stored daily day even when the feed is too far behind to count (wording only).
     const lastDaily =
@@ -901,6 +901,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
       ...(compareOn ? { matched } : {}),
       latestDaily,
       lastDaily,
+      daysShown,
       latestPaidWeek: choice?.chosen
         ? { from: choice.chosen.from, toInclusive: choice.chosen.toInclusive }
         : null,
@@ -922,7 +923,7 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     );
   };
   const adSpendCardOf = (): OverviewCard => {
-    const result = adSpendCard(platforms.filter((block) => block.latestDaily));
+    const result = adSpendCard(platforms.filter((block) => (block.daysShown ?? 0) > 0));
     return withMatched(
       {
         ...card("ad_spend", result.value, prev(result.previous)),
@@ -1036,15 +1037,37 @@ export function assembleOverviewDetailed(input: OverviewAssembleInput): {
     }
   }
   if (!noPayout) {
-    leftOutNote(
-      droppedNow.filter((day) => beforeFirst.has(day)),
-      "as there are no payout files for these days",
-    );
-    leftOutNote(
-      droppedNow.filter((day) => !beforeFirst.has(day)),
-      "as their payout data isn't in yet",
-    );
+    // Per app: one app's missing days never take the other app's figures away.
+    const noFileText = new Map<string, string[]>();
+    const pendingNotes: string[] = [];
+    for (const block of platforms) {
+      const pe = block.payoutEstimate;
+      if (!pe) continue;
+      const noFile = (pe.noFileDays ?? []).filter((day) => currentDays.has(day));
+      const pending = (pe.pendingDays ?? []).filter((day) => currentDays.has(day));
+      if (noFile.length > 0) {
+        const text = spanText(noFile);
+        noFileText.set(text, [...(noFileText.get(text) ?? []), block.name]);
+      }
+      if (pending.length > 0) {
+        const others = apps.filter((app) => app !== block.platform).map((app) => APP_NAME[app]);
+        pendingNotes.push(
+          apps.length > 1
+            ? `${block.name} payout figures for ${spanText(pending)} aren't in yet, so ${block.name} and All apps show "Not in yet" on payout cards; ${others.join(" and ")} still shows.`
+            : `Payout figures for ${spanText(pending)} aren't in yet, so payout cards show "Not in yet".`,
+        );
+      }
+    }
+    const withFigures = platforms.filter((block) => block.payoutEstimate).length;
+    for (const [text, names] of noFileText) {
+      const who = names.length === withFigures ? "" : `${names.join(" and ")} `;
+      notes.push(`No ${who}payout files for ${text}, so payout cards leave those days out.`);
+    }
+    notes.push(...pendingNotes);
   }
+  void leftOutNote;
+  void droppedNow;
+  void beforeFirst;
   const nominal = comparisonRange({
     preset: request.preset,
     asOf,

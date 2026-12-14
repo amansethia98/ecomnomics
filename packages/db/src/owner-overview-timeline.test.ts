@@ -206,7 +206,7 @@ describe("notes for days the payout cards leave out", () => {
   it("says there are no payout files for days before the first file, and keeps 'yet' for pending ones", () => {
     const both = assemble("last_90", "all", "off");
     expect(both.note).toContain(
-      "Payout cards leave out 4 days (1 – 4 Jan), as there are no payout files for these days.",
+      "No payout files for 1 – 4 Jan, so payout cards leave those days out.",
     );
     expect(both.note).not.toContain("no payout data yet");
   });
