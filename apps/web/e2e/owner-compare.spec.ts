@@ -96,17 +96,44 @@ test.describe("owner compare", () => {
     await expect(wrap).toBeVisible();
     const table = page.locator("[data-testid='cmp-outlets-table']");
     await expect(table).toBeVisible();
-    // Sales column fits ₹ + made-up 7-digit + restated dot; was-line stays one line.
-    await expect(page.locator("[data-testid='cmp-outlets'] .cmp-cell b").first()).toContainText(
-      "₹86,201",
-    );
+    // At rest: Sales shows full ₹ + made-up 7-digit + restated dot; was-line stays one line.
+    const salesBold = page.locator("[data-testid='cmp-outlets'] .cmp-cell b").first();
+    await expect(salesBold).toContainText("₹17,71,300");
+    await expect(page.locator("[data-testid='cmp-outlets'] .cmp-restated").first()).toBeVisible();
     const salesWas = page.locator("[data-testid='cmp-outlets'] .cmp-was").first();
-    await expect(salesWas).toHaveText("was ₹73,271");
+    await expect(salesWas).toHaveText("was ₹15,05,605");
     await expect(salesWas).toHaveCSS("white-space", "nowrap");
-    // Fixed colgroup (~858px with 3 extras) scrolls under sticky at 768.
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const sticky = document.querySelector(
+            "[data-testid='cmp-outlets-table'] thead th:first-child",
+          );
+          const salesB = document.querySelector(
+            "[data-testid='cmp-outlets-table'] tbody td:nth-child(2) b",
+          );
+          const was = document.querySelector(
+            "[data-testid='cmp-outlets-table'] tbody td:nth-child(2) .cmp-was",
+          );
+          if (
+            !(sticky instanceof HTMLElement) ||
+            !(salesB instanceof HTMLElement) ||
+            !(was instanceof HTMLElement)
+          ) {
+            return "missing";
+          }
+          const stickyRight = sticky.getBoundingClientRect().right;
+          if (salesB.getBoundingClientRect().left < stickyRight - 1) return "rupee-clipped";
+          if (was.getBoundingClientRect().left < stickyRight - 1) return "was-clipped";
+          if (was.getClientRects().length > 1) return "was-wrap";
+          return "ok";
+        }),
+      )
+      .toBe("ok");
+    // Fixed colgroup (~868px with 3 extras) scrolls under sticky at 768.
     await expect
       .poll(async () => table.evaluate((node) => (node as HTMLElement).offsetWidth))
-      .toBeGreaterThanOrEqual(840);
+      .toBeGreaterThanOrEqual(850);
 
     await wrap.evaluate((node) => {
       node.scrollLeft = node.scrollWidth;
@@ -234,7 +261,7 @@ test.describe("owner compare", () => {
       .poll(async () => wrap.evaluate((node) => node.scrollWidth - node.clientWidth))
       .toBeLessThanOrEqual(1);
     await expect(page.locator("[data-testid='cmp-outlets'] .cmp-cell b").first()).toContainText(
-      "₹86,201",
+      "₹17,71,300",
     );
     const apps = page.locator("[data-testid='cmp-outlets-table'] tbody td:last-child");
     await expect(apps).toContainText("Zomato");

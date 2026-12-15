@@ -36,7 +36,7 @@ export type CompareFixtureOptions = {
   menu?: "scores" | "empty" | "connect" | "hidden";
   /** Mark one sales cell restated. */
   restated?: boolean;
-  /** First outlet gets an 8-digit rupee sales figure (made-up). */
+  /** First outlet gets a 7-digit rupee sales figure (made-up) for Sales width checks. */
   bigSales?: boolean;
   /** First outlet gets a long made-up name (ellipsis in the sticky column). */
   longName?: boolean;
@@ -408,9 +408,9 @@ function buildOutletRow(
   const ordersS = salesS == null ? null : Math.round(147 * scale);
   let salesTotal =
     (salesZ ?? 0) + (salesS ?? 0) || (salesZ == null && salesS == null ? null : (salesZ ?? salesS));
-  // Optional 8-digit made-up total for Sales column width checks.
-  if (index === 0 && options.bigSales && salesTotal != null) {
-    salesTotal = 1_234_567_800;
+  // Made-up 7-digit total (₹17,71,300) so Sales width checks cover ₹ + amount + restated dot.
+  if (index === 0 && (options.bigSales || options.restated) && salesTotal != null) {
+    salesTotal = 177_130_000;
   }
   const ordersTotal =
     (ordersZ ?? 0) + (ordersS ?? 0) ||
@@ -427,7 +427,11 @@ function buildOutletRow(
         ? "Swiggy missing 9 Dec"
         : null;
   const colors = ["#0a7a72", "#fc8019", "#4c2f86", "#b4232f", "#0a5c56"];
-  const salesPrevious = Math.round((salesTotal ?? 0) * 0.85);
+  // 7-digit previous (₹15,05,605) keeps "was ₹…" on one line in the Sales column.
+  const salesPrevious =
+    index === 0 && (options.bigSales || options.restated) && salesTotal != null
+      ? 150_560_500
+      : Math.round((salesTotal ?? 0) * 0.85);
   const salesCell =
     index === 0 && options.restated
       ? cell(salesTotal, salesPrevious, {

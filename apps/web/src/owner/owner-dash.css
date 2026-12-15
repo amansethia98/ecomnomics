@@ -3593,9 +3593,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
-  margin-left: 2px;
+  width: 14px;
+  height: 14px;
+  margin-left: 1px;
   padding: 0;
   border: 0;
   border-radius: 50%;
@@ -3606,8 +3606,8 @@
 }
 .owner-dash .cmp-restated::after {
   content: "";
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: #0a7a72;
 }
