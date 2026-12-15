@@ -99,6 +99,7 @@ type OutletSortKey = "sales" | "orders" | "aov" | "prep_time" | "rating" | Compa
  * Full table with 3 extras fits a 918px card at 1280 with no sideways scroll.
  * Sales fits ₹ + 7-digit + restated dot on CI fonts; Prep/extra keep "Zomato · Swiggy"
  * on one line; Rating fits "avg of daily" under the value.
+ * 8×extra + apps = 814 so end-pad is ~0 at 1280 (and tiny at 768) with many extras.
  */
 const OUTLETS_COLS = {
   outlet: 104,
@@ -107,9 +108,10 @@ const OUTLETS_COLS = {
   aov: 72,
   prep: 100,
   rating: 74,
-  extra: 96,
+  /** Wide enough for "Zomato · Swiggy" with the 1px metric padding. */
+  extra: 94,
   /** Short Zomato/Swiggy pills when extras are on; wider when "Swiggy to …" may show. */
-  apps: 70,
+  apps: 62,
   appsWide: 110,
 } as const;
 

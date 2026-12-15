@@ -3966,7 +3966,16 @@
 }
 .owner-dash .cmp-ogrid th:not(:first-child),
 .owner-dash .cmp-ogrid td:not(:first-child) {
-  padding-left: 8px;
+  /* 1px left pad: "Zomato · Swiggy" fits in the 94px extra column. */
+  padding-left: 1px;
+}
+.owner-dash .cmp-ogrid .cmp-th2 {
+  /* Slightly tight tracking so the sub-label leaves a few px before the next column. */
+  letter-spacing: -0.02em;
+}
+.owner-dash .cmp-ogrid thead th:not(:first-child) {
+  /* Keep a hidden column's sub-label from painting past the sticky edge. */
+  overflow: hidden;
 }
 /* Numbers never truncate — columns are sized to fit; was-lines stay one line. */
 .owner-dash .cmp-ogrid .cmp-cell,
@@ -4199,8 +4208,8 @@
   .owner-dash .cmp-mb {
     padding: 14px 8px;
   }
-  .owner-dash .cmp-table td:not(:first-child),
-  .owner-dash .cmp-table th:not(:first-child) {
+  .owner-dash .cmp-table:not(.cmp-ogrid) td:not(:first-child),
+  .owner-dash .cmp-table:not(.cmp-ogrid) th:not(:first-child) {
     padding-left: 8px;
   }
 }
