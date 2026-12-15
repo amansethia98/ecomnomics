@@ -635,9 +635,6 @@ export type OwnerCompareQuery = z.infer<typeof OwnerCompareQuerySchema>;
 export const COMPARE_LIVE_OFF_CODE = "compare_live_off";
 
 /** localStorage key for remembered "+ Add metric" picks. */
-export function compareMetricsStorageKey(
-  restaurantId: string,
-  view: "apps" | "outlets",
-): string {
+export function compareMetricsStorageKey(restaurantId: string, view: "apps" | "outlets"): string {
   return `ecomnomics.compare.metrics.${restaurantId}.${view}`;
 }

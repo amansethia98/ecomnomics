@@ -58,7 +58,7 @@ export function LiveCompare({
     setUpdateFailed(false);
     const headers = new Headers();
     if (readOnly) headers.set("x-owner-view", "readonly");
-    fetch("/api/v1/restaurants/" + encodeURIComponent(restaurantId) + "/compare?" + key, {
+    fetch(`/api/v1/restaurants/${encodeURIComponent(restaurantId)}/compare?${key}`, {
       headers,
       credentials: "include",
       signal: controller.signal,

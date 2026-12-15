@@ -151,7 +151,7 @@ function CellFace({
     : formatCompareChangePill(cell, higherIsBetter);
   const was = formatWasLine(cell.previous, unit === "per100" ? "per100" : unit);
   return (
-    <div className={"cmp-cell" + (narrow ? " cmp-cell-stack" : "")}>
+    <div className={`cmp-cell${narrow ? " cmp-cell-stack" : ""}`}>
       <div className="cmp-v">
         <b>
           {formatCompareValue(cell.value, unit === "per100" ? "per100" : unit)}
@@ -161,7 +161,7 @@ function CellFace({
             </span>
           ) : null}
         </b>
-        {pill ? <span className={"cmp-chg " + pill.tone}>{pill.text}</span> : null}
+        {pill ? <span className={`cmp-chg ${pill.tone}`}>{pill.text}</span> : null}
       </div>
       {was ? <div className="cmp-was">{was}</div> : null}
     </div>
@@ -170,7 +170,7 @@ function CellFace({
 
 function PlatformPill({ app }: { app: "zomato" | "swiggy" }) {
   return (
-    <span className={"cmp-app " + (app === "zomato" ? "z" : "s")}>
+    <span className={`cmp-app ${app === "zomato" ? "z" : "s"}`}>
       <i>{app === "zomato" ? "Z" : "S"}</i>
       {APP_NAME[app]}
     </span>
@@ -214,7 +214,7 @@ function AddMetricPanel({
                 <button
                   key={key}
                   type="button"
-                  className={"cmp-opt" + (on ? " on" : "")}
+                  className={`cmp-opt${on ? " on" : ""}`}
                   data-metric={key}
                   aria-pressed={on}
                   onClick={() => onToggle(key)}
@@ -449,7 +449,7 @@ function MenuHealthCard({ data }: { data: CompareData }) {
               <div className="cmp-track">
                 {width > 0 ? <div className="cmp-fill" style={{ width: `${width}%` }} /> : null}
               </div>
-              <div className={"cmp-bv" + (score.notGiven ? " nv" : "")}>{scoreFace(score)}</div>
+              <div className={`cmp-bv${score.notGiven ? " nv" : ""}`}>{scoreFace(score)}</div>
             </div>
           );
         })}
@@ -511,7 +511,7 @@ function AppsCard({
           <div className="cmp-addw">
             <button
               type="button"
-              className={"cmp-addbtn" + (addOpen ? " on" : "")}
+              className={`cmp-addbtn${addOpen ? " on" : ""}`}
               data-testid="cmp-add-metric"
               aria-expanded={addOpen}
               onClick={() => onAddOpen(!addOpen)}
@@ -841,7 +841,7 @@ function OutletsCard({
         <div className="cmp-addw">
           <button
             type="button"
-            className={"cmp-addbtn" + (addOpen ? " on" : "")}
+            className={`cmp-addbtn${addOpen ? " on" : ""}`}
             data-testid="cmp-add-metric"
             aria-expanded={addOpen}
             onClick={() => onAddOpen(!addOpen)}
@@ -998,7 +998,7 @@ function OutletsCard({
           ) : null}
         </div>
       ) : (
-        <div className={"cmp-table-wrap" + (extraCols.length >= 3 ? " cmp-scroll-hint" : "")}>
+        <div className={`cmp-table-wrap${extraCols.length >= 3 ? " cmp-scroll-hint" : ""}`}>
           {extraCols.length >= 3 ? (
             <p className="cmp-scroll-note">
               Scroll sideways inside this card to see every column ›
