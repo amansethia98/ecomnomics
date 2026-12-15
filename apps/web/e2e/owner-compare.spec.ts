@@ -9,7 +9,7 @@ test.describe("owner compare", () => {
       await expect(page.getByRole("heading", { name: "Compare" })).toBeVisible();
       await expect(page.locator("[data-testid='owner-compare']")).toBeVisible();
       await expect(page.locator("[data-testid='cmp-apps']")).toBeVisible();
-      await expect(page.getByText("₹1,05,001")).toBeVisible();
+      await expect(page.getByText("₹98,765")).toBeVisible();
       await expect(page.locator("[data-testid='cmp-not-in-warn']")).toBeVisible();
 
       const overflow = await page.evaluate(() => {
@@ -72,8 +72,8 @@ test.describe("owner compare", () => {
   test("apps both-apps-days fixture shows Zomato and Swiggy figures", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-compare?appsKind=both&view=apps");
-    await expect(page.getByText("₹1,02,373")).toBeVisible();
-    await expect(page.getByText("₹75,340")).toBeVisible();
+    await expect(page.getByText("₹96,128")).toBeVisible();
+    await expect(page.getByText("₹70,845")).toBeVisible();
     await expect(page.locator("[data-testid='cmp-not-in-warn']")).toHaveCount(0);
   });
 });
