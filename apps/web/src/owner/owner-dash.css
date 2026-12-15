@@ -1270,7 +1270,7 @@
 
 .owner-dash .filter-custom {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
   margin: 8px 0 4px;
 }
@@ -1282,7 +1282,25 @@
   font-weight: 600;
   color: #2d4543;
 }
+.owner-dash .filter-custom-note {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #9a3412;
+}
+.owner-dash .filter-custom .filter-apply {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.owner-dash .filter-custom .filter-apply:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
 .owner-dash .filter-custom input {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
   font:
     500 13px Figtree,
     system-ui,
@@ -2876,5 +2894,61 @@
   .owner-dash .po-brow[data-bank-row="zomato"] .c,
   .owner-dash .po-brow[data-bank-row="swiggy"] .c {
     grid-area: c;
+  }
+}
+
+/* Card titles up to 1000 px: never an ellipsis, and never smaller than 12 px. The info button only
+   pushes away the first line. Every title area is the same height in a row, so the figures in a row
+   stay level: two lines from 401 to 1000 px, three lines at 400 px and under (where a title may take
+   three lines). A card with the "estimate" tag gets a third line where it cannot fit on line two. */
+@media (max-width: 1000px) {
+  .owner-dash .card .t,
+  .owner-dash .g6 .card .t,
+  .owner-dash.dc-page .card .t {
+    display: block;
+    padding-right: 0;
+    height: 2.7em;
+    overflow: hidden;
+    -webkit-line-clamp: unset;
+    line-clamp: unset;
+    font-size: 12px;
+    overflow-wrap: break-word;
+  }
+  .owner-dash .card .t::before {
+    content: "";
+    float: right;
+    width: 22px;
+    height: 1.35em;
+  }
+  .owner-dash .card .tl-est {
+    line-height: 1.3;
+  }
+}
+@media (min-width: 401px) and (max-width: 1000px) {
+  .owner-dash .g3 > .card,
+  .owner-dash .g4 > .card,
+  .owner-dash .g5 > .card,
+  .owner-dash .g6 > .card {
+    container-type: inline-size;
+  }
+  @container (max-width: 165px) {
+    .owner-dash .g3:has(.tl-est) .card .t,
+    .owner-dash .g4:has(.tl-est) .card .t,
+    .owner-dash .g5:has(.tl-est) .card .t,
+    .owner-dash .g6:has(.tl-est) .card .t {
+      height: 4.05em;
+    }
+  }
+}
+@media (min-width: 701px) and (max-width: 1000px) {
+  .owner-dash .card .t::before {
+    width: 28px;
+  }
+}
+@media (max-width: 400px) {
+  .owner-dash .card .t,
+  .owner-dash .g6 .card .t,
+  .owner-dash.dc-page .card .t {
+    height: 4.05em;
   }
 }

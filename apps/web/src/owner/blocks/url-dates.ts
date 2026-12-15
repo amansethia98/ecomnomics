@@ -64,3 +64,49 @@ export function lastMonthParams(current: URLSearchParams): URLSearchParams {
   next.set("preset", "last_month");
   return next;
 }
+
+/** What a page tells the frame about its filters, so the address and every nav link can carry them. */
+export type CarriedFilters = {
+  preset: OwnerDatePreset;
+  custom?: { from: string; toInclusive: string } | undefined;
+  platform?: string | undefined;
+  compare?: "on" | "off" | undefined;
+};
+
+/**
+ * The address with a page's filters written into it: preset always, from and to for Custom,
+ * platform when it is one app, compare when it is off. Other keys (readonly, outlet…) stay.
+ */
+export function withFilters(current: URLSearchParams, filters: CarriedFilters): URLSearchParams {
+  const next = new URLSearchParams(current);
+  for (const key of URL_DATE_KEYS) next.delete(key);
+  next.set("preset", filters.preset);
+  if (filters.preset === "custom" && filters.custom) {
+    next.set("from", filters.custom.from);
+    next.set("to", filters.custom.toInclusive);
+  }
+  if (filters.platform === "zomato" || filters.platform === "swiggy") {
+    next.set("platform", filters.platform);
+  }
+  if (filters.compare === "off") next.set("compare", "off");
+  return next;
+}
+
+/** Just the date and app keys of an address (what every nav link carries along). */
+export function carriedParams(params: URLSearchParams): URLSearchParams {
+  const carried = new URLSearchParams();
+  for (const key of URL_DATE_KEYS) {
+    const value = params.get(key);
+    if (value !== null) carried.set(key, value);
+  }
+  return carried;
+}
+
+/** "?readonly=1&preset=…&from=…" for a nav link: the read-only flag plus the carried dates and app. */
+export function carriedSearch(params: URLSearchParams, readOnly: boolean): string {
+  const next = new URLSearchParams();
+  if (readOnly) next.set("readonly", "1");
+  for (const [key, value] of carriedParams(params)) next.set(key, value);
+  const text = next.toString();
+  return text ? "?" + text : "";
+}

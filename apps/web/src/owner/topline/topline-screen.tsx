@@ -16,11 +16,12 @@ import {
 } from "@rakazo/contracts";
 import { assembleTopline } from "@rakazo/db/topline-assemble";
 import type { ReactNode } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChipsRow } from "../blocks/chips-row";
 import { DataCallout } from "../blocks/data-callout";
-import { Segmented } from "../blocks/filter-bar";
+import { useReportFilters } from "../blocks/filter-carry";
 import { OutletPicker } from "../blocks/outlet-picker";
+import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
 import { InfoTooltip } from "../overview/info-tooltip";
 import { OverviewChart } from "../overview/overview-chart";
@@ -54,17 +55,6 @@ import type { ToplineFixtureOptions } from "./topline-fixture";
 import { toplineFixtureInput } from "./topline-fixture";
 import { fillMissingDays, missingDaysText } from "./topline-missing-days";
 
-const PRESETS: OwnerDatePreset[] = [
-  "latest_day",
-  "last_7",
-  "last_30",
-  "last_week",
-  "last_month",
-  "this_month",
-  "last_90",
-  "custom",
-];
-
 /** Same breakpoint as the CSS: at or under 700px the card grids have two columns. */
 const NARROW_PX = 700;
 
@@ -89,15 +79,6 @@ const NOTE_NAMES: Partial<Record<ToplineCardKey, string>> = {
 
 export type ToplineLiveQuery = OverviewLiveQuery;
 export type ToplineLiveState = OverviewLiveState;
-
-function presetDates(
-  preset: OwnerDatePreset,
-  asOf: string,
-  custom?: { from: string; toInclusive: string },
-): string {
-  if (preset === "custom" && !custom) return "Pick start and end";
-  return comparisonRange({ preset, asOf, compare: "off", custom }).currentLabel;
-}
 
 function isNarrow(): boolean {
   return typeof window !== "undefined" && window.innerWidth <= NARROW_PX;
@@ -172,13 +153,11 @@ export function ToplineScreen({
   const [custom, setCustom] = useState<{ from: string; toInclusive: string } | undefined>(
     initial?.custom,
   );
-  const [customDraft, setCustomDraft] = useState({ from: "", toInclusive: "" });
-  const [pickingCustom, setPickingCustom] = useState(false);
   const [compare, setCompare] = useState<"on" | "off">(initial?.compare ?? compareDefault);
   const [platform, setPlatform] = useState<OverviewPlatformFilter>(initial?.platform ?? "all");
+  useReportFilters({ preset, custom, platform, compare });
   const [outletIds, setOutletIds] = useState<string[] | null>(null);
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const filtersBtnRef = useRef<HTMLButtonElement>(null);
   const [outletPickerOpen, setOutletPickerOpen] = useState(false);
   const [grain, setGrain] = useState<TrendGrain>("day");
   const [metric, setMetric] = useState<TrendMetric>("sales");
@@ -210,42 +189,18 @@ export function ToplineScreen({
     });
   }, [onQuery, preset, custom, compare, platform, outletIds, grain]);
 
-  const applyCustom = (from: string, toInclusive: string) => {
-    if (!from || !toInclusive || from > toInclusive) return;
-    setCustom({ from, toInclusive });
-    setPreset("custom");
-    setPickingCustom(false);
-    setFiltersOpen(false);
-  };
-
-  const onPresetClick = (item: OwnerDatePreset) => {
-    if (item === "custom") {
-      setPickingCustom(true);
-      return;
-    }
-    setPreset(item);
-    setPickingCustom(false);
-    setFiltersOpen(false);
-  };
+  const onOpenFilters = useCallback((open: boolean) => {
+    setFiltersOpen(open);
+    if (open) setOutletPickerOpen(false);
+  }, []);
 
   const viewSettled = () => {
     const view = data.gate.settledView;
     if (!view) return;
-    setCustomDraft({ from: view.from, toInclusive: view.toInclusive });
-    applyCustom(view.from, view.toInclusive);
+    setCustom({ from: view.from, toInclusive: view.toInclusive });
+    setPreset("custom");
+    setFiltersOpen(false);
   };
-
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      event.preventDefault();
-      setFiltersOpen(false);
-      filtersBtnRef.current?.focus();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [filtersOpen]);
 
   const apps: ToplineApp[] = data.platforms.map((block) => block.platform);
   const govTotal = data.platforms.reduce((total, block) => total + (block.govPaise ?? 0), 0);
@@ -383,99 +338,26 @@ export function ToplineScreen({
                   if (open) setFiltersOpen(false);
                 }}
               />
-              <div className="filters">
-                <button
-                  type="button"
-                  ref={filtersBtnRef}
-                  className="btn"
-                  data-testid="filters-btn"
-                  aria-expanded={filtersOpen}
-                  aria-controls="topline-filters"
-                  onClick={() => {
-                    setFiltersOpen((open) => {
-                      const next = !open;
-                      if (next) setOutletPickerOpen(false);
-                      return next;
-                    });
-                  }}
-                >
-                  ⚲ Filters
-                </button>
-                {filtersOpen ? (
-                  <div
-                    id="topline-filters"
-                    className="filter-panel"
-                    role="dialog"
-                    aria-label="Filters"
-                  >
-                    {new Set(data.outlets.flatMap((outlet) => outlet.platforms ?? [])).size > 1 ? (
-                      <Segmented
-                        label="Platform"
-                        options={[
-                          { id: "all" as const, label: "All" },
-                          { id: "zomato" as const, label: "Zomato" },
-                          { id: "swiggy" as const, label: "Swiggy" },
-                        ]}
-                        value={platform}
-                        onChange={setPlatform}
-                      />
-                    ) : null}
-                    <h2>Date range</h2>
-                    {PRESETS.map((item) => (
-                      <button
-                        key={item}
-                        type="button"
-                        className="filter-choice"
-                        aria-pressed={
-                          item === "custom" ? preset === "custom" || pickingCustom : preset === item
-                        }
-                        onClick={() => onPresetClick(item)}
-                      >
-                        {OVERVIEW_PRESET_LABELS[item]}
-                        <span className="dates">{presetDates(item, data.asOf, custom)}</span>
-                      </button>
-                    ))}
-                    {pickingCustom ? (
-                      <div className="filter-custom">
-                        <label>
-                          Start
-                          <input
-                            type="date"
-                            aria-label="Custom start date"
-                            value={customDraft.from}
-                            onChange={(event) => {
-                              const next = { ...customDraft, from: event.target.value };
-                              setCustomDraft(next);
-                              applyCustom(next.from, next.toInclusive);
-                            }}
-                          />
-                        </label>
-                        <label>
-                          End
-                          <input
-                            type="date"
-                            aria-label="Custom end date"
-                            value={customDraft.toInclusive}
-                            onChange={(event) => {
-                              const next = { ...customDraft, toInclusive: event.target.value };
-                              setCustomDraft(next);
-                              applyCustom(next.from, next.toInclusive);
-                            }}
-                          />
-                        </label>
-                      </div>
-                    ) : null}
-                    <label className="filter-toggle">
-                      <input
-                        type="checkbox"
-                        checked={compare === "on"}
-                        onChange={(event) => setCompare(event.target.checked ? "on" : "off")}
-                      />{" "}
-                      Compare with last period
-                    </label>
-                  </div>
-                ) : null}
-              </div>
+              <OwnerFilters
+                id="topline-filters"
+                asOf={data.asOf}
+                showPlatform={
+                  new Set(data.outlets.flatMap((outlet) => outlet.platforms ?? [])).size > 1
+                }
+                preset={preset}
+                custom={custom}
+                compare={compare}
+                platform={platform}
+                open={filtersOpen}
+                onOpenChange={onOpenFilters}
+                onPreset={setPreset}
+                onCustom={(next) => {
+                  setCustom(next);
+                  setPreset("custom");
+                }}
+                onCompare={setCompare}
+                onPlatform={setPlatform}
+              />
             </OwnerPageHeader>
             <ChipsRow
               apps={dataApps}
