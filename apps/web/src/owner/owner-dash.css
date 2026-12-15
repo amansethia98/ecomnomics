@@ -3270,6 +3270,15 @@
   color: #47605d;
   margin-left: 6px;
 }
+@media (max-width: 700px) {
+  .owner-dash .cmp-seg {
+    display: flex;
+    width: 100%;
+  }
+  .owner-dash .cmp-seg button {
+    flex: 1;
+  }
+}
 .owner-dash .cmp-card {
   margin-top: 18px;
 }
@@ -3551,17 +3560,26 @@
   color: #47605d;
 }
 .owner-dash .cmp-restated {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-left: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  vertical-align: middle;
+  cursor: help;
+  position: relative;
+}
+.owner-dash .cmp-restated::after {
+  content: "";
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: #0a7a72;
-  vertical-align: middle;
-  font-size: 0;
-  line-height: 0;
-  color: transparent;
-  overflow: hidden;
 }
 .owner-dash .cmp-sec td {
   padding: 20px 0 8px;
@@ -3589,11 +3607,18 @@
   text-align: center;
   vertical-align: middle;
   padding: 0 0 0 14px !important;
+  height: 100%;
 }
 .owner-dash .cmp-mb {
   background: rgba(11, 27, 26, 0.045);
   border-radius: 14px;
   padding: 18px 12px;
+  height: 100%;
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
 }
 .owner-dash .cmp-mb b {
   display: block;

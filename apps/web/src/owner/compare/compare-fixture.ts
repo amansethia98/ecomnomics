@@ -75,21 +75,21 @@ function per100App(
   };
 }
 
-/** Shared per ₹100 figures from handoff §8 (sum to ₹100 each column). */
+/** Made-up per ₹100 figures (sum to ₹100 each column; same shape as the live layout). */
 function fixturePer100(): CompareAppsBlock["per100"] {
   const zomato = per100App("2026-11-16", "2026-11-22", "2026-11-25", {
-    app_charges: [23.33, 23.13],
-    discounts_paid: [17.69, 18.38],
-    ads: [14.63, 12.89],
-    refunds_other: [-0.16, -0.36],
-    paid_to_you: [44.52, 45.96],
+    app_charges: [24.1, 23.9],
+    discounts_paid: [16.8, 17.5],
+    ads: [15.2, 13.4],
+    refunds_other: [-0.25, -0.4],
+    paid_to_you: [44.15, 45.6],
   });
   const swiggy = per100App("2026-11-15", "2026-11-21", "2026-11-24", {
-    app_charges: [23.38, 24.05],
-    discounts_paid: [26.74, 24.61],
-    ads: [13.61, 9.02],
-    refunds_other: [0.29, 0.58],
-    paid_to_you: [35.98, 41.74],
+    app_charges: [22.5, 23.2],
+    discounts_paid: [27.1, 25.0],
+    ads: [12.4, 8.9],
+    refunds_other: [0.4, 0.7],
+    paid_to_you: [37.6, 42.2],
   });
   return {
     zomato,
@@ -142,29 +142,29 @@ function buildDayRows(
   });
 }
 
-/** Live case: Zomato filled, Swiggy not_in_yet for day rows (handoff §8). */
+/** Live case: Zomato filled, Swiggy not_in_yet for day rows (made-up; ratios match the layout). */
 function liveDayNums(): Record<string, MetricNums> {
   return {
-    sales: { z: [10_500_100, 8_342_600], s: [null, null], sAbsent: "not_in_yet" },
-    orders: { z: [195, 171], s: [null, null], sAbsent: "not_in_yet" },
-    aov: { z: [53_800, 48_800], s: [null, null], sAbsent: "not_in_yet" },
-    discount_per_order: { z: [15_300, 11_600], s: [null, null], sAbsent: "not_in_yet" },
-    new_customer_orders: { z: [93, 87], s: [null, null], sAbsent: "not_in_yet" },
-    prep_time: { z: [11.0, 7.8], s: [null, null], sAbsent: "not_in_yet" },
-    complaints: { z: [5, 1], s: [null, null], sAbsent: "not_in_yet" },
-    repeat_customer_orders: { z: [80, 70], s: [null, null], sAbsent: "not_in_yet" },
-    lapsed_dormant_orders: { z: [12, 10], s: [null, null], sAbsent: "not_in_yet" },
-    impressions: { z: [12_400, 11_000], s: [null, null], sAbsent: "not_in_yet" },
-    menu_opens: { z: [3_200, 2_900], s: [null, null], sAbsent: "not_in_yet" },
-    cart_builds: { z: [890, 800], s: [null, null], sAbsent: "not_in_yet" },
-    rated_orders: { z: [140, 130], s: [null, null], sAbsent: "not_in_yet" },
-    poor_rated_orders: { z: [8, 6], s: [null, null], sAbsent: "not_in_yet" },
-    late_10_min: { z: [11, 9], s: [null, null], sAbsent: "not_in_yet" },
-    ads_orders: { z: [22, 18], s: [null, null], sAbsent: "not_in_yet" },
-    ads_sales: { z: [1_200_000, 980_000], s: [null, null], sAbsent: "not_in_yet" },
-    rating: { z: [4.32, 4.28], s: [null, null], sAbsent: "not_given" },
-    lunch_orders: { z: [70, 65], s: [null, null], sAbsent: "not_given" },
-    dinner_orders: { z: [90, 80], s: [null, null], sAbsent: "not_given" },
+    sales: { z: [9_876_500, 7_844_700], s: [null, null], sAbsent: "not_in_yet" },
+    orders: { z: [184, 161], s: [null, null], sAbsent: "not_in_yet" },
+    aov: { z: [53_700, 48_700], s: [null, null], sAbsent: "not_in_yet" },
+    discount_per_order: { z: [14_800, 11_200], s: [null, null], sAbsent: "not_in_yet" },
+    new_customer_orders: { z: [88, 82], s: [null, null], sAbsent: "not_in_yet" },
+    prep_time: { z: [10.5, 7.4], s: [null, null], sAbsent: "not_in_yet" },
+    complaints: { z: [4, 1], s: [null, null], sAbsent: "not_in_yet" },
+    repeat_customer_orders: { z: [76, 66], s: [null, null], sAbsent: "not_in_yet" },
+    lapsed_dormant_orders: { z: [11, 9], s: [null, null], sAbsent: "not_in_yet" },
+    impressions: { z: [11_700, 10_400], s: [null, null], sAbsent: "not_in_yet" },
+    menu_opens: { z: [3_010, 2_730], s: [null, null], sAbsent: "not_in_yet" },
+    cart_builds: { z: [840, 750], s: [null, null], sAbsent: "not_in_yet" },
+    rated_orders: { z: [132, 122], s: [null, null], sAbsent: "not_in_yet" },
+    poor_rated_orders: { z: [7, 5], s: [null, null], sAbsent: "not_in_yet" },
+    late_10_min: { z: [10, 8], s: [null, null], sAbsent: "not_in_yet" },
+    ads_orders: { z: [21, 17], s: [null, null], sAbsent: "not_in_yet" },
+    ads_sales: { z: [1_130_000, 920_000], s: [null, null], sAbsent: "not_in_yet" },
+    rating: { z: [4.31, 4.27], s: [null, null], sAbsent: "not_given" },
+    lunch_orders: { z: [66, 61], s: [null, null], sAbsent: "not_given" },
+    dinner_orders: { z: [85, 75], s: [null, null], sAbsent: "not_given" },
     cancelled_by_you: {
       z: [null, null],
       zAbsent: "not_given",
@@ -174,29 +174,29 @@ function liveDayNums(): Record<string, MetricNums> {
   };
 }
 
-/** Both apps on 25 Nov – 1 Dec. */
+/** Both apps on 25 Nov – 1 Dec (made-up figures; same relationships). */
 function bothDayNums(): Record<string, MetricNums> {
   return {
-    sales: { z: [10_237_300, 9_821_900], s: [7_534_000, 7_590_800] },
-    orders: { z: [207, 193], s: [156, 169] },
-    aov: { z: [49_500, 50_900], s: [48_300, 44_900] },
-    discount_per_order: { z: [11_600, 11_700], s: [19_200, 17_200] },
-    new_customer_orders: { z: [111, 85], s: [45, 65] },
-    prep_time: { z: [7.4, 8.7], s: [8.6, 10.0] },
+    sales: { z: [9_612_800, 9_221_400], s: [7_084_500, 7_138_200] },
+    orders: { z: [194, 181], s: [147, 159] },
+    aov: { z: [49_500, 50_900], s: [48_200, 44_900] },
+    discount_per_order: { z: [11_200, 11_300], s: [18_400, 16_500] },
+    new_customer_orders: { z: [104, 80], s: [42, 61] },
+    prep_time: { z: [7.2, 8.5], s: [8.4, 9.8] },
     complaints: { z: [3, 1], s: [0, 4] },
-    repeat_customer_orders: { z: [88, 90], s: [70, 75] },
-    lapsed_dormant_orders: { z: [14, 12], s: [9, 11] },
-    impressions: { z: [11_800, 11_200], s: [9_400, 9_100] },
-    menu_opens: { z: [3_050, 2_800], s: [2_400, 2_200] },
-    cart_builds: { z: [860, 820], s: [610, 580] },
-    rated_orders: { z: [150, 140], s: [110, 100] },
-    poor_rated_orders: { z: [7, 5], s: [4, 6] },
-    late_10_min: { z: [9, 11], s: [12, 14] },
-    ads_orders: { z: [20, 18], s: [15, 12] },
-    ads_sales: { z: [1_100_000, 1_000_000], s: [720_000, 680_000] },
-    rating: { z: [4.35, 4.3], s: [null, null], sAbsent: "not_given" },
-    lunch_orders: { z: [75, 70], s: [null, null], sAbsent: "not_given" },
-    dinner_orders: { z: [95, 88], s: [null, null], sAbsent: "not_given" },
+    repeat_customer_orders: { z: [83, 85], s: [66, 71] },
+    lapsed_dormant_orders: { z: [13, 11], s: [8, 10] },
+    impressions: { z: [11_100, 10_500], s: [8_850, 8_560] },
+    menu_opens: { z: [2_870, 2_630], s: [2_260, 2_070] },
+    cart_builds: { z: [810, 770], s: [570, 545] },
+    rated_orders: { z: [141, 132], s: [103, 94] },
+    poor_rated_orders: { z: [6, 5], s: [4, 5] },
+    late_10_min: { z: [8, 10], s: [11, 13] },
+    ads_orders: { z: [19, 17], s: [14, 11] },
+    ads_sales: { z: [1_035_000, 940_000], s: [680_000, 640_000] },
+    rating: { z: [4.34, 4.29], s: [null, null], sAbsent: "not_given" },
+    lunch_orders: { z: [71, 66], s: [null, null], sAbsent: "not_given" },
+    dinner_orders: { z: [89, 83], s: [null, null], sAbsent: "not_given" },
     cancelled_by_you: { z: [null, null], zAbsent: "not_given", s: [3, 5] },
   };
 }
@@ -251,6 +251,7 @@ function buildAppsBlock(
       apps,
       sharedDays: [],
       missingDays: [],
+      missingApp: null,
       rangeFrom: RANGE_LIVE.from,
       rangeToInclusive: RANGE_LIVE.to,
       compareFrom: COMPARE_LIVE.from,
@@ -276,6 +277,7 @@ function buildAppsBlock(
         "2026-12-13",
       ],
       missingDays: [],
+      missingApp: null,
       rangeFrom: RANGE_LIVE.from,
       rangeToInclusive: RANGE_LIVE.to,
       compareFrom: options.noEarlier ? null : COMPARE_LIVE.from,
@@ -301,6 +303,7 @@ function buildAppsBlock(
         "2026-12-01",
       ],
       missingDays: [],
+      missingApp: null,
       rangeFrom: RANGE_BOTH.from,
       rangeToInclusive: RANGE_BOTH.to,
       compareFrom: options.noEarlier ? null : COMPARE_BOTH.from,
@@ -330,6 +333,7 @@ function buildAppsBlock(
         "2026-12-13",
       ].filter((d) => d !== "2026-12-09"),
       missingDays: ["2026-12-09"],
+      missingApp: "swiggy",
       rangeFrom: RANGE_LIVE.from,
       rangeToInclusive: RANGE_LIVE.to,
       compareFrom: COMPARE_LIVE.from,
@@ -348,6 +352,7 @@ function buildAppsBlock(
     apps,
     sharedDays: [],
     missingDays: [],
+    missingApp: null,
     rangeFrom: RANGE_LIVE.from,
     rangeToInclusive: RANGE_LIVE.to,
     compareFrom: options.noEarlier ? null : COMPARE_LIVE.from,
@@ -385,13 +390,13 @@ function buildOutletRow(
   apps: Array<"zomato" | "swiggy">,
 ): CompareOutletRow {
   const scale = 1 + (index % 5) * 0.08;
-  const salesZ = Math.round(10_500_100 * scale * (0.55 + (index % 3) * 0.05));
+  const salesZ = Math.round(9_876_500 * scale * (0.55 + (index % 3) * 0.05));
   const salesS =
     appsKind === "live" || appsKind === "partial"
       ? null
-      : Math.round(7_534_000 * scale * (0.45 + (index % 4) * 0.04));
-  const ordersZ = Math.round(195 * scale);
-  const ordersS = salesS == null ? null : Math.round(156 * scale);
+      : Math.round(7_084_500 * scale * (0.45 + (index % 4) * 0.04));
+  const ordersZ = Math.round(184 * scale);
+  const ordersS = salesS == null ? null : Math.round(147 * scale);
   const salesTotal =
     (salesZ ?? 0) + (salesS ?? 0) || (salesZ == null && salesS == null ? null : (salesZ ?? salesS));
   const ordersTotal =
@@ -412,7 +417,7 @@ function buildOutletRow(
   return {
     id: `outlet-${index + 1}`,
     name: `Outlet ${index + 1}`,
-    area: index === 0 && total === 1 ? "Salt Lake" : `Area ${index + 1}`,
+    area: index === 0 && total === 1 ? "Harbor Creek" : `Area ${index + 1}`,
     color: colors[index % colors.length],
     linked: apps,
     tag,
@@ -634,7 +639,7 @@ function patchPlatforms(
 
 /**
  * Made-up CompareData for the fixture page and unit tests. Outlet names are "Outlet N" only.
- * The 1-outlet live-like case matches handoff §8 numbers for e2e checks.
+ * Figures are invented; ratios match the live layout so change pills still read correctly.
  */
 export function compareFixture(options: CompareFixtureOptions = {}): CompareData {
   const outletCount = Math.max(1, options.outlets ?? 1);
@@ -649,7 +654,7 @@ export function compareFixture(options: CompareFixtureOptions = {}): CompareData
   const outlets = overview.outlets.map((outlet, index) => ({
     ...outlet,
     name: `Outlet ${index + 1}`,
-    area: index === 0 && outletCount === 1 ? "Salt Lake" : (outlet.area ?? `Area ${index + 1}`),
+    area: index === 0 && outletCount === 1 ? "Harbor Creek" : (outlet.area ?? `Area ${index + 1}`),
   }));
   const platforms = patchPlatforms(overview.platforms, apps, appsKind);
   const appsBlock = buildAppsBlock(options, apps);

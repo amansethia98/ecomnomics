@@ -216,6 +216,14 @@ describe("assembleCompare", () => {
     expect(row(late, "sales").swiggy.absent).toBe("not_in_yet");
     expect(row(late, "sales").zomato.value).toBeGreaterThan(0);
     expect(row(late, "sales").swiggy.value).toBeNull();
+    // Leading app compares its own 7 days, not the lagging app's shorter overlap.
+    expect(late.appsBlock.partialCompare).toBe(false);
+    expect(row(late, "orders").zomato.value).toBe(70);
+    expect(row(late, "orders").zomato.previous).toBe(70);
+    expect(late.platforms.length).toBe(2);
+    expect(
+      late.platforms.some((p) => p.platform === "swiggy" && p.lastDaily === "2026-12-01"),
+    ).toBe(true);
   });
 
   it("uses like-for-like shared days when one Swiggy day is missing, and flags partial", () => {
@@ -471,7 +479,7 @@ describe("assembleCompare", () => {
     expect(z?.paidOn).toBe("2026-11-25");
     const sum = COMPARE_PER100_KEYS.reduce((total, key) => total + (z?.cells[key]?.value ?? 0), 0);
     expect(sum).toBeCloseTo(100, 5);
-    expect(z?.cells.refunds_other.previous).toBeNull();
+    expect(z?.cells.refunds_other.previous).not.toBeNull();
     expect(z?.cells.app_charges.previous).not.toBeNull();
     const s = data.appsBlock.per100.swiggy;
     const sSum = COMPARE_PER100_KEYS.reduce((total, key) => total + (s?.cells[key]?.value ?? 0), 0);

@@ -78,28 +78,28 @@ afterEach(() => {
 });
 
 it("formats paise with Indian grouping and never shows null as ₹0", () => {
-  expect(formatComparePaise(10_500_100)).toBe("₹1,05,001");
+  expect(formatComparePaise(9_876_500)).toBe("₹98,765");
   expect(formatComparePaise(0)).toBe("₹0");
   expect(formatComparePaise(null)).toBe("—");
-  expect(formatCompareMinutes(11)).toBe("11.0 min");
+  expect(formatCompareMinutes(10.5)).toBe("10.5 min");
   expect(formatCompareRating(4.321)).toBe("4.32");
-  expect(formatComparePer100(23.33)).toBe("₹23.33");
-  expect(formatComparePer100(-0.16)).toBe("−₹0.16");
-  expect(formatWasLine(8_342_600, "paise")).toBe("was ₹83,426");
+  expect(formatComparePer100(24.1)).toBe("₹24.10");
+  expect(formatComparePer100(-0.25)).toBe("−₹0.25");
+  expect(formatWasLine(7_844_700, "paise")).toBe("was ₹78,447");
   expect(notGivenByLabel("swiggy")).toBe("Not given by Swiggy");
   expect(formatAbsentLabel("not_given", "swiggy")).toBe("Not given by Swiggy");
 });
 
 it("builds change pills with tone and skips % when previous is missing", () => {
-  const up = formatCompareChangePill({ value: 10_500_100, previous: 8_342_600 }, true);
+  const up = formatCompareChangePill({ value: 9_876_500, previous: 7_844_700 }, true);
   expect(up?.text).toContain("+25.9%");
   expect(up?.tone).toBe("good");
-  const badDiscount = formatCompareChangePill({ value: 15_300, previous: 11_600 }, false);
+  const badDiscount = formatCompareChangePill({ value: 14_800, previous: 11_200 }, false);
   expect(badDiscount?.tone).toBe("bad");
   expect(formatCompareChangePill({ value: 5, previous: null }, true)).toBeNull();
   expect(formatCompareChangePill({ value: 5, previous: 1 }, null)).toBeNull();
-  const per100 = formatPer100ChangePill({ value: 44.52, previous: 45.96 }, true);
-  expect(per100?.text).toContain("₹1.44");
+  const per100 = formatPer100ChangePill({ value: 44.15, previous: 45.6 }, true);
+  expect(per100?.text).toContain("₹1.45");
   expect(per100?.tone).toBe("bad");
 });
 
@@ -120,11 +120,11 @@ it("shows the live-like Apps fixture with Zomato figures and Swiggy Not in yet",
   const host = render(<CompareFixtureScreen fixture={{ outlets: 1, appsKind: "live" }} />);
   const text = host.textContent ?? "";
   expect(host.querySelector("[data-testid='owner-compare']")).not.toBeNull();
-  expect(text).toContain("₹1,05,001");
+  expect(text).toContain("₹98,765");
   expect(text).toContain("+25.9%");
   expect(text).toContain("Not in yet");
   expect(text).toContain("PER ₹100 OF SALES");
-  expect(text).toContain("₹23.33");
+  expect(text).toContain("₹24.10");
   expect(text).toContain("Menu health");
   expect(text).toContain("Not given");
   expect(host.querySelector("[data-testid='cmp-not-in-warn']")).not.toBeNull();
@@ -183,7 +183,9 @@ it("marks a restated cell with an updated dot", () => {
   const host = render(
     <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both", restated: true }} />,
   );
-  expect(host.querySelector(".cmp-restated")?.getAttribute("title")).toBe("Numbers restated");
+  expect(host.querySelector(".cmp-restated")?.getAttribute("title")).toBe(
+    "Updated: figures for this period were restated",
+  );
 });
 
 it("never paints missing as ₹0 on one-app-only extras", () => {

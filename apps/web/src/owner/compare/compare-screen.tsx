@@ -9,6 +9,7 @@ import type {
   OwnerDatePreset,
 } from "@rakazo/contracts";
 import {
+  addIsoDays,
   COMPARE_APPS_EXTRA_DEFS,
   COMPARE_APPS_FIXED_DEFS,
   COMPARE_MENU_DEFS,
@@ -17,7 +18,7 @@ import {
   comparisonRange,
   formatOwnerDateRange,
 } from "@rakazo/contracts";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
@@ -112,6 +113,41 @@ function rangeLabelAlways(from: string, to: string): string {
   return formatOwnerDateRange(from, to, "always");
 }
 
+/** Collapse consecutive ISO days into "9 Dec" / "9 – 11 Dec" runs for the missing-days line. */
+function formatCollapsedDays(days: readonly string[]): string {
+  if (days.length === 0) return "";
+  const sorted = [...days].sort();
+  const runs: Array<{ from: string; to: string }> = [];
+  for (const day of sorted) {
+    const last = runs.at(-1);
+    if (last && addIsoDays(last.to, 1) === day) {
+      last.to = day;
+      continue;
+    }
+    runs.push({ from: day, to: day });
+  }
+  return runs
+    .map((run) =>
+      run.from === run.to ? dayLabel(run.from) : formatOwnerDateRange(run.from, run.to, "never"),
+    )
+    .join(", ");
+}
+
+function RestatedDot({ label }: { label: string }) {
+  return (
+    <button
+      type="button"
+      className="cmp-restated"
+      aria-label={label}
+      title={label}
+      onClick={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    />
+  );
+}
+
 function CellFace({
   cell,
   unit,
@@ -150,16 +186,13 @@ function CellFace({
     ? formatPer100ChangePill(cell, higherIsBetter)
     : formatCompareChangePill(cell, higherIsBetter);
   const was = formatWasLine(cell.previous, unit === "per100" ? "per100" : unit);
+  const restatedLabel = "Updated: figures for this period were restated";
   return (
     <div className={`cmp-cell${narrow ? " cmp-cell-stack" : ""}`}>
       <div className="cmp-v">
         <b>
           {formatCompareValue(cell.value, unit === "per100" ? "per100" : unit)}
-          {cell.restated ? (
-            <span className="cmp-restated" title="Numbers restated">
-              ·
-            </span>
-          ) : null}
+          {cell.restated ? <RestatedDot label={restatedLabel} /> : null}
         </b>
         {pill ? <span className={`cmp-chg ${pill.tone}`}>{pill.text}</span> : null}
       </div>
@@ -190,14 +223,36 @@ function AddMetricPanel({
   onReset: () => void;
   onDone: () => void;
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
   const groups = view === "apps" ? COMPARE_APPS_EXTRA_GROUPS : COMPARE_OUTLETS_EXTRA_GROUPS;
   const lead =
     view === "apps"
       ? "Sales, orders, avg order value, discount per order, new-customer orders, prep time and complaints are always shown."
       : "Sales, orders, avg order value, prep time, rating and apps are always shown.";
   const selectedSet = new Set(selected);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onDone();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onDone]);
+
+  const closeWithoutJump = () => {
+    const x = window.scrollX;
+    const y = window.scrollY;
+    onDone();
+    requestAnimationFrame(() => {
+      window.scrollTo(x, y);
+    });
+  };
+
   return (
-    <div className="cmp-dd" data-testid="cmp-add-panel">
+    <div className="cmp-dd" data-testid="cmp-add-panel" ref={panelRef}>
       <h3>Add metrics to compare</h3>
       <p className="cmp-lead">{lead}</p>
       <div className="cmp-dd-cols">
@@ -234,7 +289,7 @@ function AddMetricPanel({
         <button type="button" className="cmp-reset" onClick={onReset}>
           Reset to default
         </button>
-        <button type="button" className="cmp-done" onClick={onDone}>
+        <button type="button" className="cmp-done" onClick={closeWithoutJump}>
           Done
         </button>
       </div>
@@ -352,7 +407,7 @@ function MenuHealthCard({ data }: { data: CompareData }) {
     if (score.notGiven || score.value == null) {
       const last =
         score.was != null && score.wasDay
-          ? `${isPct ? `${Math.round(score.was)}%` : score.was} on ${dayLabel(score.wasDay)}`
+          ? `${isPct ? `${Math.round(score.was)}%` : Math.round(score.was)} on ${dayLabel(score.wasDay)}`
           : null;
       return (
         <>
@@ -367,7 +422,7 @@ function MenuHealthCard({ data }: { data: CompareData }) {
         ? "of items, same"
         : "same"
       : score.was != null
-        ? `was ${isPct ? `${Math.round(score.was)}%` : score.was}`
+        ? `was ${isPct ? `${Math.round(score.was)}%` : Math.round(score.was)}`
         : null;
     return (
       <>
@@ -483,8 +538,19 @@ function AppsCard({
   onShowBothApps: () => void;
 }) {
   const block = data.appsBlock;
-  const showApps =
-    platformFilter === "all" ? block.apps : block.apps.filter((app) => app === platformFilter);
+  const connectedApps = data.platforms.map((item) => item.platform);
+  const bothConnected = connectedApps.length >= 2;
+  const columnApps =
+    platformFilter === "all"
+      ? block.apps.length >= 2
+        ? block.apps
+        : bothConnected
+          ? (["zomato", "swiggy"] as const).filter((app) => connectedApps.includes(app))
+          : block.apps
+      : ([platformFilter] as Array<"zomato" | "swiggy">);
+  const showApps = columnApps.filter((app) =>
+    platformFilter === "all" ? true : app === platformFilter,
+  );
   const fixedKeys = COMPARE_APPS_FIXED_DEFS.map((def) => def.key);
   const shownKeys = [...fixedKeys, ...extras.filter((key) => !fixedKeys.includes(key as never))];
   const rows = shownKeys
@@ -494,6 +560,14 @@ function AppsCard({
   const rowspan = notInYetApp && showApps.includes(notInYetApp) ? rows.length : 0;
   const per100Z = block.per100.zomato;
   const per100S = block.per100.swiggy;
+  const addBtnRef = useRef<HTMLButtonElement>(null);
+
+  const closeAdd = () => {
+    onAddOpen(false);
+    requestAnimationFrame(() => {
+      addBtnRef.current?.focus({ preventScroll: true });
+    });
+  };
 
   return (
     <section className="card cmp-card" data-card="apps" data-testid="cmp-apps">
@@ -507,9 +581,10 @@ function AppsCard({
           </h2>
           <div className="cmp-sub">{appsSubtitle(data, block)}</div>
         </div>
-        {data.apps.length >= 2 && platformFilter === "all" ? (
+        {bothConnected ? (
           <div className="cmp-addw">
             <button
+              ref={addBtnRef}
               type="button"
               className={`cmp-addbtn${addOpen ? " on" : ""}`}
               data-testid="cmp-add-metric"
@@ -524,7 +599,7 @@ function AppsCard({
 
       {platformFilter !== "all" ? (
         <div className="cmp-warn cmp-warn-soft">
-          Showing {APP_NAME[platformFilter]} only.{" "}
+          Showing {APP_NAME[platformFilter]} only ·{" "}
           <button type="button" className="cmp-link" onClick={onShowBothApps}>
             Show both apps ›
           </button>
@@ -545,7 +620,7 @@ function AppsCard({
             resetCompareExtras(restaurantId, "apps");
             onExtras([]);
           }}
-          onDone={() => onAddOpen(false)}
+          onDone={closeAdd}
         />
       ) : null}
 
@@ -575,8 +650,9 @@ function AppsCard({
 
       {block.kind === "partial" && block.missingDays.length > 0 ? (
         <div className="cmp-warn">
-          Swiggy didn&apos;t send {block.missingDays.map(dayLabel).join(", ")}, so both apps leave
-          that day out
+          {APP_NAME[block.missingApp ?? "swiggy"]} didn&apos;t send{" "}
+          {formatCollapsedDays(block.missingDays)}, so both apps leave{" "}
+          {block.missingDays.length === 1 ? "that day" : "those days"} out
         </div>
       ) : null}
 
@@ -584,7 +660,7 @@ function AppsCard({
         <p className="cmp-empty-line">
           No orders between {dayLabel(block.rangeFrom)} and {dayLabel(block.rangeToInclusive)}.
         </p>
-      ) : data.apps.length < 2 ? (
+      ) : !bothConnected ? (
         <p className="cmp-empty-line">Connect Swiggy to compare apps</p>
       ) : (
         <div className="cmp-table-wrap">
@@ -612,12 +688,12 @@ function AppsCard({
                   <tr key={row.key} data-row={row.key}>
                     <td className="cmp-lab">
                       {def?.label ?? row.key}
-                      {!narrow && def?.hint ? <small>{def.hint}</small> : null}
                       {def ? (
                         <span className="cmp-i-inline">
                           <InfoTooltip label={def.label}>{def.info}</InfoTooltip>
                         </span>
                       ) : null}
+                      {!narrow && def?.hint ? <small>{def.hint}</small> : null}
                     </td>
                     {showApps.map((app) => {
                       if (notInYetApp === app && rowspan > 0 && index === 0 && block.notInYet) {
@@ -720,7 +796,7 @@ function AppsCard({
           </table>
         </div>
       )}
-      {block.kind !== "empty" && data.apps.length >= 2 ? (
+      {block.kind !== "empty" && bothConnected ? (
         <div className="cmp-foot">
           {data.compareFrom && data.compareToInclusive
             ? `"was" = ${formatOwnerDateRange(data.compareFrom, data.compareToInclusive, "never")} for the day rows, and the week before for the per ₹100 rows. `
@@ -770,6 +846,9 @@ function OutletsCard({
   const [sortDir, setSortDir] = useState<"desc" | "asc">("desc");
   const [showAll, setShowAll] = useState(false);
   const [page, setPage] = useState(0);
+  const [tableOverflows, setTableOverflows] = useState(false);
+  const addBtnRef = useRef<HTMLButtonElement>(null);
+  const tableWrapRef = useRef<HTMLDivElement>(null);
 
   const sorted = useMemo(() => {
     const rows = [...block.rows];
@@ -813,6 +892,29 @@ function OutletsCard({
   const maxSales = Math.max(...sorted.map((row) => row.sales.value ?? 0), 1);
   const barRows = sorted.slice(0, 10);
 
+  useLayoutEffect(() => {
+    const wrap = tableWrapRef.current;
+    if (!wrap) {
+      setTableOverflows(false);
+      return;
+    }
+    const measure = () => {
+      setTableOverflows(wrap.scrollWidth > wrap.clientWidth + 1);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [extraCols.length, visible.length, narrow]);
+
+  const closeAdd = () => {
+    onAddOpen(false);
+    requestAnimationFrame(() => {
+      addBtnRef.current?.focus({ preventScroll: true });
+    });
+  };
+
   const prepFace = (row: CompareOutletRow) => {
     const z = row.prepTime.zomato.value;
     const s = row.prepTime.swiggy;
@@ -840,6 +942,7 @@ function OutletsCard({
         </div>
         <div className="cmp-addw">
           <button
+            ref={addBtnRef}
             type="button"
             className={`cmp-addbtn${addOpen ? " on" : ""}`}
             data-testid="cmp-add-metric"
@@ -865,7 +968,7 @@ function OutletsCard({
             resetCompareExtras(restaurantId, "outlets");
             onExtras([]);
           }}
-          onDone={() => onAddOpen(false)}
+          onDone={closeAdd}
         />
       ) : null}
 
@@ -935,7 +1038,7 @@ function OutletsCard({
               <div className="cmp-oblock-grid">
                 <div>
                   <span>Sales</span>
-                  <b>{formatCompareValue(row.sales.value, "paise")}</b>
+                  <CellFace cell={row.sales} unit="paise" higherIsBetter app="zomato" narrow />
                 </div>
                 <div>
                   <span>Orders</span>
@@ -998,8 +1101,11 @@ function OutletsCard({
           ) : null}
         </div>
       ) : (
-        <div className={`cmp-table-wrap${extraCols.length >= 3 ? " cmp-scroll-hint" : ""}`}>
-          {extraCols.length >= 3 ? (
+        <div
+          ref={tableWrapRef}
+          className={`cmp-table-wrap${tableOverflows ? " cmp-scroll-hint" : ""}`}
+        >
+          {tableOverflows ? (
             <p className="cmp-scroll-note">
               Scroll sideways inside this card to see every column ›
             </p>
@@ -1069,7 +1175,15 @@ function OutletsCard({
                       {row.tag ? <span className="cmp-tagm">{row.tag}</span> : null}
                     </button>
                   </td>
-                  <td className="cmp-num">{formatCompareValue(row.sales.value, "paise")}</td>
+                  <td>
+                    <CellFace
+                      cell={row.sales}
+                      unit="paise"
+                      higherIsBetter
+                      app="zomato"
+                      narrow={false}
+                    />
+                  </td>
                   <td className="cmp-num">{formatCompareValue(row.orders.value, "count")}</td>
                   <td className="cmp-num">{formatCompareValue(row.aov.value, "paise")}</td>
                   <td className="cmp-num">{prepFace(row)}</td>
@@ -1269,10 +1383,11 @@ export function CompareScreen({
     if (open) setOutletPickerOpen(false);
   }, []);
 
-  const showAppsSwitch = data.apps.length >= 2;
+  // Connected apps (platforms), not the filtered `apps` list — so Zomato-only filter keeps Apps.
+  const showAppsSwitch = data.platforms.length >= 2;
   const effectiveView: CompareView = !showAppsSwitch && view === "apps" ? "outlets" : view;
 
-  const notes = compareNotes(data, effectiveView);
+  const notes = compareNotes(data, effectiveView).slice(0, 6);
   const subtitle = narrow
     ? t`Apps and outlets side by side`
     : t`Zomato and Swiggy side by side, and your outlets`;
@@ -1308,7 +1423,7 @@ export function CompareScreen({
               <OwnerFilters
                 id="compare-filters"
                 asOf={data.asOf}
-                showPlatform={data.apps.length > 1}
+                showPlatform={data.platforms.length > 1}
                 open={filtersOpen}
                 onOpenChange={onOpenFilters}
                 preset={preset}
@@ -1343,7 +1458,14 @@ export function CompareScreen({
             <DataCallout
               apps={apps as AppDataSpan[]}
               showPayoutWeek
-              notes={live ? [data.lagNote, data.note, ...notes] : notes}
+              notes={
+                live
+                  ? [data.lagNote, data.note, ...notes]
+                      .filter((line): line is string => Boolean(line?.trim()))
+                      .filter((line) => !/\bleft out\b/i.test(line))
+                      .slice(0, 6)
+                  : notes
+              }
               reserveLines={6}
             />
 
@@ -1361,6 +1483,7 @@ export function CompareScreen({
                 <button
                   type="button"
                   className={effectiveView === "outlets" ? "on" : undefined}
+                  aria-pressed={effectiveView === "outlets"}
                   onClick={() => switchView("outlets")}
                 >
                   Outlets<small>{data.outletsBlock.rows.length}</small>
@@ -1368,9 +1491,10 @@ export function CompareScreen({
                 <button
                   type="button"
                   className={effectiveView === "apps" ? "on" : undefined}
+                  aria-pressed={effectiveView === "apps"}
                   onClick={() => switchView("apps")}
                 >
-                  Apps<small>{data.apps.length}</small>
+                  Apps<small>{data.platforms.length}</small>
                 </button>
               </div>
             ) : null}

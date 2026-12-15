@@ -453,6 +453,8 @@ export const CompareAppsBlockSchema = z.object({
   sharedDays: z.array(IsoDate),
   /** Days in the chosen range that were left out (missing from one app). */
   missingDays: z.array(IsoDate),
+  /** Which app lacked the missing days (for the yellow line). Null when mixed/unknown. */
+  missingApp: App.nullable().optional(),
   rangeFrom: IsoDate,
   rangeToInclusive: IsoDate,
   compareFrom: IsoDate.nullable(),
