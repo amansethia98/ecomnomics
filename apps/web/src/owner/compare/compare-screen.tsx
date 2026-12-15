@@ -113,6 +113,29 @@ function rangeLabelAlways(from: string, to: string): string {
   return formatOwnerDateRange(from, to, "always");
 }
 
+/** City under the outlet name; fall back to area only when city is empty. */
+function outletPlace(row: Pick<CompareOutletRow, "city" | "area">): string | null {
+  const city = row.city?.trim();
+  if (city) return city;
+  const area = row.area?.trim();
+  return area || null;
+}
+
+/** Approved outlets subtitle: "<preset> · <range with year> · tap an outlet…". */
+function outletsSubtitle(
+  preset: OwnerDatePreset,
+  rangeFrom: string,
+  rangeToInclusive: string,
+): string {
+  const presetLabel =
+    preset === "last_7"
+      ? "Last 7 days"
+      : preset === "custom"
+        ? "Custom"
+        : OVERVIEW_PRESET_LABELS[preset];
+  return `${presetLabel} · ${rangeLabelAlways(rangeFrom, rangeToInclusive)} · tap an outlet to see every tab for it`;
+}
+
 /** Collapse consecutive ISO days into "9 Dec" / "9 – 11 Dec" runs for the missing-days line. */
 function formatCollapsedDays(days: readonly string[]): string {
   if (days.length === 0) return "";
@@ -904,6 +927,7 @@ function OutletsCard({
   onExtras,
   restaurantId,
   narrow,
+  preset,
   onPickOutlet,
 }: {
   data: CompareData;
@@ -913,6 +937,7 @@ function OutletsCard({
   onExtras: (keys: string[]) => void;
   restaurantId: string;
   narrow: boolean;
+  preset: OwnerDatePreset;
   onPickOutlet: (id: string) => void;
 }) {
   const block = data.outletsBlock;
@@ -1012,7 +1037,7 @@ function OutletsCard({
             </InfoTooltip>
           </h2>
           <div className="cmp-sub">
-            {rangeLabelAlways(block.rangeFrom, block.rangeToInclusive)} · {data.outletLabel}
+            {outletsSubtitle(preset, block.rangeFrom, block.rangeToInclusive)}
           </div>
         </div>
         <div className="cmp-addw">
@@ -1092,192 +1117,76 @@ function OutletsCard({
 
       {narrow ? (
         <div className="cmp-outlet-blocks">
-          {visible.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              className="cmp-oblock"
-              onClick={() => onPickOutlet(row.id)}
-            >
-              <div className="cmp-oname">
-                <b>
-                  <i
-                    className="cmp-odot"
-                    style={{ background: row.color || "var(--owner-accent)" }}
-                  />
-                  {row.name}
-                </b>
-                {row.area ? <small>{row.area}</small> : null}
-                {row.tag ? <span className="cmp-tagm">{row.tag}</span> : null}
-              </div>
-              <div className="cmp-oblock-grid">
-                <div>
-                  <span>Sales</span>
-                  <CellFace cell={row.sales} unit="paise" higherIsBetter app="zomato" narrow />
-                </div>
-                <div>
-                  <span>Orders</span>
-                  <b>{formatCompareValue(row.orders.value, "count")}</b>
-                </div>
-                <div>
-                  <span>Avg order value</span>
-                  <b>{formatCompareValue(row.aov.value, "paise")}</b>
-                </div>
-                <div>
-                  <span>Prep time</span>
-                  <b>{prepFace(row)}</b>
-                </div>
-                <div>
-                  <span>Rating</span>
-                  <b>{formatCompareValue(row.rating.value, "rating")}</b>
-                </div>
-                {extraCols.map((key) => {
-                  const pair = row.extras[key];
-                  const def = APPS_DEF_BY_KEY.get(key);
-                  const unit = def?.unit ?? "count";
-                  const z = pair?.zomato;
-                  const s = pair?.swiggy;
-                  const zText = z ? (z.absent ? "—" : formatCompareValue(z.value, unit)) : "—";
-                  const sText = s ? (s.absent ? "—" : formatCompareValue(s.value, unit)) : "—";
-                  return (
-                    <div key={key}>
-                      <span>{OUTLETS_LABEL[key] ?? key}</span>
-                      <b>
-                        {zText} · {sText}
-                      </b>
-                    </div>
-                  );
-                })}
-                <div>
-                  <span>Apps</span>
-                  <span className="cmp-apps">
-                    {row.appChips.map((chip) => (
-                      <span
-                        key={chip.app}
-                        className={
-                          "cmp-mini " +
-                          (chip.app === "zomato" ? "z" : "s") +
-                          (chip.muted ? " off" : "")
-                        }
-                      >
-                        {APP_NAME[chip.app]}
-                        {chip.until ? ` to ${dayLabel(chip.until)}` : ""}
-                      </span>
-                    ))}
-                  </span>
-                </div>
-              </div>
-            </button>
-          ))}
-          {!showAll && sorted.length > phoneLimit ? (
-            <button type="button" className="cmp-show-all" onClick={() => setShowAll(true)}>
-              Show all ({sorted.length})
-            </button>
-          ) : null}
-        </div>
-      ) : (
-        <div
-          ref={tableWrapRef}
-          className={`cmp-table-wrap${tableOverflows ? " cmp-scroll-hint" : ""}`}
-        >
-          {tableOverflows ? (
-            <p className="cmp-scroll-note">
-              Scroll sideways inside this card to see every column ›
-            </p>
-          ) : null}
-          <table className="cmp-table cmp-ogrid" data-testid="cmp-outlets-table">
-            <thead>
-              <tr>
-                <th>Outlet</th>
-                <th>
-                  <button type="button" className="cmp-th" onClick={() => toggleSort("sales")}>
-                    Sales{sortMark("sales")}
-                  </button>
-                </th>
-                <th>
-                  <button type="button" className="cmp-th" onClick={() => toggleSort("orders")}>
-                    Orders{sortMark("orders")}
-                  </button>
-                </th>
-                <th>
-                  <button type="button" className="cmp-th" onClick={() => toggleSort("aov")}>
-                    Avg order{sortMark("aov")}
-                  </button>
-                </th>
-                <th>
-                  <button type="button" className="cmp-th" onClick={() => toggleSort("prep_time")}>
-                    Prep time<span className="cmp-th2">Zomato · Swiggy</span>
-                    {sortMark("prep_time")}
-                  </button>
-                </th>
-                <th>
-                  <button type="button" className="cmp-th" onClick={() => toggleSort("rating")}>
-                    Rating<span className="cmp-th2">Zomato</span>
-                    {sortMark("rating")}
-                  </button>
-                </th>
-                {extraCols.map((key) => (
-                  <th key={key}>
-                    <button type="button" className="cmp-th" onClick={() => toggleSort(key)}>
-                      {OUTLETS_LABEL[key] ?? key}
-                      <span className="cmp-th2">Zomato · Swiggy</span>
-                      {sortMark(key)}
-                    </button>
-                  </th>
-                ))}
-                <th>Apps</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((row) => (
-                <tr key={row.id}>
-                  <td>
-                    <button
-                      type="button"
-                      className="cmp-oname cmp-rowhit"
-                      onClick={() => onPickOutlet(row.id)}
-                    >
-                      <b>
-                        <i
-                          className="cmp-odot"
-                          style={{ background: row.color || "var(--owner-accent)" }}
-                        />
-                        <span className="cmp-oname-text" title={row.name}>
-                          {row.name}
-                        </span>
-                      </b>
-                      {row.area ? <small>{row.area}</small> : null}
-                      {row.tag ? <span className="cmp-tagm">{row.tag}</span> : null}
-                    </button>
-                  </td>
-                  <td>
-                    <CellFace
-                      cell={row.sales}
-                      unit="paise"
-                      higherIsBetter
-                      app="zomato"
-                      narrow={false}
+          {visible.map((row) => {
+            const place = outletPlace(row);
+            return (
+              <button
+                key={row.id}
+                type="button"
+                className="cmp-oblock"
+                onClick={() => onPickOutlet(row.id)}
+              >
+                <div className="cmp-oname">
+                  <b>
+                    <i
+                      className="cmp-odot"
+                      style={{ background: row.color || "var(--owner-accent)" }}
                     />
-                  </td>
-                  <td className="cmp-num">{formatCompareValue(row.orders.value, "count")}</td>
-                  <td className="cmp-num">{formatCompareValue(row.aov.value, "paise")}</td>
-                  <td className="cmp-num">{prepFace(row)}</td>
-                  <td className="cmp-num">{formatCompareValue(row.rating.value, "rating")}</td>
+                    {row.name}
+                  </b>
+                  {place ? <small>{place}</small> : null}
+                  {row.tag ? <span className="cmp-tagm">{row.tag}</span> : null}
+                </div>
+                <div className="cmp-oblock-grid">
+                  <div>
+                    <span className="cmp-oblock-lab">Sales</span>
+                    <CellFace cell={row.sales} unit="paise" higherIsBetter app="zomato" narrow />
+                  </div>
+                  <div>
+                    <span className="cmp-oblock-lab">Orders</span>
+                    <CellFace cell={row.orders} unit="count" higherIsBetter app="zomato" narrow />
+                  </div>
+                  <div>
+                    <span className="cmp-oblock-lab">Avg order value</span>
+                    <CellFace cell={row.aov} unit="paise" higherIsBetter app="zomato" narrow />
+                  </div>
+                  <div>
+                    <span className="cmp-oblock-lab">
+                      Prep time<small>Zomato · Swiggy</small>
+                    </span>
+                    <div className="cmp-oblock-val">
+                      <b>{prepFace(row)}</b>
+                      <span className="cmp-was">minutes</span>
+                    </div>
+                  </div>
+                  <div>
+                    <span className="cmp-oblock-lab">
+                      Rating<small>Zomato, avg of daily</small>
+                    </span>
+                    <CellFace cell={row.rating} unit="rating" higherIsBetter app="zomato" narrow />
+                  </div>
                   {extraCols.map((key) => {
                     const pair = row.extras[key];
                     const def = APPS_DEF_BY_KEY.get(key);
                     const unit = def?.unit ?? "count";
                     const z = pair?.zomato;
                     const s = pair?.swiggy;
-                    const zText = !z || z.absent ? "—" : formatCompareValue(z.value, unit);
-                    const sText = !s || s.absent ? "—" : formatCompareValue(s.value, unit);
+                    const zText = z ? (z.absent ? "—" : formatCompareValue(z.value, unit)) : "—";
+                    const sText = s ? (s.absent ? "—" : formatCompareValue(s.value, unit)) : "—";
                     return (
-                      <td key={key} className="cmp-num">
-                        {zText} · {sText}
-                      </td>
+                      <div key={key}>
+                        <span className="cmp-oblock-lab">
+                          {OUTLETS_LABEL[key] ?? key}
+                          <small>Zomato · Swiggy</small>
+                        </span>
+                        <b>
+                          {zText} · {sText}
+                        </b>
+                      </div>
                     );
                   })}
-                  <td>
+                  <div>
+                    <span className="cmp-oblock-lab">Apps</span>
                     <span className="cmp-apps">
                       {row.appChips.map((chip) => (
                         <span
@@ -1293,31 +1202,171 @@ function OutletsCard({
                         </span>
                       ))}
                     </span>
-                  </td>
-                </tr>
-              ))}
-              {block.total ? (
-                <tr className="cmp-tot">
-                  <td>All {block.rows.length} outlets</td>
-                  <td className="cmp-num">
-                    {formatCompareValue(block.total.sales.value, "paise")}
-                  </td>
-                  <td className="cmp-num">
-                    {formatCompareValue(block.total.orders.value, "count")}
-                  </td>
-                  <td className="cmp-num">{formatCompareValue(block.total.aov.value, "paise")}</td>
-                  <td className="cmp-num">per outlet</td>
-                  <td className="cmp-num">per outlet</td>
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+          {!showAll && sorted.length > phoneLimit ? (
+            <button type="button" className="cmp-show-all" onClick={() => setShowAll(true)}>
+              Show all ({sorted.length})
+            </button>
+          ) : null}
+        </div>
+      ) : (
+        <>
+          <div
+            ref={tableWrapRef}
+            className={`cmp-table-wrap cmp-outlets-scroll${tableOverflows ? " cmp-scroll-hint" : ""}`}
+          >
+            <table className="cmp-table cmp-ogrid" data-testid="cmp-outlets-table">
+              <thead>
+                <tr>
+                  <th>Outlet</th>
+                  <th>
+                    <button type="button" className="cmp-th" onClick={() => toggleSort("sales")}>
+                      Sales{sortMark("sales")}
+                    </button>
+                  </th>
+                  <th>
+                    <button type="button" className="cmp-th" onClick={() => toggleSort("orders")}>
+                      Orders{sortMark("orders")}
+                    </button>
+                  </th>
+                  <th>
+                    <button type="button" className="cmp-th" onClick={() => toggleSort("aov")}>
+                      Avg order{sortMark("aov")}
+                    </button>
+                  </th>
+                  <th>
+                    <button
+                      type="button"
+                      className="cmp-th"
+                      onClick={() => toggleSort("prep_time")}
+                    >
+                      Prep time<span className="cmp-th2">Zomato · Swiggy</span>
+                      {sortMark("prep_time")}
+                    </button>
+                  </th>
+                  <th>
+                    <button type="button" className="cmp-th" onClick={() => toggleSort("rating")}>
+                      Rating<span className="cmp-th2">Zomato</span>
+                      {sortMark("rating")}
+                    </button>
+                  </th>
                   {extraCols.map((key) => (
-                    <td key={key} className="cmp-num">
-                      —
-                    </td>
+                    <th key={key}>
+                      <button type="button" className="cmp-th" onClick={() => toggleSort(key)}>
+                        {OUTLETS_LABEL[key] ?? key}
+                        <span className="cmp-th2">Zomato · Swiggy</span>
+                        {sortMark(key)}
+                      </button>
+                    </th>
                   ))}
-                  <td />
+                  <th>Apps</th>
                 </tr>
-              ) : null}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {visible.map((row) => {
+                  const place = outletPlace(row);
+                  return (
+                    <tr key={row.id}>
+                      <td>
+                        <button
+                          type="button"
+                          className="cmp-oname cmp-rowhit"
+                          onClick={() => onPickOutlet(row.id)}
+                        >
+                          <b>
+                            <i
+                              className="cmp-odot"
+                              style={{ background: row.color || "var(--owner-accent)" }}
+                            />
+                            <span className="cmp-oname-text" title={row.name}>
+                              {row.name}
+                            </span>
+                          </b>
+                          {place ? <small>{place}</small> : null}
+                          {row.tag ? <span className="cmp-tagm">{row.tag}</span> : null}
+                        </button>
+                      </td>
+                      <td>
+                        <CellFace
+                          cell={row.sales}
+                          unit="paise"
+                          higherIsBetter
+                          app="zomato"
+                          narrow={false}
+                        />
+                      </td>
+                      <td className="cmp-num">{formatCompareValue(row.orders.value, "count")}</td>
+                      <td className="cmp-num">{formatCompareValue(row.aov.value, "paise")}</td>
+                      <td className="cmp-num">{prepFace(row)}</td>
+                      <td className="cmp-num">{formatCompareValue(row.rating.value, "rating")}</td>
+                      {extraCols.map((key) => {
+                        const pair = row.extras[key];
+                        const def = APPS_DEF_BY_KEY.get(key);
+                        const unit = def?.unit ?? "count";
+                        const z = pair?.zomato;
+                        const s = pair?.swiggy;
+                        const zText = !z || z.absent ? "—" : formatCompareValue(z.value, unit);
+                        const sText = !s || s.absent ? "—" : formatCompareValue(s.value, unit);
+                        return (
+                          <td key={key} className="cmp-num">
+                            {zText} · {sText}
+                          </td>
+                        );
+                      })}
+                      <td>
+                        <span className="cmp-apps">
+                          {row.appChips.map((chip) => (
+                            <span
+                              key={chip.app}
+                              className={
+                                "cmp-mini " +
+                                (chip.app === "zomato" ? "z" : "s") +
+                                (chip.muted ? " off" : "")
+                              }
+                            >
+                              {APP_NAME[chip.app]}
+                              {chip.until ? ` to ${dayLabel(chip.until)}` : ""}
+                            </span>
+                          ))}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+                {block.total ? (
+                  <tr className="cmp-tot">
+                    <td>All {block.rows.length} outlets</td>
+                    <td className="cmp-num">
+                      {formatCompareValue(block.total.sales.value, "paise")}
+                    </td>
+                    <td className="cmp-num">
+                      {formatCompareValue(block.total.orders.value, "count")}
+                    </td>
+                    <td className="cmp-num">
+                      {formatCompareValue(block.total.aov.value, "paise")}
+                    </td>
+                    <td className="cmp-num">per outlet</td>
+                    <td className="cmp-num">per outlet</td>
+                    {extraCols.map((key) => (
+                      <td key={key} className="cmp-num">
+                        —
+                      </td>
+                    ))}
+                    <td />
+                  </tr>
+                ) : null}
+              </tbody>
+            </table>
+          </div>
+          {tableOverflows ? (
+            <p className="cmp-scroll-note" data-testid="cmp-outlets-scroll-hint">
+              Scroll sideways inside this card to see every column ›
+            </p>
+          ) : null}
           {!showAll && sorted.length >= 10 ? (
             <button type="button" className="cmp-show-all" onClick={() => setShowAll(true)}>
               Show all ({sorted.length})
@@ -1344,7 +1393,7 @@ function OutletsCard({
               </button>
             </div>
           ) : null}
-        </div>
+        </>
       )}
 
       {block.rows.length === 1 ? (
@@ -1594,6 +1643,7 @@ export function CompareScreen({
                 onExtras={persistExtras}
                 restaurantId={restaurantId}
                 narrow={narrow}
+                preset={preset}
                 onPickOutlet={pickOutlet}
               />
             )}

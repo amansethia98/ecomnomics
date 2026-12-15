@@ -497,6 +497,8 @@ export type CompareOutletAppPair = z.infer<typeof CompareOutletAppPairSchema>;
 export const CompareOutletRowSchema = z.object({
   id: stringId(),
   name: z.string(),
+  /** City under the outlet name; prefer this over area when both exist. */
+  city: z.string().nullable().optional(),
   area: z.string().nullable(),
   color: z.string().optional(),
   linked: z.array(App),

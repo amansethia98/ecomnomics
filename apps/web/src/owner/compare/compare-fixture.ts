@@ -422,7 +422,9 @@ function buildOutletRow(
   return {
     id: `outlet-${index + 1}`,
     name: `Outlet ${index + 1}`,
-    area: index === 0 && total === 1 ? "Harbor Creek" : `Area ${index + 1}`,
+    // City under the name; area left blank so the UI prefers city (made-up only).
+    city: `City ${index + 1}`,
+    area: null,
     color: colors[index % colors.length],
     linked: apps,
     tag,
@@ -659,7 +661,8 @@ export function compareFixture(options: CompareFixtureOptions = {}): CompareData
   const outlets = overview.outlets.map((outlet, index) => ({
     ...outlet,
     name: `Outlet ${index + 1}`,
-    area: index === 0 && outletCount === 1 ? "Harbor Creek" : (outlet.area ?? `Area ${index + 1}`),
+    city: `City ${index + 1}`,
+    area: outlet.area ?? null,
   }));
   const platforms = patchPlatforms(overview.platforms, apps, appsKind);
   const appsBlock = buildAppsBlock(options, apps);
@@ -683,8 +686,7 @@ export function compareFixture(options: CompareFixtureOptions = {}): CompareData
       /^ · | · $/g,
       "",
     ),
-    outletLabel:
-      outletCount === 1 ? (outlets[0]?.area ?? "Outlet 1") : `All outlets (${outletCount})`,
+    outletLabel: outletCount === 1 ? "Outlet 1" : `All outlets (${outletCount})`,
     outlets,
     note: "Example figures for Compare. Not live restaurant data.",
     lagNote:

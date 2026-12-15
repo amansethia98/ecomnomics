@@ -53,9 +53,14 @@ test.describe("owner compare", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-compare?view=outlets&outlets=3&appsKind=both");
     await expect(page.locator("[data-testid='cmp-outlets']")).toBeVisible();
-    await expect(
-      page.locator("[data-testid='cmp-outlets'] .cmp-oname-text", { hasText: "Outlet 1" }),
-    ).toBeVisible();
+    const outletOne = page.locator("[data-testid='cmp-outlets'] .cmp-oname").filter({
+      has: page.locator(".cmp-oname-text", { hasText: "Outlet 1" }),
+    });
+    await expect(outletOne).toBeVisible();
+    await expect(outletOne.locator("small")).toHaveText("City 1");
+    await expect(page.locator("[data-testid='cmp-outlets'] .cmp-sub")).toContainText(
+      "tap an outlet to see every tab for it",
+    );
     await expect(page.getByText("All 3 outlets")).toBeVisible();
 
     await page.locator("[data-testid='cmp-add-metric']").click();
@@ -67,6 +72,44 @@ test.describe("owner compare", () => {
     await expect(page.locator("[data-metric='menu_opens']")).not.toHaveClass(/on/);
     await page.locator(".cmp-done").click();
     await expect(page.locator("[data-testid='cmp-add-panel']")).toHaveCount(0);
+  });
+
+  test("outlets phone is one metric per row; tablet keeps outlet sticky while scrolling", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await page.goto("/owner-compare?view=outlets&appsKind=live");
+    const grid = page.locator(".cmp-oblock-grid").first();
+    await expect(grid).toBeVisible();
+    const columns = await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns);
+    expect(columns === "none" || columns.split(" ").length <= 1).toBe(true);
+
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        "ecomnomics.compare.metrics.fixture.outlets",
+        JSON.stringify(["repeat_customer_orders", "menu_opens", "poor_rated_orders"]),
+      );
+    });
+    await page.setViewportSize({ width: 768, height: 1000 });
+    await page.goto("/owner-compare?view=outlets&appsKind=both&outlets=1");
+    const wrap = page.locator(".cmp-outlets-scroll");
+    await expect(wrap).toBeVisible();
+    await wrap.evaluate((node) => {
+      node.scrollLeft = node.scrollWidth;
+    });
+    await expect(page.locator("[data-testid='cmp-outlets'] .cmp-oname-text").first()).toContainText(
+      "Outlet",
+    );
+    await expect(page.locator("[data-testid='cmp-outlets'] .cmp-oname small").first()).toHaveText(
+      "City 1",
+    );
+    await expect(page.locator("[data-testid='cmp-outlets-scroll-hint']")).toBeVisible();
+    expect(await wrap.locator("[data-testid='cmp-outlets-scroll-hint']").count()).toBe(0);
+    const pageWidth = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth,
+    }));
+    expect(pageWidth.scrollWidth).toBeLessThanOrEqual(pageWidth.clientWidth + 1);
   });
 
   test("apps both-apps-days fixture shows Zomato and Swiggy figures", async ({ page }) => {

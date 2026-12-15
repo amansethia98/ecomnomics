@@ -1131,6 +1131,7 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
       return {
         id: outlet.id,
         name: outlet.name,
+        city: outlet.city ?? null,
         area: outlet.area,
         linked: [...linked],
         tag: outletTag(facts, spans, outlet.id, linked, rangeFrom, rangeToInclusive, appsForOutlet),

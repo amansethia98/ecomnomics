@@ -60,6 +60,8 @@ export type OverviewOutletRow = {
   id: string;
   name: string;
   area: string | null;
+  /** Optional; Compare shows city under the name when present. */
+  city?: string | null;
   linked: readonly OverviewApp[];
 };
 

@@ -27,7 +27,7 @@ function outlet(
   n: number,
   linked: Array<"zomato" | "swiggy"> = ["zomato", "swiggy"],
 ): OverviewOutletRow {
-  return { id: `o${n}`, name: `Outlet ${n}`, area: "Test Area", linked };
+  return { id: `o${n}`, name: `Outlet ${n}`, city: `City ${n}`, area: null, linked };
 }
 
 function fact(

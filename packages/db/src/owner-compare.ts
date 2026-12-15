@@ -68,6 +68,7 @@ export async function readCompare(
       id: true,
       name: true,
       area: true,
+      city: true,
       zomatoResId: true,
       zomatoLoginId: true,
       swiggyRid: true,
@@ -79,6 +80,7 @@ export async function readCompare(
     id: row.id,
     name: row.name,
     area: row.area,
+    city: row.city,
     linked: [
       ...(row.zomatoResId || row.zomatoLoginId ? (["zomato"] as const) : []),
       ...(row.swiggyRid || row.swiggyLoginId ? (["swiggy"] as const) : []),

@@ -177,6 +177,54 @@ it("shows a sortable outlets table with a total for 3 outlets", () => {
   expect(host.textContent).toContain("Outlet 2");
 });
 
+it("shows city under the outlet name and the tap subtitle", () => {
+  const data = compareFixture({ outlets: 1, appsKind: "live" });
+  expect(data.outletsBlock.rows[0]?.city).toBe("City 1");
+  const host = render(
+    <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "live" }} />,
+    "/owner-compare?view=outlets",
+  );
+  const name = host.querySelector("[data-testid='cmp-outlets'] .cmp-oname");
+  expect(name?.textContent).toContain("Outlet 1");
+  expect(name?.querySelector("small")?.textContent).toBe("City 1");
+  const sub = host.querySelector("[data-testid='cmp-outlets'] .cmp-sub")?.textContent ?? "";
+  expect(sub).toMatch(/Last 7 days · .+ · tap an outlet to see every tab for it/);
+});
+
+it("lists one phone metric per row and keeps the scroll hint outside the table scroller", () => {
+  const narrow = window.matchMedia;
+  window.matchMedia = ((query: string) =>
+    ({
+      matches: String(query).includes("700"),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => false,
+      onchange: null,
+    })) as typeof window.matchMedia;
+  const phone = render(
+    <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />,
+    "/owner-compare?view=outlets",
+  );
+  expect(phone.querySelector(".cmp-oblock-grid")).not.toBeNull();
+  expect(getComputedStyle(phone.querySelector(".cmp-oblock-grid")!).gridTemplateColumns).not.toBe(
+    "1fr 1fr",
+  );
+  expect(phone.querySelectorAll(".cmp-oblock-grid > div").length).toBeGreaterThanOrEqual(6);
+
+  window.matchMedia = narrow;
+  const wide = render(
+    <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />,
+    "/owner-compare?view=outlets",
+  );
+  // Force overflow class presence by checking structure: hint lives outside the wrap.
+  const wrap = wide.querySelector(".cmp-outlets-scroll");
+  expect(wrap).not.toBeNull();
+  expect(wrap?.querySelector(".cmp-scroll-note")).toBeNull();
+});
+
 it("marks a restated cell with an updated dot that names what changed", () => {
   const data = compareFixture({ outlets: 1, appsKind: "both", restated: true });
   const sales = data.appsBlock.dayRows.find((row) => row.key === "sales")?.zomato;

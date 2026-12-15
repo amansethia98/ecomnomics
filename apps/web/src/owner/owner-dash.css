@@ -3911,7 +3911,33 @@
 .owner-dash .cmp-scroll-note {
   font-size: 12px;
   color: #47605d;
-  margin: 0 0 8px;
+  margin: 10px 0 0;
+  text-align: right;
+}
+.owner-dash .cmp-outlets-scroll {
+  margin-top: 16px;
+}
+.owner-dash .cmp-ogrid th:first-child,
+.owner-dash .cmp-ogrid td:first-child {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: #fff;
+  box-shadow: 1px 0 0 rgba(11, 27, 26, 0.1);
+  width: 9.75rem;
+  min-width: 9.75rem;
+  max-width: 9.75rem;
+  padding-right: 12px;
+  vertical-align: top;
+}
+.owner-dash .cmp-ogrid thead th:first-child {
+  z-index: 3;
+}
+.owner-dash .cmp-ogrid .cmp-oname small,
+.owner-dash .cmp-ogrid .cmp-tagm {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .owner-dash .cmp-menu-scroll {
   overflow-x: auto;
@@ -3980,18 +4006,49 @@
   color: inherit;
 }
 .owner-dash .cmp-oblock-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px 12px;
-  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  margin-top: 8px;
 }
 .owner-dash .cmp-oblock-grid > div {
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
   min-width: 0;
+  padding: 11px 0;
+  border-top: 1px solid rgba(11, 27, 26, 0.08);
 }
-.owner-dash .cmp-oblock-grid span {
+.owner-dash .cmp-oblock-grid > div:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.owner-dash .cmp-oblock-lab {
+  font-size: 13px;
+  color: #2d4543;
+  flex: 1 1 auto;
+  min-width: 0;
+  text-align: left;
+}
+.owner-dash .cmp-oblock-lab small {
+  display: block;
+  font-size: 12px;
+  color: #47605d;
+  margin-top: 2px;
+}
+.owner-dash .cmp-oblock-grid .cmp-cell,
+.owner-dash .cmp-oblock-val,
+.owner-dash .cmp-oblock-grid > div > b,
+.owner-dash .cmp-oblock-grid > div > .cmp-apps {
+  flex: none;
+  text-align: right;
+}
+.owner-dash .cmp-oblock-grid .cmp-cell .cmp-v {
+  justify-content: flex-end;
+}
+.owner-dash
+  .cmp-oblock-grid
+  span:not(.cmp-oblock-lab):not(.cmp-was):not(.cmp-chg):not(.cmp-mini):not(.cmp-apps) {
   font-size: 12px;
   color: #47605d;
 }
@@ -3999,6 +4056,12 @@
   font-size: 14px;
   font-weight: 650;
   white-space: nowrap;
+}
+.owner-dash .cmp-oblock-val {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
 }
 .owner-dash .cmp-sort-phone {
   margin-top: 12px;
