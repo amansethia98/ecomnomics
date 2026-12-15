@@ -170,6 +170,7 @@ export {
   OwnerMetricsQuerySchema,
   ownerMetricsErrorMessage,
 } from "./owner-metrics.js";
+export * from "./owner-compare.js";
 export * from "./owner-overview.js";
 export * from "./owner-payouts.js";
 export type {
