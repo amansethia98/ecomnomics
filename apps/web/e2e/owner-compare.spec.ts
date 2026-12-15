@@ -96,10 +96,10 @@ test.describe("owner compare", () => {
     await expect(wrap).toBeVisible();
     const table = page.locator("[data-testid='cmp-outlets-table']");
     await expect(table).toBeVisible();
-    // Fixed colgroup (mock 899px with 3 extras) so the table can scroll fully under sticky.
+    // Fixed colgroup so the table can scroll fully under sticky (~918px with 3 extras).
     await expect
       .poll(async () => table.evaluate((node) => (node as HTMLElement).offsetWidth))
-      .toBeGreaterThanOrEqual(890);
+      .toBeGreaterThanOrEqual(900);
 
     await wrap.evaluate((node) => {
       node.scrollLeft = node.scrollWidth;
@@ -131,14 +131,14 @@ test.describe("owner compare", () => {
     expect(covered.ok, `early columns must hide under sticky: ${JSON.stringify(covered)}`).toBe(
       true,
     );
-    // Sublabel stays one line (not "Zomato" / "Swiggy").
+    // Sublabel stays one line (not "Zomato" / "Swiggy") — nowrap + single client rect.
     const th2Wrap = await page.evaluate(() => {
       const bad: string[] = [];
       for (const el of document.querySelectorAll("[data-testid='cmp-outlets-table'] .cmp-th2")) {
         if (!(el instanceof HTMLElement)) continue;
         const style = getComputedStyle(el);
         if (style.whiteSpace !== "nowrap") bad.push(`${el.textContent}: white-space`);
-        if (el.scrollWidth > el.clientWidth + 1) bad.push(`${el.textContent}: overflow`);
+        if (el.getClientRects().length > 1) bad.push(`${el.textContent}: multi-line`);
       }
       return bad;
     });

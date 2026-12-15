@@ -1223,9 +1223,10 @@ function OutletsCard({
               className="cmp-table cmp-ogrid"
               data-testid="cmp-outlets-table"
               style={{
-                // Match the design colgroup: fixed widths so early columns can scroll fully
-                // under the sticky outlet column (mock min-width 899px with 3 extras).
-                minWidth: 572 + extraCols.length * 109,
+                // Fixed widths so early columns can scroll fully under the sticky outlet
+                // column. Prep/extras are a few px wider than the mock so "Zomato · Swiggy"
+                // stays one line on CI fonts (mock was 899px with 3 extras).
+                minWidth: 582 + extraCols.length * 112,
               }}
             >
               <colgroup>
@@ -1233,10 +1234,10 @@ function OutletsCard({
                 <col style={{ width: 84 }} />
                 <col style={{ width: 52 }} />
                 <col style={{ width: 72 }} />
-                <col style={{ width: 102 }} />
+                <col style={{ width: 112 }} />
                 <col style={{ width: 80 }} />
                 {extraCols.map((key) => (
-                  <col key={key} style={{ width: 109 }} />
+                  <col key={key} style={{ width: 112 }} />
                 ))}
                 <col style={{ width: 78 }} />
               </colgroup>
