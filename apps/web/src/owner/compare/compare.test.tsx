@@ -295,23 +295,85 @@ it("keeps How these numbers work to 4–6 short bullets", () => {
   expect(bullets.length).toBeLessThanOrEqual(6);
 });
 
-it("Outlets notes say sales/orders and each app alone, never extras", () => {
-  const host = render(<CompareFixtureScreen fixture={{ outlets: 3, appsKind: "both" }} />);
+const ADDED_COLUMNS_NOTE =
+  "Added columns add each app across outlets on its own — Zomato and Swiggy are never added together";
+
+function openCalloutBullets(host: HTMLElement): string[] {
   act(() => {
     host.querySelector<HTMLButtonElement>("[data-testid='callout-more']")?.click();
   });
-  const bullets = [...host.querySelectorAll("[data-callout='bullets'] li")].map(
+  return [...host.querySelectorAll("[data-callout='bullets'] li")].map(
     (item) => item.textContent ?? "",
   );
+}
+
+function switchToOutlets(host: HTMLElement) {
+  const outletsBtn = [...host.querySelectorAll("[data-testid='cmp-view'] button")].find((btn) =>
+    (btn.textContent ?? "").includes("Outlets"),
+  ) as HTMLButtonElement | undefined;
+  act(() => outletsBtn?.click());
+}
+
+function addOutletMetric(host: HTMLElement, key = "menu_opens") {
+  act(() => {
+    host.querySelector<HTMLButtonElement>("[data-testid='cmp-add-metric']")?.click();
+  });
+  act(() => {
+    host.querySelector<HTMLButtonElement>(`[data-metric='${key}']`)?.click();
+  });
+}
+
+it("hides the added-columns Outlets note when no metric is added", () => {
+  const three = render(<CompareFixtureScreen fixture={{ outlets: 3, appsKind: "both" }} />);
+  expect(three.querySelector("[data-testid='cmp-outlets']")).not.toBeNull();
+  let bullets = openCalloutBullets(three);
   expect(bullets).toContain("Sales and orders are added across outlets");
-  expect(bullets).toContain(
-    "Added columns add each app across outlets on its own — Zomato and Swiggy are never added together",
-  );
+  expect(bullets).not.toContain(ADDED_COLUMNS_NOTE);
   expect(bullets).toContain("Prep time and rating are shown per outlet");
   expect(bullets).toContain("Rating is the average of Zomato's daily rating");
   expect(bullets.join(" ").toLowerCase()).not.toContain("extras");
-  expect(bullets.length).toBeGreaterThanOrEqual(4);
-  expect(bullets.length).toBeLessThanOrEqual(6);
+
+  act(() => {
+    root?.unmount();
+  });
+  root = null;
+  document.body.replaceChildren();
+  window.localStorage.clear();
+
+  const one = render(<CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />);
+  switchToOutlets(one);
+  expect(one.querySelector("[data-testid='cmp-outlets']")).not.toBeNull();
+  bullets = openCalloutBullets(one);
+  expect(bullets).toContain("Sales and orders are added across outlets");
+  expect(bullets).not.toContain(ADDED_COLUMNS_NOTE);
+  expect(bullets).toContain("Prep time and rating are shown per outlet");
+  expect(bullets).toContain("Rating is the average of Zomato's daily rating");
+  expect(bullets.join(" ").toLowerCase()).not.toContain("extras");
+});
+
+it("shows the added-columns Outlets note exactly when a metric is added", () => {
+  const three = render(<CompareFixtureScreen fixture={{ outlets: 3, appsKind: "both" }} />);
+  addOutletMetric(three);
+  let bullets = openCalloutBullets(three);
+  expect(bullets).toContain(ADDED_COLUMNS_NOTE);
+  expect(bullets).toContain("Sales and orders are added across outlets");
+  expect(bullets).toContain("Prep time and rating are shown per outlet");
+  expect(bullets).toContain("Rating is the average of Zomato's daily rating");
+  expect(bullets.join(" ").toLowerCase()).not.toContain("extras");
+
+  act(() => {
+    root?.unmount();
+  });
+  root = null;
+  document.body.replaceChildren();
+  window.localStorage.clear();
+
+  const one = render(<CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />);
+  switchToOutlets(one);
+  addOutletMetric(one);
+  bullets = openCalloutBullets(one);
+  expect(bullets).toContain(ADDED_COLUMNS_NOTE);
+  expect(bullets.join(" ").toLowerCase()).not.toContain("extras");
 });
 
 it("never paints missing as ₹0 on one-app-only extras", () => {

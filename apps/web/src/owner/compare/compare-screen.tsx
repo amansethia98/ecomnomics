@@ -511,7 +511,7 @@ function appsSubtitle(
  * Compare callout extras (handoff §6). Written as single short facts so noteBullets does not
  * split one sentence across bullets. DataCallout still adds the merged daily-reports line.
  */
-function compareNotes(data: CompareData, view: CompareView): string[] {
+function compareNotes(data: CompareData, view: CompareView, addedMetricCount = 0): string[] {
   const block = data.appsBlock;
   const rangeText = formatOwnerDateRange(block.rangeFrom, block.rangeToInclusive, "never");
   if (view === "apps") {
@@ -552,9 +552,11 @@ function compareNotes(data: CompareData, view: CompareView): string[] {
     );
   }
   notes.push("Sales and orders are added across outlets");
-  notes.push(
-    "Added columns add each app across outlets on its own — Zomato and Swiggy are never added together",
-  );
+  if (addedMetricCount > 0) {
+    notes.push(
+      "Added columns add each app across outlets on its own — Zomato and Swiggy are never added together",
+    );
+  }
   notes.push("Prep time and rating are shown per outlet");
   notes.push("Rating is the average of Zomato's daily rating");
   return notes.slice(0, 5);
@@ -1733,7 +1735,7 @@ export function CompareScreen({
   const showAppsSwitch = data.platforms.length >= 2;
   const effectiveView: CompareView = !showAppsSwitch && view === "apps" ? "outlets" : view;
 
-  const notes = compareNotes(data, effectiveView).slice(0, 6);
+  const notes = compareNotes(data, effectiveView, extras.length).slice(0, 6);
   const subtitle = narrow
     ? t`Apps and outlets side by side`
     : t`Zomato and Swiggy side by side, and your outlets`;
