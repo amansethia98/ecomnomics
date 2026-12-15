@@ -92,16 +92,22 @@ const ONE_APP_SIDE: Partial<Record<string, "Zomato only" | "Swiggy only">> = {
 
 type OutletSortKey = "sales" | "orders" | "aov" | "prep_time" | "rating" | CompareOutletsExtraKey;
 
-/** Fixed Outlets table columns — wide enough for ₹ + 8-digit value + restated dot. */
+/**
+ * Fixed Outlets table columns.
+ * Prep + Rating + 3 extras + Apps (534px) fits the ~534px scroll viewport beside the
+ * sticky outlet at 768, so one settled end scroll shows Prep through full Apps.
+ * Full table with 3 extras (~858px) fits a 918px card at 1280 with no sideways scroll.
+ * Sales fits ₹ + 7-digit + restated dot; Prep/extra keep "Zomato · Swiggy" on one line.
+ */
 const OUTLETS_COLS = {
   outlet: 104,
-  sales: 120,
+  sales: 96,
   orders: 52,
   aov: 72,
-  prep: 112,
-  rating: 80,
-  extra: 112,
-  apps: 78,
+  prep: 102,
+  rating: 56,
+  extra: 102,
+  apps: 70,
 } as const;
 
 function outletsTableMinWidth(extraCount: number): number {
