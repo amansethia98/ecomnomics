@@ -551,8 +551,11 @@ function compareNotes(data: CompareData, view: CompareView): string[] {
       `${APP_NAME[block.notInYet.app]} has no days in ${rangeText} so outlet numbers are ${block.notInYet.app === "swiggy" ? "Zomato" : "Swiggy"} only for now`,
     );
   }
-  notes.push("Count and money extras add per app");
-  notes.push("Prep time and rating stay per outlet");
+  notes.push("Sales and orders are added across outlets");
+  notes.push(
+    "Added columns add each app across outlets on its own — Zomato and Swiggy are never added together",
+  );
+  notes.push("Prep time and rating are shown per outlet");
   notes.push("Rating is the average of Zomato's daily rating");
   return notes.slice(0, 5);
 }

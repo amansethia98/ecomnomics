@@ -295,6 +295,25 @@ it("keeps How these numbers work to 4–6 short bullets", () => {
   expect(bullets.length).toBeLessThanOrEqual(6);
 });
 
+it("Outlets notes say sales/orders and each app alone, never extras", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 3, appsKind: "both" }} />);
+  act(() => {
+    host.querySelector<HTMLButtonElement>("[data-testid='callout-more']")?.click();
+  });
+  const bullets = [...host.querySelectorAll("[data-callout='bullets'] li")].map(
+    (item) => item.textContent ?? "",
+  );
+  expect(bullets).toContain("Sales and orders are added across outlets");
+  expect(bullets).toContain(
+    "Added columns add each app across outlets on its own — Zomato and Swiggy are never added together",
+  );
+  expect(bullets).toContain("Prep time and rating are shown per outlet");
+  expect(bullets).toContain("Rating is the average of Zomato's daily rating");
+  expect(bullets.join(" ").toLowerCase()).not.toContain("extras");
+  expect(bullets.length).toBeGreaterThanOrEqual(4);
+  expect(bullets.length).toBeLessThanOrEqual(6);
+});
+
 it("never paints missing as ₹0 on one-app-only extras", () => {
   const data = compareFixture({ outlets: 1, appsKind: "both" });
   const rating = data.appsBlock.dayRows.find((row) => row.key === "rating");
