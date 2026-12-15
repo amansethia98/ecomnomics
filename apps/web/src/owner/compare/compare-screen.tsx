@@ -114,10 +114,10 @@ const OUTLETS_COLS = {
   /** With 8px pad: fits "Zomato · Swiggy" and 3-extra dual values; Prep→Apps stays ≤534. */
   extra: 98,
   /**
-   * Many extras: padL 8 + ~150px 7-digit dual ₹ (Figtree 15/650) + ~4px spare so
-   * right-aligned neighbours keep ~12px (8 pad + spare). Buffer for CI fonts.
+   * Many extras: padL 8 + 7-digit dual ₹ ("₹1,47,400 · ₹1,25,000") + spare so
+   * right-aligned neighbours keep ~12px. Sized for CI fonts (wider than local Figtree).
    */
-  extraWide: 168,
+  extraWide: 200,
   /** Short Zomato/Swiggy pills when extras are on; wider when "Swiggy to …" may show. */
   apps: 68,
   appsWide: 110,

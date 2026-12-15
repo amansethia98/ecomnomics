@@ -386,6 +386,11 @@ test.describe("owner compare", () => {
       }
       adsBold.textContent = "₹1,47,400 · ₹1,25,000";
       impressBold.textContent = "1,94,600 · 1,41,300";
+      // Two wide neighbours: keep ≥12px between value boxes.
+      const lunchBold = tot[adsIdx + 1]?.querySelector("b");
+      if (lunchBold instanceof HTMLElement) {
+        lunchBold.textContent = "₹1,47,400 · ₹1,25,000";
+      }
       const spills: string[] = [];
       for (const cell of tot.slice(1, -1)) {
         if (!(cell instanceof HTMLElement)) continue;
@@ -397,16 +402,12 @@ test.describe("owner compare", () => {
           spills.push((bold.textContent ?? "").trim().slice(0, 36));
         }
       }
-      const ads = adsBold.getBoundingClientRect();
-      // Two wide neighbours: keep ≥12px between value boxes (inject lunch too).
-      const lunchBold = tot[adsIdx + 1]?.querySelector("b");
-      if (lunchBold instanceof HTMLElement) {
-        lunchBold.textContent = "₹1,47,400 · ₹1,25,000";
-      }
+      if (spills.length) return `spill:${spills[0]}`;
+      const adsBox = adsBold.getBoundingClientRect();
       const lunchBox = lunchBold?.getBoundingClientRect();
-      const gap = lunchBox ? lunchBox.left - ads.right : 99;
+      const gap = lunchBox ? lunchBox.left - adsBox.right : 99;
       if (gap < 12 - 0.5) return `gap:${gap.toFixed(1)}`;
-      return spills.length ? `spill:${spills[0]}` : "ok";
+      return "ok";
     });
     expect(fit).toBe("ok");
 
@@ -425,7 +426,7 @@ test.describe("owner compare", () => {
       if (!(sticky instanceof HTMLElement)) return "no-sticky";
       const stickyRight = sticky.getBoundingClientRect().right;
       for (const cell of document.querySelectorAll("tr.cmp-tot td")) {
-        if (!(cell instanceof HTMLElement) || cell.cellIndex === 0) continue;
+        if (!(cell instanceof HTMLTableCellElement) || cell.cellIndex === 0) continue;
         const bold = cell.querySelector("b") ?? cell;
         if (!(bold instanceof HTMLElement)) continue;
         const br = bold.getBoundingClientRect();
