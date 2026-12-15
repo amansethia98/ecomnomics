@@ -8,10 +8,18 @@ test.describe("owner overview", () => {
     await expect(page.locator("body")).toContainText("₹1,77,713");
     await expect(page.locator("[data-card=net_payout] .v")).toHaveText("Not in yet");
     await expect(page.locator("[data-card=net_payout] .ch")).toHaveText("Estimated ≈ ₹1,06,372");
-    await expect(page.locator("body")).toContainText("All metrics: data till Zomato 1 Dec");
-    await expect(page.locator("body")).toContainText(
-      "Payout figures: Zomato actual to 29 Nov, Swiggy actual to 21 Nov; later days are estimated.",
+    // The notes are one link at every width; opened, they are short bullets.
+    await expect(page.getByTestId("callout-more")).toBeVisible();
+    await expect(page.locator("[data-callout=bullets]")).toBeHidden();
+    await page.getByTestId("callout-more").click();
+    await expect(page.locator("[data-callout=bullets] li").nth(0)).toHaveText(
+      "Zomato daily reports to 1 Dec · Swiggy daily reports to 1 Dec",
     );
+    await expect(page.locator("[data-callout=bullets] li").nth(1)).toHaveText(
+      "Zomato payouts actual to 29 Nov · Swiggy payouts actual to 21 Nov; later days are estimated",
+    );
+    await page.getByTestId("callout-more").click();
+    await expect(page.locator("[data-callout=bullets]")).toBeHidden();
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth > 1280);
     expect(overflow).toBe(false);
 
@@ -22,6 +30,45 @@ test.describe("owner overview", () => {
     );
     expect(wide).toBe(false);
   });
+
+  for (const width of [601, 768, 1024, 1280]) {
+    test(
+      "the notes are a 40px link that opens one column of 12px bullets at " + width,
+      async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto("/owner-overview");
+        await expect(page.getByRole("heading", { name: "Overview" })).toBeVisible();
+        const link = page.getByTestId("callout-more");
+        await expect(link).toBeVisible();
+        await expect(page.locator("[data-callout=metrics]")).toHaveCount(0);
+        expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(40);
+        await link.focus();
+        await page.keyboard.press("Enter");
+        await expect(link).toHaveAttribute("aria-expanded", "true");
+        const items = page.locator("[data-callout=bullets] li");
+        expect(await items.count()).toBeLessThanOrEqual(8);
+        const facts = await items.evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const box = node.getBoundingClientRect();
+            return {
+              left: Math.round(box.left),
+              size: Number.parseFloat(getComputedStyle(node).fontSize),
+            };
+          }),
+        );
+        expect(new Set(facts.map((fact) => fact.left)).size).toBe(1);
+        expect(Math.min(...facts.map((fact) => fact.size))).toBeGreaterThanOrEqual(12);
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
+          ),
+        ).toBe(false);
+        await page.keyboard.press("Space");
+        await expect(link).toHaveAttribute("aria-expanded", "false");
+        await expect(page.locator("[data-callout=bullets]")).toBeHidden();
+      },
+    );
+  }
 
   test("card values and changes line up across each row, whatever the title", async ({ page }) => {
     // Cards that share a row (same top) must put the value, and the change line, at one height.
@@ -134,9 +181,10 @@ test.describe("owner overview", () => {
     await expect(page.getByRole("tooltip")).toContainText("up to ~10%");
 
     await page.goto("/owner-overview?empty=payout");
-    await expect(page.locator("body")).toContainText(
-      "Payout figures: Zomato not in yet, Swiggy not in yet.",
-    );
+    await page.getByTestId("callout-more").click();
+    await expect(page.locator("[data-callout=bullets]")).toContainText(/no payout files?/i);
+    await expect(page.locator("[data-callout=bullets]")).toContainText("Zomato");
+    await expect(page.locator("[data-callout=bullets]")).toContainText("Swiggy");
     await expect(page.locator("[data-card=net_payout] .v")).toHaveText("Not in yet");
     await expect(page.locator("[data-card=net_payout] .ch")).toHaveText("");
 

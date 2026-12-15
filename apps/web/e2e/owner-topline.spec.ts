@@ -79,7 +79,8 @@ test.describe("owner topline", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-topline?outlets=3");
     const callout = page.getByTestId("data-callout");
-    await expect(callout).toContainText("Payout files cover: Zomato to 29 Nov · Swiggy to 21 Nov");
+    await page.getByTestId("callout-more").click();
+    await expect(callout).toContainText("Payout files: Zomato to 29 Nov · Swiggy to 21 Nov");
     await expect(callout).not.toContainText("latest paid week");
     // Legend figures are one bucket's values: the newest day unless the chart is scrubbed.
     await expect(page.getByTestId("legend-day")).toHaveText(/1 Dec/);
@@ -95,7 +96,7 @@ test.describe("owner topline", () => {
     await expect(page.getByTestId("legend-day")).toHaveText(/1 Dec/);
     await page.getByTestId("filters-btn").click();
     await page.getByRole("dialog").getByRole("button", { name: "Zomato", exact: true }).click();
-    await expect(callout).toContainText("Payout files cover: Zomato to 29 Nov");
+    await expect(callout).toContainText("Payout files: Zomato to 29 Nov");
     await expect(callout).not.toContainText("Swiggy to");
   });
 
