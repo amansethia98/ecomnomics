@@ -94,6 +94,13 @@ test.describe("owner compare", () => {
     await page.goto("/owner-compare?view=outlets&appsKind=both&outlets=1");
     const wrap = page.locator(".cmp-outlets-scroll");
     await expect(wrap).toBeVisible();
+    const table = page.locator("[data-testid='cmp-outlets-table']");
+    await expect(table).toBeVisible();
+    // Fixed colgroup (mock 899px with 3 extras) so the table can scroll fully under sticky.
+    await expect
+      .poll(async () => table.evaluate((node) => (node as HTMLElement).offsetWidth))
+      .toBeGreaterThanOrEqual(890);
+
     await wrap.evaluate((node) => {
       node.scrollLeft = node.scrollWidth;
     });
@@ -103,6 +110,39 @@ test.describe("owner compare", () => {
     await expect(page.locator("[data-testid='cmp-outlets'] .cmp-oname small").first()).toHaveText(
       "City 1",
     );
+    // Sales / Orders / Avg order must sit fully under the sticky outlet column.
+    const covered = await page.evaluate(() => {
+      const sticky = document.querySelector(
+        "[data-testid='cmp-outlets-table'] thead th:first-child",
+      );
+      if (!(sticky instanceof HTMLElement)) return { ok: false, reason: "no sticky" };
+      const stickyRight = sticky.getBoundingClientRect().right;
+      const headers = [
+        ...document.querySelectorAll("[data-testid='cmp-outlets-table'] thead th"),
+      ] as HTMLElement[];
+      // cols: Outlet, Sales, Orders, Avg order
+      const early = headers.slice(1, 4).map((th) => {
+        const r = th.getBoundingClientRect();
+        return { text: (th.textContent ?? "").trim().slice(0, 24), right: r.right, left: r.left };
+      });
+      const peeking = early.filter((c) => c.right > stickyRight + 1);
+      return { ok: peeking.length === 0, stickyRight, early, peeking };
+    });
+    expect(covered.ok, `early columns must hide under sticky: ${JSON.stringify(covered)}`).toBe(
+      true,
+    );
+    // Sublabel stays one line (not "Zomato" / "Swiggy").
+    const th2Wrap = await page.evaluate(() => {
+      const bad: string[] = [];
+      for (const el of document.querySelectorAll("[data-testid='cmp-outlets-table'] .cmp-th2")) {
+        if (!(el instanceof HTMLElement)) continue;
+        const style = getComputedStyle(el);
+        if (style.whiteSpace !== "nowrap") bad.push(`${el.textContent}: white-space`);
+        if (el.scrollWidth > el.clientWidth + 1) bad.push(`${el.textContent}: overflow`);
+      }
+      return bad;
+    });
+    expect(th2Wrap).toEqual([]);
     await expect(page.locator("[data-testid='cmp-outlets-scroll-hint']")).toBeVisible();
     expect(await wrap.locator("[data-testid='cmp-outlets-scroll-hint']").count()).toBe(0);
     const pageWidth = await page.evaluate(() => ({

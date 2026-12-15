@@ -1219,7 +1219,27 @@ function OutletsCard({
             ref={tableWrapRef}
             className={`cmp-table-wrap cmp-outlets-scroll${tableOverflows ? " cmp-scroll-hint" : ""}`}
           >
-            <table className="cmp-table cmp-ogrid" data-testid="cmp-outlets-table">
+            <table
+              className="cmp-table cmp-ogrid"
+              data-testid="cmp-outlets-table"
+              style={{
+                // Match the design colgroup: fixed widths so early columns can scroll fully
+                // under the sticky outlet column (mock min-width 899px with 3 extras).
+                minWidth: 572 + extraCols.length * 109,
+              }}
+            >
+              <colgroup>
+                <col style={{ width: 104 }} />
+                <col style={{ width: 84 }} />
+                <col style={{ width: 52 }} />
+                <col style={{ width: 72 }} />
+                <col style={{ width: 102 }} />
+                <col style={{ width: 80 }} />
+                {extraCols.map((key) => (
+                  <col key={key} style={{ width: 109 }} />
+                ))}
+                <col style={{ width: 78 }} />
+              </colgroup>
               <thead>
                 <tr>
                   <th>Outlet</th>

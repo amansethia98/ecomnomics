@@ -3883,11 +3883,18 @@
   color: inherit;
   cursor: pointer;
   text-align: right;
+  width: 100%;
+  max-width: 100%;
+  white-space: normal;
+  /* Keep natural word breaks (e.g. "Poor-rated" / "orders"), not mid-token. */
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .owner-dash .cmp-th2 {
   display: block;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
 }
 .owner-dash .cmp-show-all,
 .owner-dash .cmp-pager button {
@@ -3916,22 +3923,34 @@
 }
 .owner-dash .cmp-outlets-scroll {
   margin-top: 16px;
+  /* Keep the right-edge fade as a scroll cue; sticky outlet column stays on the left. */
+}
+.owner-dash .cmp-ogrid {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
 }
 .owner-dash .cmp-ogrid th:first-child,
 .owner-dash .cmp-ogrid td:first-child {
   position: sticky;
   left: 0;
   z-index: 2;
-  background: #fff;
-  box-shadow: 1px 0 0 rgba(11, 27, 26, 0.1);
-  width: 9.75rem;
-  min-width: 9.75rem;
-  max-width: 9.75rem;
-  padding-right: 12px;
+  /* Match the tinted glass card (#f9fcfb in the design mock), not opaque white. */
+  background: #f9fcfb;
+  box-shadow: 1px 0 0 rgba(11, 27, 26, 0.08);
+  width: 104px;
+  min-width: 104px;
+  max-width: 104px;
+  padding-right: 8px;
   vertical-align: top;
 }
 .owner-dash .cmp-ogrid thead th:first-child {
   z-index: 3;
+}
+.owner-dash .cmp-ogrid th:not(:first-child),
+.owner-dash .cmp-ogrid td:not(:first-child) {
+  padding-left: 8px;
 }
 .owner-dash .cmp-ogrid .cmp-oname small,
 .owner-dash .cmp-ogrid .cmp-tagm {
