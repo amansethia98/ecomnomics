@@ -123,7 +123,12 @@ function buildDayRows(
     let zomato: CompareCell = row.zAbsent ? absent(row.zAbsent) : cell(row.z[0], zPrev);
     let swiggy: CompareCell = row.sAbsent ? absent(row.sAbsent) : cell(row.s[0], sPrev);
     if (options?.restated && def.key === "sales" && zomato.value != null) {
-      zomato = { ...zomato, restated: true };
+      zomato = {
+        ...zomato,
+        restated: true,
+        // Made-up from→to only — never a real restaurant figure.
+        restatedHint: "Updated: Sales for 3 Dec was restated from ₹9,100 to ₹9,876",
+      };
     }
     // One-app-only from defs
     if (def.availability === "zomato" && !row.sAbsent) {

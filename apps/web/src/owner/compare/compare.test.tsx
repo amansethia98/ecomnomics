@@ -177,15 +177,44 @@ it("shows a sortable outlets table with a total for 3 outlets", () => {
   expect(host.textContent).toContain("Outlet 2");
 });
 
-it("marks a restated cell with an updated dot", () => {
+it("marks a restated cell with an updated dot that names what changed", () => {
   const data = compareFixture({ outlets: 1, appsKind: "both", restated: true });
-  expect(data.appsBlock.dayRows.find((row) => row.key === "sales")?.zomato.restated).toBe(true);
+  const sales = data.appsBlock.dayRows.find((row) => row.key === "sales")?.zomato;
+  expect(sales?.restated).toBe(true);
+  expect(sales?.restatedHint).toMatch(/^Updated: Sales for .+ was restated/);
   const host = render(
     <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both", restated: true }} />,
   );
-  expect(host.querySelector(".cmp-restated")?.getAttribute("title")).toBe(
-    "Updated: figures for this period were restated",
+  const dot = host.querySelector<HTMLButtonElement>(".cmp-restated");
+  expect(dot?.getAttribute("aria-label")).toMatch(/^Updated: Sales for .+ was restated/);
+  act(() => {
+    dot?.focus();
+  });
+  expect(host.querySelector(".cmp-restated-tip")?.textContent).toMatch(
+    /^Updated: Sales for .+ was restated/,
   );
+});
+
+it("Zomato-only filter subtitle does not say same days for both apps", () => {
+  const host = render(
+    <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />,
+    "/owner-compare?platform=zomato&view=apps",
+  );
+  const sub = host.querySelector("[data-testid='cmp-apps'] .cmp-sub")?.textContent ?? "";
+  expect(sub.toLowerCase()).not.toContain("same days");
+  expect(sub).toContain("Zomato only");
+});
+
+it("keeps How these numbers work to 4–6 short bullets", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 1, appsKind: "live" }} />);
+  act(() => {
+    host.querySelector<HTMLButtonElement>("[data-testid='callout-more']")?.click();
+  });
+  const bullets = [...host.querySelectorAll("[data-callout='bullets'] li")].map(
+    (item) => item.textContent ?? "",
+  );
+  expect(bullets.length).toBeGreaterThanOrEqual(4);
+  expect(bullets.length).toBeLessThanOrEqual(6);
 });
 
 it("never paints missing as ₹0 on one-app-only extras", () => {

@@ -3281,12 +3281,33 @@
 }
 .owner-dash .cmp-card {
   margin-top: 18px;
+  /* Compare cards put "+ Add metric" in the top-right; keep the (i) inline in the
+     title so the absolute corner rule from other dash cards cannot sit on the button. */
+}
+.owner-dash .cmp-card .i,
+.owner-dash .cmp-card h2 .i {
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  top: auto;
+  right: auto;
+  margin: 0;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  font-size: 12px;
+  line-height: 20px;
 }
 .owner-dash .cmp-ch {
   display: flex;
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
+}
+.owner-dash .cmp-ch > div:first-child {
+  min-width: 0;
+  padding-right: 8px;
 }
 .owner-dash .cmp-card h2 {
   font-size: 17px;
@@ -3345,7 +3366,10 @@
   text-decoration: underline;
 }
 .owner-dash .cmp-addw {
+  position: relative;
+  z-index: 1;
   flex: none;
+  margin-left: 12px;
 }
 .owner-dash .cmp-addbtn {
   display: inline-flex;
@@ -3559,6 +3583,11 @@
 .owner-dash .cmp-chg.flat {
   color: #47605d;
 }
+.owner-dash .cmp-restated-wrap {
+  position: relative;
+  display: inline-flex;
+  vertical-align: middle;
+}
 .owner-dash .cmp-restated {
   display: inline-flex;
   align-items: center;
@@ -3580,6 +3609,29 @@
   height: 8px;
   border-radius: 50%;
   background: #0a7a72;
+}
+.owner-dash .cmp-restated:focus-visible {
+  outline: 2px solid #0a7a72;
+  outline-offset: 2px;
+}
+.owner-dash .cmp-restated-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%);
+  z-index: 5;
+  min-width: 12em;
+  max-width: 18em;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: #0b1b1a;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  text-align: left;
+  box-shadow: 0 4px 12px rgba(20, 30, 60, 0.18);
 }
 .owner-dash .cmp-sec td {
   padding: 20px 0 8px;
@@ -3865,6 +3917,8 @@
   overflow-x: auto;
   max-width: 100%;
   margin-top: 12px;
+}
+.owner-dash .cmp-menu-scroll.cmp-scroll-hint {
   mask-image: linear-gradient(to right, #000 85%, transparent);
 }
 .owner-dash .cmp-menu-table {

@@ -18,7 +18,7 @@ import {
   comparisonRange,
   formatOwnerDateRange,
 } from "@rakazo/contracts";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
@@ -134,17 +134,46 @@ function formatCollapsedDays(days: readonly string[]): string {
 }
 
 function RestatedDot({ label }: { label: string }) {
+  const tipId = useId();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      setOpen(false);
+      rootRef.current?.querySelector("button")?.focus({ preventScroll: true });
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   return (
-    <button
-      type="button"
-      className="cmp-restated"
-      aria-label={label}
-      title={label}
-      onClick={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-      }}
-    />
+    <span className="cmp-restated-wrap" ref={rootRef}>
+      <button
+        type="button"
+        className="cmp-restated"
+        aria-label={label}
+        aria-describedby={open ? tipId : undefined}
+        aria-expanded={open}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onMouseEnter={() => setOpen(true)}
+        onMouseLeave={() => setOpen(false)}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          setOpen((value) => !value);
+        }}
+      />
+      {open ? (
+        <span id={tipId} role="tooltip" className="cmp-restated-tip">
+          {label}
+        </span>
+      ) : null}
+    </span>
   );
 }
 
@@ -186,7 +215,7 @@ function CellFace({
     ? formatPer100ChangePill(cell, higherIsBetter)
     : formatCompareChangePill(cell, higherIsBetter);
   const was = formatWasLine(cell.previous, unit === "per100" ? "per100" : unit);
-  const restatedLabel = "Updated: figures for this period were restated";
+  const restatedLabel = cell.restatedHint ?? "Updated: Sales was restated";
   return (
     <div className={`cmp-cell${narrow ? " cmp-cell-stack" : ""}`}>
       <div className="cmp-v">
@@ -224,6 +253,7 @@ function AddMetricPanel({
   onDone: () => void;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const scrollLock = useRef<{ x: number; y: number } | null>(null);
   const groups = view === "apps" ? COMPARE_APPS_EXTRA_GROUPS : COMPARE_OUTLETS_EXTRA_GROUPS;
   const lead =
     view === "apps"
@@ -231,24 +261,28 @@ function AddMetricPanel({
       : "Sales, orders, avg order value, prep time, rating and apps are always shown.";
   const selectedSet = new Set(selected);
 
+  useLayoutEffect(() => {
+    scrollLock.current = { x: window.scrollX, y: window.scrollY };
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.preventDefault();
-        onDone();
+        closeWithoutJump();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onDone]);
+  });
 
   const closeWithoutJump = () => {
-    const x = window.scrollX;
-    const y = window.scrollY;
+    const locked = scrollLock.current ?? { x: window.scrollX, y: window.scrollY };
     onDone();
-    requestAnimationFrame(() => {
-      window.scrollTo(x, y);
-    });
+    const restore = () => window.scrollTo(locked.x, locked.y);
+    restore();
+    requestAnimationFrame(restore);
+    setTimeout(restore, 0);
   };
 
   return (
@@ -297,9 +331,17 @@ function AddMetricPanel({
   );
 }
 
-function appsSubtitle(data: CompareData, block: CompareData["appsBlock"]): string {
+function appsSubtitle(
+  data: CompareData,
+  block: CompareData["appsBlock"],
+  platformFilter: OverviewPlatformFilter = "all",
+): string {
   const scope = data.outletLabel;
   const range = rangeLabelAlways(block.rangeFrom, block.rangeToInclusive);
+  // One-app filter: never say "same days for both apps".
+  if (platformFilter !== "all") {
+    return `${range} · ${APP_NAME[platformFilter]} only · ${scope}`;
+  }
   if (block.kind === "one_app" && block.notInYet) {
     const missing = APP_NAME[block.notInYet.app];
     const present = missing === "Swiggy" ? "Zomato" : "Swiggy";
@@ -310,7 +352,7 @@ function appsSubtitle(data: CompareData, block: CompareData["appsBlock"]): strin
       block.sharedDays.length + block.missingDays.length ||
       Math.round((Date.parse(block.rangeToInclusive) - Date.parse(block.rangeFrom)) / 86_400_000) +
         1;
-    const missing = block.missingDays.map(dayLabel).join(", ");
+    const missing = formatCollapsedDays(block.missingDays);
     return `Same days for both apps · ${block.sharedDays.length} of ${total} days (${missing} missing) · ${scope}`;
   }
   if (block.kind === "empty") {
@@ -319,21 +361,25 @@ function appsSubtitle(data: CompareData, block: CompareData["appsBlock"]): strin
   return `Same days for both apps · ${range} · ${scope}`;
 }
 
-/** Extra callout bullets beyond DataCallout's per-app daily/payout lines. */
+/**
+ * Compare callout extras (handoff §6). Written as single short facts so noteBullets does not
+ * split one sentence across bullets. DataCallout still adds the merged daily-reports line.
+ */
 function compareNotes(data: CompareData, view: CompareView): string[] {
   const block = data.appsBlock;
+  const rangeText = formatOwnerDateRange(block.rangeFrom, block.rangeToInclusive, "never");
   if (view === "apps") {
     const notes: string[] = [];
     if (block.kind === "one_app" && block.notInYet) {
       notes.push(
-        `${APP_NAME[block.notInYet.app]} has no days in ${formatOwnerDateRange(block.rangeFrom, block.rangeToInclusive, "never")}, so its column says Not in yet. It is never counted as ₹0`,
+        `${APP_NAME[block.notInYet.app]} has no days in ${rangeText} so its column says Not in yet and is never counted as ₹0`,
       );
     }
     notes.push(
-      "Zomato and Swiggy count sales a little differently, so compare the direction more than the exact ₹",
+      "Zomato and Swiggy count sales a little differently so compare the direction more than the exact ₹",
     );
     notes.push(
-      "Averages and prep time come from each app's own orders. They are never added across apps",
+      "Averages and prep time come from each app's own orders and are never added across apps",
     );
     if (data.payoutWeekLabel) {
       notes.push(`Per ₹100 uses the latest week both apps have paid: ${data.payoutWeekLabel}`);
@@ -341,29 +387,51 @@ function compareNotes(data: CompareData, view: CompareView): string[] {
     if (block.partialCompare && block.matchedDayCount != null) {
       notes.push(`Changes compare ${block.matchedDayCount} days only`);
     } else if (data.compareFrom && data.compareToInclusive) {
-      let line = `Changes compare with ${formatOwnerDateRange(data.compareFrom, data.compareToInclusive, "never")}`;
+      const compareText = formatOwnerDateRange(data.compareFrom, data.compareToInclusive, "never");
       if (block.kind === "one_app" && block.notInYet) {
-        line += `. ${APP_NAME[block.notInYet.app]} has no change because it has no days now`;
+        notes.push(
+          `Changes compare with ${compareText} and ${APP_NAME[block.notInYet.app]} has no change because it has no days now`,
+        );
+      } else {
+        notes.push(`Changes compare with ${compareText}`);
       }
-      notes.push(line);
     }
-    return notes;
+    // Daily-reports line comes from DataCallout → keep extras at most 5 so total is 4–6.
+    return notes.slice(0, 5);
   }
   const notes: string[] = [];
   if (block.kind === "one_app" && block.notInYet) {
     notes.push(
-      `${APP_NAME[block.notInYet.app]} has no days in ${formatOwnerDateRange(block.rangeFrom, block.rangeToInclusive, "never")}, so outlet numbers are ${block.notInYet.app === "swiggy" ? "Zomato" : "Swiggy"} only for now`,
+      `${APP_NAME[block.notInYet.app]} has no days in ${rangeText} so outlet numbers are ${block.notInYet.app === "swiggy" ? "Zomato" : "Swiggy"} only for now`,
     );
   }
-  notes.push(
-    "Totals add only sales and orders. Averages, prep time and rating are shown per outlet",
-  );
+  notes.push("Totals add only sales and orders");
+  notes.push("Averages, prep time and rating are shown per outlet");
   notes.push("Rating is the average of Zomato's daily rating");
-  return notes;
+  return notes.slice(0, 5);
 }
 
 function MenuHealthCard({ data }: { data: CompareData }) {
   const menu = data.menu;
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [menuOverflows, setMenuOverflows] = useState(false);
+
+  useEffect(() => {
+    const wrap = scrollRef.current;
+    if (!wrap) {
+      setMenuOverflows(false);
+      return;
+    }
+    const measure = () => {
+      setMenuOverflows(wrap.scrollWidth > wrap.clientWidth + 1);
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(wrap);
+    return () => observer.disconnect();
+  }, [menu]);
+
   if (!menu) return null;
   if (menu.kind === "connect") {
     return (
@@ -449,7 +517,14 @@ function MenuHealthCard({ data }: { data: CompareData }) {
             {subtitle ? <div className="cmp-sub">{subtitle}</div> : null}
           </div>
         </div>
-        <div className="cmp-menu-scroll">
+        <div
+          ref={scrollRef}
+          className={`cmp-menu-scroll${menuOverflows ? " cmp-scroll-hint" : ""}`}
+          data-overflow={menuOverflows ? "true" : "false"}
+        >
+          {menuOverflows ? (
+            <p className="cmp-scroll-note">Swipe sideways for more outlets</p>
+          ) : null}
           <table className="cmp-menu-table">
             <thead>
               <tr>
@@ -579,7 +654,7 @@ function AppsCard({
               Same days for both apps where both report.
             </InfoTooltip>
           </h2>
-          <div className="cmp-sub">{appsSubtitle(data, block)}</div>
+          <div className="cmp-sub">{appsSubtitle(data, block, platformFilter)}</div>
         </div>
         {bothConnected ? (
           <div className="cmp-addw">
@@ -589,7 +664,7 @@ function AppsCard({
               className={`cmp-addbtn${addOpen ? " on" : ""}`}
               data-testid="cmp-add-metric"
               aria-expanded={addOpen}
-              onClick={() => onAddOpen(!addOpen)}
+              onClick={() => (addOpen ? closeAdd() : onAddOpen(true))}
             >
               + Add metric{extras.length > 0 ? ` · ${extras.length}` : ""} {addOpen ? "▴" : "▾"}
             </button>
@@ -947,7 +1022,7 @@ function OutletsCard({
             className={`cmp-addbtn${addOpen ? " on" : ""}`}
             data-testid="cmp-add-metric"
             aria-expanded={addOpen}
-            onClick={() => onAddOpen(!addOpen)}
+            onClick={() => (addOpen ? closeAdd() : onAddOpen(true))}
           >
             + Add metric{extras.length > 0 ? ` · ${extras.length}` : ""} {addOpen ? "▴" : "▾"}
           </button>
@@ -1457,15 +1532,8 @@ export function CompareScreen({
 
             <DataCallout
               apps={apps as AppDataSpan[]}
-              showPayoutWeek
-              notes={
-                live
-                  ? [data.lagNote, data.note, ...notes]
-                      .filter((line): line is string => Boolean(line?.trim()))
-                      .filter((line) => !/\bleft out\b/i.test(line))
-                      .slice(0, 6)
-                  : notes
-              }
+              showPayoutWeek={false}
+              notes={notes}
               reserveLines={6}
             />
 
@@ -1538,16 +1606,24 @@ export function CompareScreen({
   );
 }
 
+function readPlatformParam(): OverviewPlatformFilter | undefined {
+  if (typeof window === "undefined") return undefined;
+  const value = new URLSearchParams(window.location.search).get("platform");
+  return value === "zomato" || value === "swiggy" ? value : undefined;
+}
+
 export function CompareFixtureScreen({
   fixture,
   compareDefault = "on",
   sidebarLinks,
   restaurantId = FIXTURE_RESTAURANT_ID,
+  initial,
 }: {
   fixture?: CompareFixtureOptions;
   compareDefault?: "on" | "off";
   sidebarLinks?: OverviewSidebarLinks;
   restaurantId?: string;
+  initial?: CompareInitial;
 }) {
   const data = useMemo(() => compareFixture(fixture), [fixture]);
   return (
@@ -1559,6 +1635,8 @@ export function CompareFixtureScreen({
       restaurantId={restaurantId}
       initial={{
         view: readViewParam() ?? data.defaultView,
+        platform: readPlatformParam(),
+        ...initial,
       }}
     />
   );

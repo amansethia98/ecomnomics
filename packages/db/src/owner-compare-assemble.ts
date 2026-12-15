@@ -148,6 +148,10 @@ export type CompareHealthDay = {
   platform: OverviewApp;
   date: string;
   status: string;
+  /** Optional prior figure (paise) when the restatement payload includes it. */
+  previousPaise?: number | null;
+  /** Optional restated figure (paise) when the restatement payload includes it. */
+  currentPaise?: number | null;
 };
 
 export type CompareAssembleInput = {
@@ -332,13 +336,40 @@ function restatedDaysFor(
   return [...found].sort();
 }
 
-function restatedFor(
+/** ₹ for restated tips only — made-up/fixture values, never a live restaurant figure in tests. */
+function hintPaise(paise: number): string {
+  const rupees = Math.round(shownPaise(paise) / 100);
+  return `₹${rupees.toLocaleString("en-IN")}`;
+}
+
+/** Owner-facing restated tip: which figure, which day, and from→to when known. */
+function salesRestatedHint(
   health: readonly CompareHealthDay[] | undefined,
-  app: OverviewApp,
-  days: ReadonlySet<string>,
+  days: readonly string[],
+  app?: OverviewApp,
   outletIds?: ReadonlySet<string>,
-): boolean {
-  return restatedDaysFor(health, app, days, outletIds).length > 0;
+): string | undefined {
+  if (days.length === 0) return undefined;
+  const dayText = days.map(shortDay).join(", ");
+  const rows =
+    health?.filter((row) => {
+      if (row.status !== "restated" || !days.includes(row.date)) return false;
+      if (app && row.platform !== app) return false;
+      if (outletIds && !outletIds.has(row.outletId)) return false;
+      return true;
+    }) ?? [];
+  const withValues = rows.filter(
+    (row) =>
+      row.previousPaise != null &&
+      row.currentPaise != null &&
+      Number.isFinite(row.previousPaise) &&
+      Number.isFinite(row.currentPaise),
+  );
+  if (withValues.length === 1 && days.length === 1) {
+    const row = withValues[0]!;
+    return `Updated: Sales for ${dayText} was restated from ${hintPaise(row.previousPaise!)} to ${hintPaise(row.currentPaise!)}`;
+  }
+  return `Updated: Sales for ${dayText} was restated`;
 }
 
 function appHasOrdersDay(
@@ -825,12 +856,19 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
           ? metricValue(def.key, facts, pairedPrev, app, selected).value
           : null;
       // Health is day-level only: flag sales (the primary cell), not every metric.
-      const restated = def.key === "sales" && restatedFor(health, app, useDays, selected);
+      const restatedDays =
+        def.key === "sales" ? restatedDaysFor(health, app, useDays, selected) : [];
+      const restatedHint =
+        restatedDays.length > 0
+          ? salesRestatedHint(health, restatedDays, app, selected)
+          : undefined;
       row[app] = {
         value: now.value,
         previous: compareOn ? previous : null,
         ...(matched !== undefined ? { matched } : {}),
-        ...(restated ? { restated: true } : {}),
+        ...(restatedDays.length > 0
+          ? { restated: true, ...(restatedHint ? { restatedHint } : {}) }
+          : {}),
         ...(now.absent ? { absent: now.absent } : {}),
       };
     }
@@ -950,27 +988,33 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
         ? null
         : ordersParts.reduce<number>((total, part) => total + (part ?? 0), 0);
 
-      const compareOutletShared =
+      // Earlier must use the paired days for the current day set — never a longer previous window.
+      const compareOutletReady = new Set(
         compareOn && compareFrom && compareToInclusive
-          ? sharedAppDays(
-              facts,
-              spans,
-              sumApps.length >= 2 ? sumApps : sumApps,
-              compareFrom,
-              compareToInclusive,
-              outletSet,
-            ).shared
-          : [];
-      // Earlier covers the same apps as current (paired-days rule for the outlet).
-      const prevDaySet = new Set(
-        !outletLagging && compareOutletShared.length >= COMPARE_MIN_SHARED_DAYS
-          ? compareOutletShared
-          : compareOn && compareFrom && compareToInclusive
-            ? daysBetweenInclusive(compareFrom, compareToInclusive).filter((day) =>
+          ? sumApps.length >= 2
+            ? sharedAppDays(facts, spans, sumApps, compareFrom, compareToInclusive, outletSet)
+                .shared
+            : daysBetweenInclusive(compareFrom, compareToInclusive).filter((day) =>
                 sumApps.some((app) => appHasOrdersDay(facts, spans, app, day, outletSet)),
               )
-            : [],
+          : [],
       );
+      const outletPairs = compareOn
+        ? (range.pairs ?? []).filter(([cur, cmp]) => daySet.has(cur) && compareOutletReady.has(cmp))
+        : [];
+      const prevDaySet = new Set(outletPairs.map((pair) => pair[1]));
+      const pairedCurrent = new Set(outletPairs.map((pair) => pair[0]));
+      const salesMatched =
+        compareOn && pairedCurrent.size > 0 && pairedCurrent.size < daySet.size
+          ? (() => {
+              const parts = sumApps.map((app) => salesOf(facts, pairedCurrent, app, outletSet));
+              if (parts.every((part) => part == null)) return null;
+              return parts.reduce<number>(
+                (total, part) => total + (part == null ? 0 : shownPaise(part)),
+                0,
+              );
+            })()
+          : undefined;
       const prevSalesParts = sumApps.map((app) => salesOf(facts, prevDaySet, app, outletSet));
       const prevOrdersParts = sumApps.map((app) => ordersOf(facts, prevDaySet, app, outletSet));
       const prevSales =
@@ -1090,15 +1134,40 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
         area: outlet.area,
         linked: [...linked],
         tag: outletTag(facts, spans, outlet.id, linked, rangeFrom, rangeToInclusive, appsForOutlet),
-        sales: {
-          value: salesTotal,
-          previous: prevSales,
-          ...(restatedFor(health, "zomato", daySet, outletSet) ||
-          restatedFor(health, "swiggy", daySet, outletSet)
-            ? { restated: true }
+        sales: (() => {
+          const restatedDays = [
+            ...restatedDaysFor(health, "zomato", daySet, outletSet),
+            ...restatedDaysFor(health, "swiggy", daySet, outletSet),
+          ].sort();
+          const uniqueDays = [...new Set(restatedDays)];
+          const hint =
+            uniqueDays.length > 0
+              ? salesRestatedHint(health, uniqueDays, undefined, outletSet)
+              : undefined;
+          return {
+            value: salesTotal,
+            previous: prevSales,
+            ...(salesMatched !== undefined ? { matched: salesMatched } : {}),
+            ...(uniqueDays.length > 0
+              ? { restated: true, ...(hint ? { restatedHint: hint } : {}) }
+              : {}),
+          };
+        })(),
+        orders: {
+          value: ordersTotal,
+          previous: prevOrders,
+          ...(compareOn && pairedCurrent.size > 0 && pairedCurrent.size < daySet.size
+            ? {
+                matched: (() => {
+                  const parts = sumApps.map((app) =>
+                    ordersOf(facts, pairedCurrent, app, outletSet),
+                  );
+                  if (parts.every((part) => part == null)) return null;
+                  return parts.reduce<number>((total, part) => total + (part ?? 0), 0);
+                })(),
+              }
             : {}),
         },
-        orders: { value: ordersTotal, previous: prevOrders },
         aov: {
           value: aovValue,
           previous: aovPrev,

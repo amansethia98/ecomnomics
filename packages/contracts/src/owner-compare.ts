@@ -416,6 +416,8 @@ export const CompareCellSchema = z.object({
   matched: z.number().nullable().optional(),
   /** True when this cell's window includes a restated day for its source keys. */
   restated: z.boolean().optional(),
+  /** Plain-language tooltip for the updated dot (which figure / day changed). */
+  restatedHint: z.string().optional(),
   /**
    * Why the value is absent: not_in_yet (no days in range), not_given (app does not supply),
    * no_orders (zero orders so rate/average is blank), awaiting_payout.

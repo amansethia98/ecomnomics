@@ -494,7 +494,14 @@ describe("assembleCompare", () => {
       ...dailyFor("o1", "swiggy", "2026-11-25", "2026-12-01"),
     ];
     const health: CompareHealthDay[] = [
-      { outletId: "o1", platform: "swiggy", date: "2026-11-28", status: "restated" },
+      {
+        outletId: "o1",
+        platform: "swiggy",
+        date: "2026-11-28",
+        status: "restated",
+        previousPaise: 8_000,
+        currentPaise: 9_500,
+      },
     ];
     const data = run({
       outlets,
@@ -508,6 +515,38 @@ describe("assembleCompare", () => {
     });
     expect(row(data, "sales").swiggy.restated).toBe(true);
     expect(row(data, "sales").zomato.restated).toBeUndefined();
+    expect(row(data, "sales").swiggy.restatedHint).toMatch(
+      /^Updated: Sales for 28 Nov was restated from ₹80 to ₹95$/,
+    );
+  });
+
+  it("pairs outlet earlier days with the current partial range, not the full previous window", () => {
+    const outlets = [outlet(1)];
+    const spans = spansFor(outlets, { zomato: "2026-12-04", swiggy: "2026-12-04" });
+    // Current window 28 Nov – 4 Dec has data only on 1 – 4 Dec (4 days).
+    // Previous window 21 – 27 Nov has all 7 days — without pairing, "was" would use 7 days.
+    const facts = [
+      ...dailyFor("o1", "zomato", "2026-11-21", "2026-11-27", { orders: 10, sales: 10_000 }),
+      ...dailyFor("o1", "swiggy", "2026-11-21", "2026-11-27", { orders: 10, sales: 10_000 }),
+      ...dailyFor("o1", "zomato", "2026-12-01", "2026-12-04", { orders: 10, sales: 10_000 }),
+      ...dailyFor("o1", "swiggy", "2026-12-01", "2026-12-04", { orders: 10, sales: 10_000 }),
+    ];
+    const data = run({
+      outlets,
+      spans,
+      facts,
+      today: "2026-12-04",
+      request: {
+        preset: "custom",
+        custom: { from: "2026-11-28", toInclusive: "2026-12-04" },
+        compare: "on",
+      },
+    });
+    const outletRow = data.outletsBlock.rows[0];
+    expect(outletRow?.orders.value).toBe(80); // 4 days × 2 apps × 10
+    // Paired earlier days are 24 – 27 Nov only (4), not all 7 of 21 – 27 Nov.
+    expect(outletRow?.orders.previous).toBe(80);
+    expect(outletRow?.sales.previous).toBe(outletRow?.sales.value);
   });
 
   it("hides menu when Swiggy is not linked and surfaces notGiven for blank scores", () => {
