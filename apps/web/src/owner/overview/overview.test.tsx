@@ -547,3 +547,34 @@ it("labels every Overview figure with its source, in the cards and in the platfo
   expect(panel).not.toContain("Discounts");
   expect(panel).not.toContain("Ads");
 });
+
+it("on a phone the per-app card has short names and one source line; on a desktop it is unchanged", () => {
+  const stub = (on: boolean) =>
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: on && query === "(max-width: 700px)",
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+  stub(true);
+  const phone = render(<OverviewScreen data={overviewFixture()} showSidebar />);
+  const names = [...phone.querySelectorAll(".plat .mg .l")].map((item) => item.textContent);
+  expect(names.length).toBeGreaterThan(0);
+  for (const name of names) expect(name).not.toMatch(/\((daily report|payout)/);
+  expect(phone.querySelectorAll(".plat .mg-src")).toHaveLength(
+    phone.querySelectorAll(".plat").length,
+  );
+  expect(phone.querySelector(".plat .mg-src")?.textContent).toMatch(/from daily reports/);
+  act(() => root?.unmount());
+  root = null;
+  document.body.replaceChildren();
+  stub(false);
+  const desktop = render(<OverviewScreen data={overviewFixture()} showSidebar />);
+  expect(desktop.querySelectorAll(".plat .mg-src")).toHaveLength(0);
+  expect(
+    [...desktop.querySelectorAll(".plat .mg .l")].some((item) =>
+      /\((daily report|payout)\)/.test(item.textContent ?? ""),
+    ),
+  ).toBe(true);
+  vi.unstubAllGlobals();
+});

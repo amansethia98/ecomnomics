@@ -1,7 +1,9 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import type { CSSProperties } from "react";
-import { useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
+import { compactBullets, noteBullets } from "./callout-bullets";
 import { notesForPickedApps } from "./callout-notes";
+import { useMaxWidth } from "./metric-label";
 import { payoutCalloutLine } from "./payout-estimate";
 
 /** One linked app's latest daily date and latest paid payout week, as ISO civil dates. */
@@ -87,6 +89,55 @@ export function buildDataCallout(apps: readonly AppDataSpan[]): {
   };
 }
 
+/** The width at which the notes fold into one line and a link (phones; tablets and laptops keep the paragraphs). */
+export const CALLOUT_FOLD_MAX = 600;
+
+/** "Data till Zomato 12 Dec · Swiggy 1 Dec": the one line a phone shows, from the same days the paragraph names. */
+export function dataTillLine(apps: readonly AppDataSpan[]): string {
+  return `Data till ${dailyReportsText(apps)}`;
+}
+
+/**
+ * The same facts as the two paragraphs, one per bullet: each app's newest daily day and, where the
+ * page shows payout weeks, how far its payout files go. Names and dates come from `apps`.
+ */
+export function dataBullets(apps: readonly AppDataSpan[], showPayoutWeek: boolean): string[] {
+  const dayText = (iso: string) => formatOwnerDateRange(iso, iso, "never");
+  const rangeText = (week: { from: string; toInclusive: string }) =>
+    formatOwnerDateRange(
+      week.from,
+      week.toInclusive,
+      yearsForPayout(apps).length > 1 ? "always" : "never",
+    );
+  const out = apps.map((app) => {
+    const day = app.latestDaily ?? app.lastDaily;
+    return day
+      ? `${app.name}: daily reports to ${dayText(day)}`
+      : `${app.name}: no daily reports yet`;
+  });
+  if (!showPayoutWeek) return out;
+  if (apps.some((app) => app.lastActualPayout !== undefined)) {
+    for (const app of apps) {
+      out.push(
+        app.lastActualPayout
+          ? `${app.name}: payouts actual to ${dayText(app.lastActualPayout)}`
+          : `${app.name}: no payout file yet`,
+      );
+    }
+    if (apps.some((app) => app.payoutEstimated)) out.push("Later days are estimated");
+    return out;
+  }
+  for (const app of apps) {
+    out.push(
+      app.latestPaidWeek
+        ? `${app.name}: latest paid week ${rangeText(app.latestPaidWeek)}`
+        : `${app.name}: no paid week yet`,
+    );
+    if (app.pendingWeek) out.push(`${app.name}: ${rangeText(app.pendingWeek)} not paid yet`);
+  }
+  return out;
+}
+
 /**
  * Two short callout lines under the chips. Line 2 (payout weeks) is shown only when
  * `showPayoutWeek` is on — Overview has payout-week cards, so it passes true.
@@ -112,6 +163,9 @@ export function DataCallout({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const lastHeight = useRef<number | null>(null);
+  const folded = useMaxWidth(CALLOUT_FOLD_MAX);
+  const [open, setOpen] = useState(false);
+  const notesId = useId();
   // The callout is as tall as its current lines. When that height changes (a range, app or
   // compare change adds or drops a line), it slides from the old height to the new one over
   // about 200ms, so what is under it moves smoothly instead of jumping. No slide when the
@@ -144,6 +198,34 @@ export function DataCallout({
     "--callout-lines": reserveLines,
     "--callout-lines-narrow": reserveLinesNarrow ?? reserveLines,
   } as CSSProperties;
+  if (folded) {
+    // A phone: one line with the days the data runs to, and a link that opens the notes as bullets.
+    const bullets = compactBullets([...dataBullets(apps, showPayoutWeek), ...noteBullets(extra)]);
+    return (
+      <div
+        ref={ref}
+        className="owner-data-callout folded"
+        data-testid="data-callout"
+        data-open={open ? "true" : "false"}
+      >
+        <button
+          type="button"
+          className="callout-more"
+          data-testid="callout-more"
+          aria-expanded={open}
+          aria-controls={notesId}
+          onClick={() => setOpen((value) => !value)}
+        >
+          How these numbers work <span aria-hidden="true">›</span>
+        </button>
+        <ul id={notesId} className="callout-bullets" data-callout="bullets" hidden={!open}>
+          {bullets.map((bullet) => (
+            <li key={bullet}>{bullet}</li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
   return (
     <div ref={ref} className="owner-data-callout" data-testid="data-callout" style={style}>
       {apps.length > 0 ? <p data-callout="metrics">{metricsLine}</p> : null}

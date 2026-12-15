@@ -1,6 +1,7 @@
 import type { PayoutCardEstimate, PayoutEstimateApp, PayoutEstimateBlock } from "@rakazo/contracts";
 import { formatOwnerDateRange } from "@rakazo/contracts";
 import type { ReactNode } from "react";
+import { keepGapTogether, MetricLabel, usePhone } from "./metric-label";
 
 /**
  * The shared payout-estimate pattern (METRIC-MAP kind H) for every page's payout figures.
@@ -299,6 +300,7 @@ export function PayoutSecondLine({
   /** Shown in the slot when the face has no second line (e.g. the change line). */
   children?: ReactNode;
 }) {
+  const phone = usePhone();
   if (face.second?.kind === "estimate") {
     return (
       <div
@@ -307,7 +309,11 @@ export function PayoutSecondLine({
         data-estimate="line"
         title={face.second.text}
       >
-        <span className="est-text">{face.second.text}</span>
+        <span className="est-text">
+          {phone && className.includes("mg-est")
+            ? keepGapTogether(face.second.text)
+            : face.second.text}
+        </span>
       </div>
     );
   }
@@ -350,8 +356,14 @@ export function PayoutMetric({
   const title = payoutTooltip({ base: help ?? label, estimate, unit, adAffected });
   return (
     <div data-payout-metric={label} title={title}>
-      <div className="l">{label}</div>
-      <div className={emphasis && face.main !== "Not in yet" ? "n g" : "n"}>{face.main}</div>
+      <div className="l">
+        <MetricLabel label={label} />
+      </div>
+      <div
+        className={`${emphasis && face.main !== "Not in yet" ? "n g" : "n"}${face.main.startsWith("No payout files") ? " n-words" : ""}`}
+      >
+        {face.main}
+      </div>
       <PayoutSecondLine face={face} className="est mg-est" />
     </div>
   );

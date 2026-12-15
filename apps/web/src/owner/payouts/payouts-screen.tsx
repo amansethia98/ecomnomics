@@ -21,6 +21,7 @@ import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
 import { useReportFilters } from "../blocks/filter-carry";
+import { MgSource } from "../blocks/metric-label";
 import { OutletPicker } from "../blocks/outlet-picker";
 import { OwnerFilters } from "../blocks/owner-filters";
 import { OwnerPageHeader } from "../blocks/page-header";
@@ -414,10 +415,25 @@ export function PayoutsScreen({
                         </span>
                         <span className="sh">
                           {block.payoutEstimate?.lastActual
-                            ? "Last actual payout " + day(block.payoutEstimate.lastActual)
+                            ? [
+                                <span key="long" className="sh-long">
+                                  {"Last actual payout " + day(block.payoutEstimate.lastActual)}
+                                </span>,
+                                <span key="short" className="sh-short">
+                                  {"Last payout " + day(block.payoutEstimate.lastActual)}
+                                </span>,
+                              ]
                             : "No payout file yet"}
                         </span>
                       </div>
+                      <MgSource
+                        labels={[
+                          ...one.steps.map((step) => step.label),
+                          ...one.cards
+                            .filter((card) => card.key === "payout_pct")
+                            .map((card) => card.label),
+                        ]}
+                      />
                       <div className="mg">
                         {one.steps.map((step) => (
                           <PayoutMetric
@@ -517,7 +533,17 @@ function PayoutsCardView({
       <div className="t" title={card.label}>
         {card.label}
       </div>
-      <div className={face.main === "Not in yet" ? "v nyi" : "v"}>{face.main}</div>
+      <div
+        className={
+          face.main === "Not in yet"
+            ? "v nyi"
+            : face.main.startsWith("No payout files")
+              ? "v v-words"
+              : "v"
+        }
+      >
+        {face.main}
+      </div>
       <PayoutSecondLine face={face} className="ch">
         {changeLine}
       </PayoutSecondLine>
@@ -563,7 +589,17 @@ function StepRow({
         />
       </span>
       <span className="vv">
-        <span className={face.main === "Not in yet" ? "v nyi" : "v"}>{face.main}</span>
+        <span
+          className={
+            face.main === "Not in yet"
+              ? "v nyi"
+              : face.main.startsWith("No payout files")
+                ? "v v-words"
+                : "v"
+          }
+        >
+          {face.main}
+        </span>
         <PayoutSecondLine face={face} className="est po-est" />
       </span>
     </div>

@@ -503,3 +503,19 @@ it("still lets a % chart's axis go below 0 when a value is genuinely negative", 
   const ticks = yTicks(host);
   expect(ticks.some((tick) => /^[-−]/.test(tick))).toBe(true);
 });
+
+it("names the last-period line with its dates on a desktop, and without them on a phone", () => {
+  const desktop = chart({ compareRangeLabel: "vs 29 Nov – 5 Dec" });
+  const full = [...desktop.querySelectorAll(".leg button")].find((item) =>
+    item.textContent?.includes("Last period"),
+  );
+  expect(full?.textContent).toContain("Last period (29 Nov – 5 Dec)");
+  act(() => root?.unmount());
+  root = null;
+  document.body.replaceChildren();
+  const phone = chart({ compareRangeLabel: "vs 29 Nov – 5 Dec", narrow: true });
+  const short = [...phone.querySelectorAll(".leg button")].find((item) =>
+    item.textContent?.includes("Last period"),
+  );
+  expect(short?.querySelector(".owner-scrub-name")?.textContent).toBe("Last period");
+});

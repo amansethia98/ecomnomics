@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { act } from "react";
 import type { Root } from "react-dom/client";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { buildDataCallout, DataCallout } from "./data-callout";
 
 let root: Root | null = null;
@@ -22,6 +22,7 @@ afterEach(() => {
   act(() => root?.unmount());
   root = null;
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
 });
 
 const zomato = {
@@ -153,4 +154,132 @@ it("shows a line about an app only when that app is picked", () => {
   document.body.replaceChildren();
   const both = render(<DataCallout apps={[zomato, swiggy]} notes={notes} />);
   expect(text(both)).toEqual(notes);
+});
+
+// ---- Phone (600 px and narrower): one line, a link, and the notes as bullets ----
+function width(px: number) {
+  vi.stubGlobal("matchMedia", (query: string) => {
+    const max = /max-width: (\d+)px/.exec(query)?.[1];
+    return {
+      matches: max !== undefined && px <= Number(max),
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+  });
+}
+const click = (element: Element | null | undefined) =>
+  act(() => {
+    element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+  });
+
+it("keeps the paragraphs above 600 px", () => {
+  width(601);
+  const host = render(<DataCallout apps={[zomato, swiggy]} showPayoutWeek />);
+  expect(host.querySelector("[data-callout=metrics]")?.textContent).toBe(
+    "All metrics: data till Zomato 3 Dec · Swiggy 1 Dec",
+  );
+  expect(host.querySelector("[data-testid=callout-more]")).toBeNull();
+});
+
+it("shows only the link at 600 px and under (the chip row already names the days), with the days in the bullets", () => {
+  width(600);
+  const host = render(<DataCallout apps={[zomato, swiggy]} showPayoutWeek />);
+  expect(host.querySelector("[data-callout=summary]")).toBeNull();
+  expect(host.textContent).not.toContain("Data till");
+  expect(host.querySelector("[data-callout=metrics]")).toBeNull();
+  expect(host.querySelector("[data-testid=callout-more]")?.textContent).toContain(
+    "How these numbers work",
+  );
+  const bullets = [...host.querySelectorAll("[data-callout=bullets] li")].map((i) => i.textContent);
+  expect(bullets).toContain("Zomato daily reports to 3 Dec · Swiggy daily reports to 1 Dec");
+});
+
+it("slides from the old height to the new one, with real pixel heights", () => {
+  width(1280);
+  const calls: Keyframe[][] = [];
+  const proto = HTMLElement.prototype as unknown as {
+    animate?: unknown;
+    getAnimations?: unknown;
+  };
+  const oldAnimate = proto.animate;
+  const oldGet = proto.getAnimations;
+  proto.animate = (frames: Keyframe[]) => {
+    calls.push(frames);
+    return { cancel() {} };
+  };
+  proto.getAnimations = () => [];
+  const heights = [40, 80];
+  let call = 0;
+  const spy = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(() => ({ height: heights[Math.min(call, 1)] }) as DOMRect);
+  try {
+    const host = render(<DataCallout apps={[zomato, swiggy]} />);
+    call = 1;
+    act(() => {
+      root?.render(<DataCallout apps={[zomato, swiggy]} notes={["One more line of notes."]} />);
+    });
+    expect(host.querySelector("[data-callout=note]")).not.toBeNull();
+    expect(calls.length).toBe(1);
+    expect(calls[0]?.[0]?.height).toBe("40px");
+    expect(calls[0]?.[1]?.height).toBe("80px");
+  } finally {
+    spy.mockRestore();
+    proto.animate = oldAnimate;
+    proto.getAnimations = oldGet;
+  }
+});
+
+it("opens and closes the notes in place, as bullets that follow the apps and the notes", () => {
+  width(390);
+  const host = render(
+    <DataCallout
+      apps={[zomato, swiggy]}
+      showPayoutWeek
+      notes={["Swiggy figures after 1 Dec haven't come in yet."]}
+    />,
+  );
+  const link = host.querySelector("[data-testid=callout-more]");
+  const list = host.querySelector("[data-callout=bullets]") as HTMLElement;
+  expect(link?.getAttribute("aria-expanded")).toBe("false");
+  expect(list.hidden).toBe(true);
+  click(link);
+  expect(link?.getAttribute("aria-expanded")).toBe("true");
+  expect(list.hidden).toBe(false);
+  expect([...list.querySelectorAll("li")].map((item) => item.textContent)).toEqual([
+    "Zomato daily reports to 3 Dec · Swiggy daily reports to 1 Dec",
+    "Zomato: latest paid week 16 – 22 Nov",
+    "Swiggy: latest paid week 15 – 21 Nov",
+    "Swiggy: nothing after 1 Dec yet",
+  ]);
+  click(link);
+  expect(list.hidden).toBe(true);
+  expect(link?.getAttribute("aria-expanded")).toBe("false");
+});
+
+it("drops a note about an app that is not picked, in the bullets too", () => {
+  width(390);
+  const host = render(
+    <DataCallout apps={[zomato]} notes={["Swiggy figures after 1 Dec haven't come in yet."]} />,
+  );
+  const bullets = [...host.querySelectorAll("[data-callout=bullets] li")].map((i) => i.textContent);
+  expect(bullets).toEqual(["Zomato: daily reports to 3 Dec"]);
+});
+
+it("uses the estimate wording for payouts when a page asks for it", () => {
+  width(390);
+  const host = render(
+    <DataCallout
+      apps={[
+        { ...zomato, lastActualPayout: "2026-11-30", payoutEstimated: true },
+        { ...swiggy, lastActualPayout: null },
+      ]}
+      showPayoutWeek
+    />,
+  );
+  const bullets = [...host.querySelectorAll("[data-callout=bullets] li")].map((i) => i.textContent);
+  expect(bullets).toContain("Zomato: payouts actual to 30 Nov");
+  expect(bullets).toContain("Swiggy: no payout file yet");
+  expect(bullets).toContain("Later days are estimated");
 });
