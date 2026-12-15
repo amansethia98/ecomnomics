@@ -1,9 +1,7 @@
 import { formatOwnerDateRange } from "@rakazo/contracts";
-import type { CSSProperties } from "react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { compactBullets, noteBullets } from "./callout-bullets";
 import { notesForPickedApps } from "./callout-notes";
-import { useMaxWidth } from "./metric-label";
 import { payoutCalloutLine } from "./payout-estimate";
 
 /** One linked app's latest daily date and latest paid payout week, as ISO civil dates. */
@@ -89,10 +87,7 @@ export function buildDataCallout(apps: readonly AppDataSpan[]): {
   };
 }
 
-/** The width at which the notes fold into one line and a link (phones; tablets and laptops keep the paragraphs). */
-export const CALLOUT_FOLD_MAX = 600;
-
-/** "Data till Zomato 12 Dec · Swiggy 1 Dec": the one line a phone shows, from the same days the paragraph names. */
+/** "Data till Zomato 12 Dec · Swiggy 1 Dec". No longer shown (the chips above name the days); kept for its callers and tests. */
 export function dataTillLine(apps: readonly AppDataSpan[]): string {
   return `Data till ${dailyReportsText(apps)}`;
 }
@@ -139,19 +134,21 @@ export function dataBullets(apps: readonly AppDataSpan[], showPayoutWeek: boolea
 }
 
 /**
- * Two short callout lines under the chips. Line 2 (payout weeks) is shown only when
- * `showPayoutWeek` is on — Overview has payout-week cards, so it passes true.
+ * The data notes under the chips, on every width: a "How these numbers work ›" link that opens the
+ * notes as short bullets (each fact once, at most about 8). Payout facts are included only when
+ * showPayoutWeek is on (Overview has payout-week cards, so it passes true).
  */
 export function DataCallout({
   apps,
   showPayoutWeek = false,
   notes = [],
   reserveLines = 0,
-  reserveLinesNarrow,
 }: {
   apps: readonly AppDataSpan[];
   /**
-   * Lines the callout keeps free even when it has fewer (default none), so a note that comes
+   * No longer reserves blank room: the notes fold on every width, so the block is one link tall
+   * when closed. Pages still pass it; a page waiting for its figures still shows the link. Was: lines
+   * kept free even when it has fewer (default none), so a note that comes
    * and goes with the range, platform or compare never moves what is under it. On a phone the
    * same lines wrap, so `reserveLinesNarrow` (default: the same) sets that count.
    */
@@ -163,7 +160,6 @@ export function DataCallout({
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const lastHeight = useRef<number | null>(null);
-  const folded = useMaxWidth(CALLOUT_FOLD_MAX);
   const [open, setOpen] = useState(false);
   const notesId = useId();
   // The callout is as tall as its current lines. When that height changes (a range, app or
@@ -188,53 +184,35 @@ export function DataCallout({
   });
   // No app yet (a filter change waiting for its figures): keep the space, say nothing.
   if (apps.length === 0 && reserveLines === 0) return null;
-  const { metricsLine, payoutLine } = buildDataCallout(apps);
   // A line about an app that isn't picked is not shown, on any page.
   const extra = notesForPickedApps(
     notes,
     apps.map((app) => app.name),
   );
-  const style = {
-    "--callout-lines": reserveLines,
-    "--callout-lines-narrow": reserveLinesNarrow ?? reserveLines,
-  } as CSSProperties;
-  if (folded) {
-    // A phone: one line with the days the data runs to, and a link that opens the notes as bullets.
-    const bullets = compactBullets([...dataBullets(apps, showPayoutWeek), ...noteBullets(extra)]);
-    return (
-      <div
-        ref={ref}
-        className="owner-data-callout folded"
-        data-testid="data-callout"
-        data-open={open ? "true" : "false"}
-      >
-        <button
-          type="button"
-          className="callout-more"
-          data-testid="callout-more"
-          aria-expanded={open}
-          aria-controls={notesId}
-          onClick={() => setOpen((value) => !value)}
-        >
-          How these numbers work <span aria-hidden="true">›</span>
-        </button>
-        <ul id={notesId} className="callout-bullets" data-callout="bullets" hidden={!open}>
-          {bullets.map((bullet) => (
-            <li key={bullet}>{bullet}</li>
-          ))}
-        </ul>
-      </div>
-    );
-  }
+  // Every width: a "How these numbers work" link that opens the notes as short bullets.
+  const bullets = compactBullets([...dataBullets(apps, showPayoutWeek), ...noteBullets(extra)]);
   return (
-    <div ref={ref} className="owner-data-callout" data-testid="data-callout" style={style}>
-      {apps.length > 0 ? <p data-callout="metrics">{metricsLine}</p> : null}
-      {apps.length > 0 && showPayoutWeek ? <p data-callout="payout">{payoutLine}</p> : null}
-      {extra.map((note) => (
-        <p key={note} data-callout="note">
-          {note}
-        </p>
-      ))}
+    <div
+      ref={ref}
+      className="owner-data-callout folded"
+      data-testid="data-callout"
+      data-open={open ? "true" : "false"}
+    >
+      <button
+        type="button"
+        className="callout-more"
+        data-testid="callout-more"
+        aria-expanded={open}
+        aria-controls={notesId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        How these numbers work <span aria-hidden="true">›</span>
+      </button>
+      <ul id={notesId} className="callout-bullets" data-callout="bullets" hidden={!open}>
+        {bullets.map((bullet) => (
+          <li key={bullet}>{bullet}</li>
+        ))}
+      </ul>
     </div>
   );
 }

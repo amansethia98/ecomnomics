@@ -70,9 +70,9 @@ it("holds a callout's space with no app yet, and says nothing until figures arri
   );
   const box = waiting.querySelector("[data-testid=data-callout]") as HTMLElement | null;
   expect(box).not.toBeNull();
-  expect(box?.textContent).toBe("");
-  expect(box?.style.getPropertyValue("--callout-lines")).toBe("3");
-  expect(box?.style.getPropertyValue("--callout-lines-narrow")).toBe("8");
+  // Only the link, with no bullets behind it, until the figures arrive.
+  expect(box?.textContent).toBe("How these numbers work ›");
+  expect(box?.querySelectorAll("li")).toHaveLength(0);
   act(() => root?.unmount());
   const none = render(<DataCallout apps={[]} showPayoutWeek />);
   expect(none.querySelector("[data-testid=data-callout]")).toBeNull();

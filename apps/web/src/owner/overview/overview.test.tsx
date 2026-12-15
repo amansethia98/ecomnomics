@@ -34,6 +34,9 @@ import { OverviewScreen } from "./overview-screen";
 import "../owner.css";
 import "../owner-dash.css";
 
+const bul = (h: HTMLElement) =>
+  [...h.querySelectorAll("[data-callout=bullets] li")].map((l) => l.textContent);
+
 let root: Root | null = null;
 
 function render(node: ReactNode) {
@@ -67,10 +70,12 @@ it("renders the Overview copy, figures, and mixed-basis note", () => {
   expect(host.textContent).toContain("₹1,77,713");
   expect(host.textContent).toContain("₹1,06,372");
   expect(host.textContent).toContain("₹390");
-  expect(host.textContent).toContain("All metrics: data till Zomato 1 Dec · Swiggy 1 Dec");
-  expect(host.textContent).toContain(
-    "Payout figures: Zomato actual to 29 Nov, Swiggy actual to 21 Nov; later days are estimated.",
-  );
+  // The notes fold on every width: a link, and the facts as bullets.
+  expect(bul(host)).toEqual([
+    "Zomato daily reports to 1 Dec · Swiggy daily reports to 1 Dec",
+    "Zomato payouts actual to 29 Nov · Swiggy payouts actual to 21 Nov; later days are estimated",
+  ]);
+  expect(host.textContent).not.toContain("All metrics: data till");
   expect(host.textContent).not.toContain("Payout figures are for 16–22 Nov");
   expect(host.textContent).toContain("25 Nov – 1 Dec 2026");
   expect(host.textContent).toContain("18 – 24 Nov");
@@ -294,7 +299,10 @@ it("scopes figures, chips and Trends to Zomato and hides the other app and the s
   expect(host.querySelector(".pz")?.textContent).toContain("Zomato");
   expect(host.querySelector(".ps2")).toBeNull();
   expect(host.querySelector(".share")).toBeNull();
-  expect(host.textContent).toContain("All metrics: data till Zomato 1 Dec");
+  expect(bul(host)).toEqual([
+    "Zomato: daily reports to 1 Dec",
+    "Zomato: payouts actual to 29 Nov; later days are estimated",
+  ]);
   expect(host.textContent).not.toContain("Swiggy 1 Dec");
   const sales = host.querySelector("[data-card=sales] .v")?.textContent;
   expect(sales).toBe("₹1,02,373");
@@ -515,7 +523,11 @@ it("names each app's daily-report day in the header, like the line under it, and
   expect(host.textContent).not.toContain("Last updated");
   const dates = (chip.match(/(Zomato|Swiggy) \d+ \w+/g) ?? []).join(" · ");
   expect(dates).not.toBe("");
-  expect(host.querySelector("[data-callout=metrics]")?.textContent).toContain(dates);
+  const bullets = bul(host).join(" ");
+  for (const part of dates.split(" · ")) {
+    const [app, ...day] = part.split(" ");
+    expect(bullets).toContain(app + " daily reports to " + day.join(" "));
+  }
 });
 
 it("draws the Trends (i) with the shared ring class on every page", () => {
