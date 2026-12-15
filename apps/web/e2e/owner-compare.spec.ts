@@ -337,4 +337,109 @@ test.describe("owner compare", () => {
     await expect(page.getByText("₹70,845")).toBeVisible();
     await expect(page.locator("[data-testid='cmp-not-in-warn']")).toHaveCount(0);
   });
+
+  test("outlets total-row dual values stay in-cell with 16 extras; no sticky sliver", async ({
+    page,
+  }) => {
+    const allExtras = [
+      "discount_per_order",
+      "new_customer_orders",
+      "complaints",
+      "repeat_customer_orders",
+      "lapsed_dormant_orders",
+      "impressions",
+      "menu_opens",
+      "cart_builds",
+      "rated_orders",
+      "poor_rated_orders",
+      "late_10_min",
+      "ads_orders",
+      "ads_sales",
+      "lunch_orders",
+      "dinner_orders",
+      "cancelled_by_you",
+    ];
+    await page.addInitScript((keys) => {
+      window.localStorage.setItem(
+        "ecomnomics.compare.metrics.fixture.outlets",
+        JSON.stringify(keys),
+      );
+    }, allExtras);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/owner-compare?view=outlets&outlets=3&appsKind=both");
+    await expect(page.locator("tr.cmp-tot")).toBeVisible();
+    await expect(page.locator("tr.cmp-tot")).toContainText("per app total");
+
+    const fit = await page.evaluate(() => {
+      const headers = [
+        ...document.querySelectorAll("[data-testid='cmp-outlets-table'] thead th"),
+      ].map((h) => (h.textContent ?? "").replace(/\s+/g, " ").trim());
+      const tot = [...document.querySelectorAll("tr.cmp-tot td")];
+      const adsIdx = headers.findIndex((h) => h.includes("Sales from Ads"));
+      const impressIdx = headers.findIndex((h) => h.includes("Impressions"));
+      if (adsIdx < 0 || impressIdx < 0) return "missing-cols";
+      // Wider than the fixture: 7-digit money + large impressions totals.
+      const adsBold = tot[adsIdx]?.querySelector("b");
+      const impressBold = tot[impressIdx]?.querySelector("b");
+      if (!(adsBold instanceof HTMLElement) || !(impressBold instanceof HTMLElement)) {
+        return "missing-bold";
+      }
+      adsBold.textContent = "₹1,47,400 · ₹1,25,000";
+      impressBold.textContent = "1,94,600 · 1,41,300";
+      const spills: string[] = [];
+      for (const cell of tot.slice(1, -1)) {
+        if (!(cell instanceof HTMLElement)) continue;
+        const bold = cell.querySelector("b");
+        if (!(bold instanceof HTMLElement)) continue;
+        const cr = cell.getBoundingClientRect();
+        const br = bold.getBoundingClientRect();
+        if (br.left < cr.left - 0.5 || br.right > cr.right + 0.5) {
+          spills.push((bold.textContent ?? "").trim().slice(0, 36));
+        }
+      }
+      const ads = adsBold.getBoundingClientRect();
+      // Two wide neighbours: keep ≥12px between value boxes (inject lunch too).
+      const lunchBold = tot[adsIdx + 1]?.querySelector("b");
+      if (lunchBold instanceof HTMLElement) {
+        lunchBold.textContent = "₹1,47,400 · ₹1,25,000";
+      }
+      const lunchBox = lunchBold?.getBoundingClientRect();
+      const gap = lunchBox ? lunchBox.left - ads.right : 99;
+      if (gap < 12 - 0.5) return `gap:${gap.toFixed(1)}`;
+      return spills.length ? `spill:${spills[0]}` : "ok";
+    });
+    expect(fit).toBe("ok");
+
+    await page.setViewportSize({ width: 768, height: 1000 });
+    await page.goto("/owner-compare?view=outlets&outlets=3&appsKind=both");
+    const wrap = page.locator(".cmp-outlets-scroll");
+    await expect(wrap).toBeVisible();
+    await wrap.evaluate((node) => {
+      node.scrollLeft = node.scrollWidth;
+      node.dispatchEvent(new Event("scrollend"));
+    });
+    const sliver = await page.evaluate(() => {
+      const sticky = document.querySelector(
+        "[data-testid='cmp-outlets-table'] thead th:first-child",
+      );
+      if (!(sticky instanceof HTMLElement)) return "no-sticky";
+      const stickyRight = sticky.getBoundingClientRect().right;
+      for (const cell of document.querySelectorAll("tr.cmp-tot td")) {
+        if (!(cell instanceof HTMLElement) || cell.cellIndex === 0) continue;
+        const bold = cell.querySelector("b") ?? cell;
+        if (!(bold instanceof HTMLElement)) continue;
+        const br = bold.getBoundingClientRect();
+        const cr = cell.getBoundingClientRect();
+        // Sliver: value paints across the sticky edge.
+        if (br.left < stickyRight - 0.5 && br.right > stickyRight + 0.5) {
+          return `sliver:${(bold.textContent ?? "").trim().slice(0, 24)}`;
+        }
+        if (br.left < cr.left - 0.5 || br.right > cr.right + 0.5) {
+          return `overflow:${(bold.textContent ?? "").trim().slice(0, 24)}`;
+        }
+      }
+      return "ok";
+    });
+    expect(sliver).toBe("ok");
+  });
 });

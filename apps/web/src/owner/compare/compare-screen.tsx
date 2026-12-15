@@ -99,8 +99,10 @@ type OutletSortKey = "sales" | "orders" | "aov" | "prep_time" | "rating" | Compa
  * Full table with 3 extras fits a 918px card at 1280 with no sideways scroll.
  * Sales fits ₹ + 7-digit + restated dot on CI fonts; Prep/extra keep "Zomato · Swiggy"
  * on one line; Rating fits "avg of daily" under the value.
- * 8px metric padding keeps ≥8px between neighbouring headers/values. More than 3 extras
- * use a wider extra column so long dual values stay inside their cell (card may scroll).
+ * 8px metric padding keeps ≥8px between neighbouring headers. More than 3 extras use a
+ * wider extra column so total-row dual values (incl. "per app total") stay in-cell with
+ * ~12px between neighbouring values — sized for e.g. "₹1,47,400 · ₹1,25,000" and
+ * "1,94,600 · 1,41,300" (card may scroll; do not clip with overflow:hidden).
  */
 const OUTLETS_COLS = {
   outlet: 104,
@@ -111,8 +113,11 @@ const OUTLETS_COLS = {
   rating: 74,
   /** With 8px pad: fits "Zomato · Swiggy" and 3-extra dual values; Prep→Apps stays ≤534. */
   extra: 98,
-  /** Long dual ₹ / impression pairs when many extras are on (scroll OK). */
-  extraWide: 136,
+  /**
+   * Many extras: padL 8 + ~150px 7-digit dual ₹ (Figtree 15/650) + ~4px spare so
+   * right-aligned neighbours keep ~12px (8 pad + spare). Buffer for CI fonts.
+   */
+  extraWide: 168,
   /** Short Zomato/Swiggy pills when extras are on; wider when "Swiggy to …" may show. */
   apps: 68,
   appsWide: 110,
