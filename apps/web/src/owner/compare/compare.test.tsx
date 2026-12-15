@@ -1,0 +1,196 @@
+// @vitest-environment jsdom
+import type { ReactNode } from "react";
+import { act } from "react";
+import type { Root } from "react-dom/client";
+import { createRoot } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { afterEach, expect, it, vi } from "vitest";
+
+const linguiT = (msg: unknown, ...values: unknown[]) => {
+  if (typeof msg === "string") return msg;
+  if (msg && typeof msg === "object" && "message" in (msg as object)) {
+    let text = String((msg as { message: string }).message);
+    const vars = (msg as { values?: Record<string, unknown> }).values;
+    if (vars) {
+      for (const [key, value] of Object.entries(vars)) {
+        text = text.replace(`{${key}}`, String(value));
+      }
+    }
+    return text;
+  }
+  if (msg && typeof (msg as TemplateStringsArray).reduce === "function") {
+    return (msg as TemplateStringsArray).reduce(
+      (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
+      "",
+    );
+  }
+  return String(msg ?? "");
+};
+vi.mock("@lingui/react/macro", () => ({
+  useLingui: () => ({ t: linguiT, _: linguiT }),
+}));
+vi.mock("@lingui/react", () => ({
+  useLingui: () => ({ t: linguiT, _: linguiT }),
+}));
+
+import { compareMetricsStorageKey } from "@rakazo/contracts";
+import "../owner.css";
+import "../owner-dash.css";
+import { compareFixture } from "./compare-fixture";
+import {
+  formatAbsentLabel,
+  formatCompareChangePill,
+  formatCompareMinutes,
+  formatComparePaise,
+  formatComparePer100,
+  formatCompareRating,
+  formatPer100ChangePill,
+  formatWasLine,
+  notGivenByLabel,
+} from "./compare-format";
+import {
+  loadCompareExtras,
+  resetCompareExtras,
+  sanitizeExtraKeys,
+  saveCompareExtras,
+} from "./compare-metrics-prefs";
+import { CompareFixtureScreen } from "./compare-screen";
+
+let root: Root | null = null;
+
+function render(node: ReactNode, path = "/owner-compare") {
+  window.history.replaceState(null, "", path);
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => {
+    root?.render(<MemoryRouter>{node}</MemoryRouter>);
+  });
+  return host;
+}
+
+afterEach(() => {
+  act(() => root?.unmount());
+  root = null;
+  document.body.replaceChildren();
+  window.history.replaceState(null, "", "/");
+  window.localStorage.clear();
+});
+
+it("formats paise with Indian grouping and never shows null as ₹0", () => {
+  expect(formatComparePaise(10_500_100)).toBe("₹1,05,001");
+  expect(formatComparePaise(0)).toBe("₹0");
+  expect(formatComparePaise(null)).toBe("—");
+  expect(formatCompareMinutes(11)).toBe("11.0 min");
+  expect(formatCompareRating(4.321)).toBe("4.32");
+  expect(formatComparePer100(23.33)).toBe("₹23.33");
+  expect(formatComparePer100(-0.16)).toBe("−₹0.16");
+  expect(formatWasLine(8_342_600, "paise")).toBe("was ₹83,426");
+  expect(notGivenByLabel("swiggy")).toBe("Not given by Swiggy");
+  expect(formatAbsentLabel("not_given", "swiggy")).toBe("Not given by Swiggy");
+});
+
+it("builds change pills with tone and skips % when previous is missing", () => {
+  const up = formatCompareChangePill({ value: 10_500_100, previous: 8_342_600 }, true);
+  expect(up?.text).toContain("+25.9%");
+  expect(up?.tone).toBe("good");
+  const badDiscount = formatCompareChangePill({ value: 15_300, previous: 11_600 }, false);
+  expect(badDiscount?.tone).toBe("bad");
+  expect(formatCompareChangePill({ value: 5, previous: null }, true)).toBeNull();
+  expect(formatCompareChangePill({ value: 5, previous: 1 }, null)).toBeNull();
+  const per100 = formatPer100ChangePill({ value: 44.52, previous: 45.96 }, true);
+  expect(per100?.text).toContain("₹1.44");
+  expect(per100?.tone).toBe("bad");
+});
+
+it("remembers extras in localStorage and drops unknown keys on reset", () => {
+  const key = compareMetricsStorageKey("fixture", "apps");
+  saveCompareExtras("fixture", "apps", ["menu_opens", "bogus_metric", "poor_rated_orders"]);
+  expect(JSON.parse(window.localStorage.getItem(key) ?? "[]")).toEqual([
+    "menu_opens",
+    "poor_rated_orders",
+  ]);
+  expect(loadCompareExtras("fixture", "apps")).toEqual(["menu_opens", "poor_rated_orders"]);
+  expect(sanitizeExtraKeys("apps", ["sales", "menu_opens"])).toEqual(["menu_opens"]);
+  resetCompareExtras("fixture", "apps");
+  expect(loadCompareExtras("fixture", "apps")).toEqual([]);
+});
+
+it("shows the live-like Apps fixture with Zomato figures and Swiggy Not in yet", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 1, appsKind: "live" }} />);
+  const text = host.textContent ?? "";
+  expect(host.querySelector("[data-testid='owner-compare']")).not.toBeNull();
+  expect(text).toContain("₹1,05,001");
+  expect(text).toContain("+25.9%");
+  expect(text).toContain("Not in yet");
+  expect(text).toContain("PER ₹100 OF SALES");
+  expect(text).toContain("₹23.33");
+  expect(text).toContain("Menu health");
+  expect(text).toContain("Not given");
+  expect(host.querySelector("[data-testid='cmp-not-in-warn']")).not.toBeNull();
+});
+
+it("opens the add-metric panel, ticks a metric, and Reset clears it", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />);
+  const add = host.querySelector<HTMLButtonElement>("[data-testid='cmp-add-metric']");
+  expect(add).not.toBeNull();
+  act(() => add?.click());
+  expect(host.querySelector("[data-testid='cmp-add-panel']")).not.toBeNull();
+  expect(host.textContent).toContain("Repeat customer orders");
+  expect(host.textContent).toContain("Lunch orders");
+  const opt = host.querySelector<HTMLButtonElement>("[data-metric='menu_opens']");
+  act(() => opt?.click());
+  expect(host.querySelector("[data-metric='menu_opens']")?.className).toContain("on");
+  expect(window.localStorage.getItem(compareMetricsStorageKey("fixture", "apps"))).toContain(
+    "menu_opens",
+  );
+  act(() => {
+    host.querySelector<HTMLButtonElement>(".cmp-reset")?.click();
+  });
+  expect(loadCompareExtras("fixture", "apps")).toEqual([]);
+  act(() => {
+    host.querySelector<HTMLButtonElement>(".cmp-done")?.click();
+  });
+  expect(host.querySelector("[data-testid='cmp-add-panel']")).toBeNull();
+});
+
+it("switches to Outlets view and shows the one-outlet message", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 1 }} />);
+  const outletsBtn = [...host.querySelectorAll("[data-testid='cmp-view'] button")].find((btn) =>
+    (btn.textContent ?? "").includes("Outlets"),
+  ) as HTMLButtonElement | undefined;
+  act(() => outletsBtn?.click());
+  expect(host.querySelector("[data-testid='cmp-outlets']")).not.toBeNull();
+  expect(host.querySelector("[data-testid='cmp-one-outlet']")?.textContent).toContain(
+    "You have 1 outlet",
+  );
+  expect(window.location.search).toContain("view=outlets");
+});
+
+it("shows a sortable outlets table with a total for 3 outlets", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 3, appsKind: "both" }} />);
+  // Default view for 2+ outlets is Outlets
+  expect(host.querySelector("[data-testid='cmp-outlets']")).not.toBeNull();
+  expect(host.textContent).toContain("Outlet 1");
+  expect(host.textContent).toContain("Outlet 3");
+  expect(host.textContent).toContain("All 3 outlets");
+  expect(host.textContent).toContain("Outlet 2");
+});
+
+it("marks a restated cell with an updated dot", () => {
+  const data = compareFixture({ outlets: 1, appsKind: "both", restated: true });
+  expect(data.appsBlock.dayRows.find((row) => row.key === "sales")?.zomato.restated).toBe(true);
+  const host = render(
+    <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both", restated: true }} />,
+  );
+  expect(host.querySelector(".cmp-restated")?.getAttribute("title")).toBe("Numbers restated");
+});
+
+it("never paints missing as ₹0 on one-app-only extras", () => {
+  const data = compareFixture({ outlets: 1, appsKind: "both" });
+  const rating = data.appsBlock.dayRows.find((row) => row.key === "rating");
+  expect(rating?.swiggy.absent).toBe("not_given");
+  expect(rating?.swiggy.value).toBeNull();
+  const cancelled = data.appsBlock.dayRows.find((row) => row.key === "cancelled_by_you");
+  expect(cancelled?.zomato.absent).toBe("not_given");
+});
