@@ -193,17 +193,16 @@ it("shows city under the outlet name and the tap subtitle", () => {
 
 it("lists one phone metric per row and keeps the scroll hint outside the table scroller", () => {
   const narrow = window.matchMedia;
-  window.matchMedia = ((query: string) =>
-    ({
-      matches: String(query).includes("700"),
-      media: query,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-      addListener: () => {},
-      removeListener: () => {},
-      dispatchEvent: () => false,
-      onchange: null,
-    })) as typeof window.matchMedia;
+  window.matchMedia = ((query: string) => ({
+    matches: String(query).includes("700"),
+    media: query,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+    onchange: null,
+  })) as typeof window.matchMedia;
   const phone = render(
     <CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />,
     "/owner-compare?view=outlets",

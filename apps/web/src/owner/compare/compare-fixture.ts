@@ -661,8 +661,7 @@ export function compareFixture(options: CompareFixtureOptions = {}): CompareData
   const outlets = overview.outlets.map((outlet, index) => ({
     ...outlet,
     name: `Outlet ${index + 1}`,
-    city: `City ${index + 1}`,
-    area: outlet.area ?? null,
+    ...(outlet.area ? { area: outlet.area } : {}),
   }));
   const platforms = patchPlatforms(overview.platforms, apps, appsKind);
   const appsBlock = buildAppsBlock(options, apps);
