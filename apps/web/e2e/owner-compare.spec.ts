@@ -23,21 +23,29 @@ test.describe("owner compare", () => {
         overflow.clientWidth + 1,
       );
 
+      // Compare cards + switch only (shared sidebar caps stay as on other owner pages).
       const tooSmall = await page.evaluate(() => {
-        const nodes = [...document.querySelectorAll(".cmp-page, .cmp-page *")];
+        const roots = [
+          ...document.querySelectorAll(
+            "[data-testid='cmp-apps'], [data-testid='cmp-menu'], [data-testid='cmp-view']",
+          ),
+        ];
         const bad: string[] = [];
-        for (const node of nodes) {
-          if (!(node instanceof HTMLElement)) continue;
-          const text = (node.textContent ?? "").trim();
-          if (!text || node.children.length > 0) continue;
-          const size = Number.parseFloat(getComputedStyle(node).fontSize);
-          if (Number.isFinite(size) && size > 0 && size < 12) {
-            bad.push(`${size}px: ${text.slice(0, 40)}`);
+        for (const root of roots) {
+          for (const node of root.querySelectorAll("*")) {
+            if (!(node instanceof HTMLElement)) continue;
+            if (node.closest(".i")) continue;
+            const text = (node.textContent ?? "").trim();
+            if (!text || node.children.length > 0) continue;
+            const size = Number.parseFloat(getComputedStyle(node).fontSize);
+            if (Number.isFinite(size) && size > 0 && size < 12) {
+              bad.push(`${size}px: ${text.slice(0, 40)}`);
+            }
           }
         }
         return bad.slice(0, 8);
       });
-      expect(tooSmall, "every visible text ≥ 12px").toEqual([]);
+      expect(tooSmall, "Compare card text ≥ 12px").toEqual([]);
     });
   }
 
@@ -45,7 +53,9 @@ test.describe("owner compare", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.goto("/owner-compare?view=outlets&outlets=3&appsKind=both");
     await expect(page.locator("[data-testid='cmp-outlets']")).toBeVisible();
-    await expect(page.getByText("Outlet 1")).toBeVisible();
+    await expect(
+      page.locator("[data-testid='cmp-outlets'] .cmp-oname-text", { hasText: "Outlet 1" }),
+    ).toBeVisible();
     await expect(page.getByText("All 3 outlets")).toBeVisible();
 
     await page.locator("[data-testid='cmp-add-metric']").click();

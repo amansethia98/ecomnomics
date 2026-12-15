@@ -3986,3 +3986,11 @@
     padding-left: 8px;
   }
 }
+
+/* Compare: keep info (i) and cmp chrome at the 12px design floor. */
+.owner-dash.cmp-page main .wrap .i {
+  font-size: 12px;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+}

@@ -264,17 +264,11 @@ function appsSubtitle(data: CompareData, block: CompareData["appsBlock"]): strin
   return `Same days for both apps · ${range} · ${scope}`;
 }
 
+/** Extra callout bullets beyond DataCallout's per-app daily/payout lines. */
 function compareNotes(data: CompareData, view: CompareView): string[] {
-  const apps = appsFromPlatforms(data.platforms);
-  const daily = apps
-    .map((app) => {
-      const day = app.latestDaily ?? app.lastDaily;
-      return day ? `${app.name} daily reports to ${dayLabel(day)}` : null;
-    })
-    .filter(Boolean) as string[];
   const block = data.appsBlock;
   if (view === "apps") {
-    const notes = [...daily];
+    const notes: string[] = [];
     if (block.kind === "one_app" && block.notInYet) {
       notes.push(
         `${APP_NAME[block.notInYet.app]} has no days in ${formatOwnerDateRange(block.rangeFrom, block.rangeToInclusive, "never")}, so its column says Not in yet. It is never counted as ₹0`,
@@ -289,19 +283,18 @@ function compareNotes(data: CompareData, view: CompareView): string[] {
     if (data.payoutWeekLabel) {
       notes.push(`Per ₹100 uses the latest week both apps have paid: ${data.payoutWeekLabel}`);
     }
-    if (data.compareFrom && data.compareToInclusive) {
+    if (block.partialCompare && block.matchedDayCount != null) {
+      notes.push(`Changes compare ${block.matchedDayCount} days only`);
+    } else if (data.compareFrom && data.compareToInclusive) {
       let line = `Changes compare with ${formatOwnerDateRange(data.compareFrom, data.compareToInclusive, "never")}`;
       if (block.kind === "one_app" && block.notInYet) {
         line += `. ${APP_NAME[block.notInYet.app]} has no change because it has no days now`;
-      }
-      if (block.partialCompare && block.matchedDayCount != null) {
-        line = `Changes compare ${block.matchedDayCount} days only`;
       }
       notes.push(line);
     }
     return notes;
   }
-  const notes = [...daily];
+  const notes: string[] = [];
   if (block.kind === "one_app" && block.notInYet) {
     notes.push(
       `${APP_NAME[block.notInYet.app]} has no days in ${formatOwnerDateRange(block.rangeFrom, block.rangeToInclusive, "never")}, so outlet numbers are ${block.notInYet.app === "swiggy" ? "Zomato" : "Swiggy"} only for now`,
