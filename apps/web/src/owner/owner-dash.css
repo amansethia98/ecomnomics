@@ -3322,13 +3322,14 @@
 }
 .owner-dash .cmp-link {
   color: #0a7a72;
+  font-family: inherit;
+  font-size: inherit;
   font-weight: 600;
   text-decoration: none;
   background: none;
   border: 0;
   padding: 0;
   cursor: pointer;
-  font: inherit;
   white-space: nowrap;
 }
 .owner-dash .cmp-link:hover {
@@ -3442,22 +3443,24 @@
 }
 .owner-dash .cmp-reset {
   color: #0a7a72;
+  font-family: inherit;
+  font-size: inherit;
   font-weight: 600;
   background: none;
   border: 0;
   padding: 0;
   cursor: pointer;
-  font: inherit;
 }
 .owner-dash .cmp-done {
   background: #0a7a72;
   color: #fff;
   border-radius: 10px;
   padding: 8px 16px;
+  font-family: inherit;
+  font-size: inherit;
   font-weight: 600;
   border: 0;
   cursor: pointer;
-  font: inherit;
 }
 .owner-dash .cmp-table-wrap {
   overflow-x: auto;
