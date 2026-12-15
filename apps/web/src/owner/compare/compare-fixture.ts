@@ -390,7 +390,6 @@ function pair(
 
 function buildOutletRow(
   index: number,
-  total: number,
   appsKind: CompareFixtureOptions["appsKind"],
   apps: Array<"zomato" | "swiggy">,
 ): CompareOutletRow {
@@ -528,7 +527,7 @@ function buildOutletsBlock(
     appsKind === "both"
       ? { from: RANGE_BOTH.from, to: RANGE_BOTH.to }
       : { from: RANGE_LIVE.from, to: RANGE_LIVE.to };
-  const rows = Array.from({ length: count }, (_, i) => buildOutletRow(i, count, appsKind, apps));
+  const rows = Array.from({ length: count }, (_, i) => buildOutletRow(i, appsKind, apps));
   // Sum-of-rounded-parts: total = sum of row figures as given.
   const total =
     count < 2
