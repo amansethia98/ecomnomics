@@ -99,24 +99,31 @@ type OutletSortKey = "sales" | "orders" | "aov" | "prep_time" | "rating" | Compa
  * Full table with 3 extras fits a 918px card at 1280 with no sideways scroll.
  * Sales fits ₹ + 7-digit + restated dot on CI fonts; Prep/extra keep "Zomato · Swiggy"
  * on one line; Rating fits "avg of daily" under the value.
- * 8×extra + apps = 814 so end-pad is ~0 at 1280 (and tiny at 768) with many extras.
+ * 8px metric padding keeps ≥8px between neighbouring headers/values. More than 3 extras
+ * use a wider extra column so long dual values stay inside their cell (card may scroll).
  */
 const OUTLETS_COLS = {
   outlet: 104,
   sales: 118,
   orders: 52,
   aov: 72,
-  prep: 100,
+  prep: 98,
   rating: 74,
-  /** Wide enough for "Zomato · Swiggy" with the 1px metric padding. */
-  extra: 94,
+  /** With 8px pad: fits "Zomato · Swiggy" and 3-extra dual values; Prep→Apps stays ≤534. */
+  extra: 98,
+  /** Long dual ₹ / impression pairs when many extras are on (scroll OK). */
+  extraWide: 136,
   /** Short Zomato/Swiggy pills when extras are on; wider when "Swiggy to …" may show. */
-  apps: 62,
+  apps: 68,
   appsWide: 110,
 } as const;
 
 function outletsAppsColWidth(extraCount: number): number {
   return extraCount > 0 ? OUTLETS_COLS.apps : OUTLETS_COLS.appsWide;
+}
+
+function outletsExtraColWidth(extraCount: number): number {
+  return extraCount > 3 ? OUTLETS_COLS.extraWide : OUTLETS_COLS.extra;
 }
 
 function outletsTableMinWidth(extraCount: number): number {
@@ -128,19 +135,20 @@ function outletsTableMinWidth(extraCount: number): number {
     OUTLETS_COLS.prep +
     OUTLETS_COLS.rating +
     outletsAppsColWidth(extraCount) +
-    extraCount * OUTLETS_COLS.extra
+    extraCount * outletsExtraColWidth(extraCount)
   );
 }
 
 /** Scroll offsets where a non-sticky column’s left edge lines up with the sticky outlet. */
 function outletsScrollSnapPoints(extraCount: number): number[] {
+  const extraW = outletsExtraColWidth(extraCount);
   const widths = [
     OUTLETS_COLS.sales,
     OUTLETS_COLS.orders,
     OUTLETS_COLS.aov,
     OUTLETS_COLS.prep,
     OUTLETS_COLS.rating,
-    ...Array.from({ length: extraCount }, () => OUTLETS_COLS.extra),
+    ...Array.from({ length: extraCount }, () => extraW),
     outletsAppsColWidth(extraCount),
   ];
   const snaps = [0];
@@ -1400,7 +1408,7 @@ function OutletsCard({
                 <col style={{ width: OUTLETS_COLS.prep }} />
                 <col style={{ width: OUTLETS_COLS.rating }} />
                 {extraCols.map((key) => (
-                  <col key={key} style={{ width: OUTLETS_COLS.extra }} />
+                  <col key={key} style={{ width: outletsExtraColWidth(extraCols.length) }} />
                 ))}
                 <col style={{ width: outletsAppsColWidth(extraCols.length) }} />
               </colgroup>

@@ -3966,11 +3966,11 @@
 }
 .owner-dash .cmp-ogrid th:not(:first-child),
 .owner-dash .cmp-ogrid td:not(:first-child) {
-  /* 1px left pad: "Zomato · Swiggy" fits in the 94px extra column. */
-  padding-left: 1px;
+  /* ≥8px between neighbouring headers and values. */
+  padding-left: 8px;
 }
 .owner-dash .cmp-ogrid .cmp-th2 {
-  /* Slightly tight tracking so the sub-label leaves a few px before the next column. */
+  /* Slightly tight tracking so "Zomato · Swiggy" fits the padded extra column. */
   letter-spacing: -0.02em;
 }
 .owner-dash .cmp-ogrid thead th:not(:first-child) {
