@@ -94,22 +94,28 @@ type OutletSortKey = "sales" | "orders" | "aov" | "prep_time" | "rating" | Compa
 
 /**
  * Fixed Outlets table columns.
- * Prep + Rating + 3 extras + Apps (534px) fits the ~534px scroll viewport beside the
+ * Prep + Rating + 3 extras + Apps (≤534px) fits the ~534px scroll viewport beside the
  * sticky outlet at 768, so one settled end scroll shows Prep through full Apps.
- * Full table with 3 extras (~880px) fits a 918px card at 1280 with no sideways scroll.
+ * Full table with 3 extras fits a 918px card at 1280 with no sideways scroll.
  * Sales fits ₹ + 7-digit + restated dot on CI fonts; Prep/extra keep "Zomato · Swiggy"
- * on one line.
+ * on one line; Rating fits "avg of daily" under the value.
  */
 const OUTLETS_COLS = {
   outlet: 104,
   sales: 118,
   orders: 52,
   aov: 72,
-  prep: 102,
-  rating: 56,
-  extra: 102,
+  prep: 100,
+  rating: 74,
+  extra: 96,
+  /** Short Zomato/Swiggy pills when extras are on; wider when "Swiggy to …" may show. */
   apps: 70,
+  appsWide: 110,
 } as const;
+
+function outletsAppsColWidth(extraCount: number): number {
+  return extraCount > 0 ? OUTLETS_COLS.apps : OUTLETS_COLS.appsWide;
+}
 
 function outletsTableMinWidth(extraCount: number): number {
   return (
@@ -119,7 +125,7 @@ function outletsTableMinWidth(extraCount: number): number {
     OUTLETS_COLS.aov +
     OUTLETS_COLS.prep +
     OUTLETS_COLS.rating +
-    OUTLETS_COLS.apps +
+    outletsAppsColWidth(extraCount) +
     extraCount * OUTLETS_COLS.extra
   );
 }
@@ -133,7 +139,7 @@ function outletsScrollSnapPoints(extraCount: number): number[] {
     OUTLETS_COLS.prep,
     OUTLETS_COLS.rating,
     ...Array.from({ length: extraCount }, () => OUTLETS_COLS.extra),
-    OUTLETS_COLS.apps,
+    outletsAppsColWidth(extraCount),
   ];
   const snaps = [0];
   let acc = 0;
@@ -283,6 +289,8 @@ function CellFace({
   app,
   per100,
   narrow,
+  showChange = true,
+  unitUnder,
 }: {
   cell: CompareCell;
   unit: CompareMetricDef["unit"] | "per100";
@@ -290,6 +298,10 @@ function CellFace({
   app: "zomato" | "swiggy";
   per100?: boolean;
   narrow?: boolean;
+  /** Apps view keeps change % and "was"; Outlets mocks show the value only. */
+  showChange?: boolean;
+  /** Outlets table units under the value (e.g. "minutes", "avg of daily"). */
+  unitUnder?: string;
 }) {
   if (cell.absent === "not_in_yet" && !per100) {
     return <span className="cmp-absent">{formatAbsentLabel(cell.absent, app)}</span>;
@@ -310,10 +322,12 @@ function CellFace({
   if (cell.value == null) {
     return <span className="cmp-dash">—</span>;
   }
-  const pill = per100
-    ? formatPer100ChangePill(cell, higherIsBetter)
-    : formatCompareChangePill(cell, higherIsBetter);
-  const was = formatWasLine(cell.previous, unit === "per100" ? "per100" : unit);
+  const pill = showChange
+    ? per100
+      ? formatPer100ChangePill(cell, higherIsBetter)
+      : formatCompareChangePill(cell, higherIsBetter)
+    : null;
+  const was = showChange ? formatWasLine(cell.previous, unit === "per100" ? "per100" : unit) : null;
   const restatedLabel = cell.restatedHint ?? "Updated: Sales was restated";
   return (
     <div className={`cmp-cell${narrow ? " cmp-cell-stack" : ""}`}>
@@ -325,7 +339,25 @@ function CellFace({
         {pill ? <span className={`cmp-chg ${pill.tone}`}>{pill.text}</span> : null}
       </div>
       {was ? <div className="cmp-was">{was}</div> : null}
+      {unitUnder ? <div className="cmp-unit">{unitUnder}</div> : null}
     </div>
+  );
+}
+
+function OutletAppChips({ chips }: { chips: CompareOutletRow["appChips"] }) {
+  const stack = chips.some((chip) => Boolean(chip.until));
+  return (
+    <span className={`cmp-apps${stack ? " stack" : ""}`}>
+      {chips.map((chip) => (
+        <span
+          key={chip.app}
+          className={"cmp-mini " + (chip.app === "zomato" ? "z" : "s") + (chip.muted ? " off" : "")}
+        >
+          {APP_NAME[chip.app]}
+          {chip.until ? ` to ${dayLabel(chip.until)}` : ""}
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -1255,15 +1287,36 @@ function OutletsCard({
                 <div className="cmp-oblock-grid">
                   <div>
                     <span className="cmp-oblock-lab">Sales</span>
-                    <CellFace cell={row.sales} unit="paise" higherIsBetter app="zomato" narrow />
+                    <CellFace
+                      cell={row.sales}
+                      unit="paise"
+                      higherIsBetter
+                      app="zomato"
+                      narrow
+                      showChange={false}
+                    />
                   </div>
                   <div>
                     <span className="cmp-oblock-lab">Orders</span>
-                    <CellFace cell={row.orders} unit="count" higherIsBetter app="zomato" narrow />
+                    <CellFace
+                      cell={row.orders}
+                      unit="count"
+                      higherIsBetter
+                      app="zomato"
+                      narrow
+                      showChange={false}
+                    />
                   </div>
                   <div>
                     <span className="cmp-oblock-lab">Avg order value</span>
-                    <CellFace cell={row.aov} unit="paise" higherIsBetter app="zomato" narrow />
+                    <CellFace
+                      cell={row.aov}
+                      unit="paise"
+                      higherIsBetter
+                      app="zomato"
+                      narrow
+                      showChange={false}
+                    />
                   </div>
                   <div>
                     <span className="cmp-oblock-lab">
@@ -1271,14 +1324,21 @@ function OutletsCard({
                     </span>
                     <div className="cmp-oblock-val">
                       <b>{prepFace(row)}</b>
-                      <span className="cmp-was">minutes</span>
+                      <span className="cmp-unit">minutes</span>
                     </div>
                   </div>
                   <div>
                     <span className="cmp-oblock-lab">
                       Rating<small>Zomato, avg of daily</small>
                     </span>
-                    <CellFace cell={row.rating} unit="rating" higherIsBetter app="zomato" narrow />
+                    <CellFace
+                      cell={row.rating}
+                      unit="rating"
+                      higherIsBetter
+                      app="zomato"
+                      narrow
+                      showChange={false}
+                    />
                   </div>
                   {extraCols.map((key) => {
                     const pair = row.extras[key];
@@ -1302,21 +1362,7 @@ function OutletsCard({
                   })}
                   <div>
                     <span className="cmp-oblock-lab">Apps</span>
-                    <span className="cmp-apps">
-                      {row.appChips.map((chip) => (
-                        <span
-                          key={chip.app}
-                          className={
-                            "cmp-mini " +
-                            (chip.app === "zomato" ? "z" : "s") +
-                            (chip.muted ? " off" : "")
-                          }
-                        >
-                          {APP_NAME[chip.app]}
-                          {chip.until ? ` to ${dayLabel(chip.until)}` : ""}
-                        </span>
-                      ))}
-                    </span>
+                    <OutletAppChips chips={row.appChips} />
                   </div>
                 </div>
               </button>
@@ -1354,7 +1400,7 @@ function OutletsCard({
                 {extraCols.map((key) => (
                   <col key={key} style={{ width: OUTLETS_COLS.extra }} />
                 ))}
-                <col style={{ width: OUTLETS_COLS.apps }} />
+                <col style={{ width: outletsAppsColWidth(extraCols.length) }} />
               </colgroup>
               <thead>
                 <tr>
@@ -1437,12 +1483,28 @@ function OutletsCard({
                           higherIsBetter
                           app="zomato"
                           narrow={false}
+                          showChange={false}
                         />
                       </td>
                       <td className="cmp-num">{formatCompareValue(row.orders.value, "count")}</td>
                       <td className="cmp-num">{formatCompareValue(row.aov.value, "paise")}</td>
-                      <td className="cmp-num">{prepFace(row)}</td>
-                      <td className="cmp-num">{formatCompareValue(row.rating.value, "rating")}</td>
+                      <td className="cmp-num">
+                        <div className="cmp-cell">
+                          <b>{prepFace(row)}</b>
+                          <div className="cmp-unit">minutes</div>
+                        </div>
+                      </td>
+                      <td className="cmp-num">
+                        <CellFace
+                          cell={row.rating}
+                          unit="rating"
+                          higherIsBetter
+                          app="zomato"
+                          narrow={false}
+                          showChange={false}
+                          unitUnder="avg of daily"
+                        />
+                      </td>
                       {extraCols.map((key) => {
                         const pair = row.extras[key];
                         const def = APPS_DEF_BY_KEY.get(key);
@@ -1458,21 +1520,7 @@ function OutletsCard({
                         );
                       })}
                       <td>
-                        <span className="cmp-apps">
-                          {row.appChips.map((chip) => (
-                            <span
-                              key={chip.app}
-                              className={
-                                "cmp-mini " +
-                                (chip.app === "zomato" ? "z" : "s") +
-                                (chip.muted ? " off" : "")
-                              }
-                            >
-                              {APP_NAME[chip.app]}
-                              {chip.until ? ` to ${dayLabel(chip.until)}` : ""}
-                            </span>
-                          ))}
-                        </span>
+                        <OutletAppChips chips={row.appChips} />
                       </td>
                     </tr>
                   );

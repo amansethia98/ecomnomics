@@ -427,7 +427,7 @@ function buildOutletRow(
         ? "Swiggy missing 9 Dec"
         : null;
   const colors = ["#0a7a72", "#fc8019", "#4c2f86", "#b4232f", "#0a5c56"];
-  // 7-digit previous (₹15,05,605) keeps "was ₹…" on one line in the Sales column.
+  // Matching previous for the made-up 7-digit Sales figure (Outlets hides "was").
   const salesPrevious =
     index === 0 && (options.bigSales || options.restated) && salesTotal != null
       ? 150_560_500

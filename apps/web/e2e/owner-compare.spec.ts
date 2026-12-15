@@ -83,6 +83,23 @@ test.describe("owner compare", () => {
     await expect(grid).toBeVisible();
     const columns = await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns);
     expect(columns === "none" || columns.split(" ").length <= 1).toBe(true);
+    // Phone Outlets: value only (no change % / was); Swiggy-to pill stacks under Zomato.
+    await expect(grid.locator(".cmp-chg")).toHaveCount(0);
+    await expect(grid.locator(".cmp-was")).toHaveCount(0);
+    await expect(grid.locator(".cmp-apps").first()).toHaveClass(/stack/);
+    const phoneApps = await grid
+      .locator(".cmp-apps")
+      .first()
+      .evaluate((node) => {
+        const style = getComputedStyle(node);
+        const pills = [...node.querySelectorAll(".cmp-mini")].map((el) => ({
+          text: (el.textContent ?? "").trim(),
+          lines: el.getClientRects().length,
+        }));
+        return { dir: style.flexDirection, pills };
+      });
+    expect(phoneApps.dir).toBe("column");
+    expect(phoneApps.pills.some((p) => /Swiggy to /.test(p.text) && p.lines === 1)).toBe(true);
 
     await page.addInitScript(() => {
       window.localStorage.setItem(
@@ -96,13 +113,24 @@ test.describe("owner compare", () => {
     await expect(wrap).toBeVisible();
     const table = page.locator("[data-testid='cmp-outlets-table']");
     await expect(table).toBeVisible();
-    // At rest: Sales shows full ₹ + made-up 7-digit + restated dot; was-line stays one line.
+    // At rest: Sales shows full ₹ + made-up 7-digit + restated dot; no change % / was.
     const salesBold = page.locator("[data-testid='cmp-outlets'] .cmp-cell b").first();
     await expect(salesBold).toContainText("₹17,71,300");
     await expect(page.locator("[data-testid='cmp-outlets'] .cmp-restated").first()).toBeVisible();
-    const salesWas = page.locator("[data-testid='cmp-outlets'] .cmp-was").first();
-    await expect(salesWas).toHaveText("was ₹15,05,605");
-    await expect(salesWas).toHaveCSS("white-space", "nowrap");
+    await expect(
+      page.locator("[data-testid='cmp-outlets-table'] tbody td:nth-child(2) .cmp-was"),
+    ).toHaveCount(0);
+    await expect(
+      page.locator("[data-testid='cmp-outlets-table'] tbody td:nth-child(2) .cmp-chg"),
+    ).toHaveCount(0);
+    await expect(
+      page.locator("[data-testid='cmp-outlets-table'] .cmp-unit").filter({ hasText: "minutes" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator("[data-testid='cmp-outlets-table'] .cmp-unit")
+        .filter({ hasText: "avg of daily" }),
+    ).toBeVisible();
     await expect
       .poll(async () =>
         page.evaluate(() => {
@@ -113,12 +141,10 @@ test.describe("owner compare", () => {
             "[data-testid='cmp-outlets-table'] tbody td:nth-child(2)",
           );
           const salesB = salesTd?.querySelector("b");
-          const was = salesTd?.querySelector(".cmp-was");
           if (
             !(sticky instanceof HTMLElement) ||
             !(salesTd instanceof HTMLElement) ||
-            !(salesB instanceof HTMLElement) ||
-            !(was instanceof HTMLElement)
+            !(salesB instanceof HTMLElement)
           ) {
             return "missing";
           }
@@ -132,16 +158,22 @@ test.describe("owner compare", () => {
           // ₹ must sit inside the Sales cell, clear of the sticky outlet column.
           if (textBox.left < stickyRight - 0.5) return "rupee-clipped";
           if (textBox.left < tdBox.left - 0.5) return "rupee-overflow";
-          if (was.getBoundingClientRect().left < stickyRight - 0.5) return "was-clipped";
-          if (was.getClientRects().length > 1) return "was-wrap";
+          const units = [
+            ...document.querySelectorAll("[data-testid='cmp-outlets-table'] .cmp-unit"),
+          ];
+          for (const el of units) {
+            if (!(el instanceof HTMLElement)) continue;
+            if (Number.parseFloat(getComputedStyle(el).fontSize) < 12) return "unit-font";
+            if (el.getClientRects().length > 1) return `unit-wrap:${el.textContent}`;
+          }
           return "ok";
         }),
       )
       .toBe("ok");
-    // Fixed colgroup (~880px with 3 extras) scrolls under sticky at 768.
+    // Fixed colgroup with 3 extras scrolls under sticky at 768.
     await expect
       .poll(async () => table.evaluate((node) => (node as HTMLElement).offsetWidth))
-      .toBeGreaterThanOrEqual(860);
+      .toBeGreaterThanOrEqual(850);
 
     await wrap.evaluate((node) => {
       node.scrollLeft = node.scrollWidth;
@@ -251,6 +283,11 @@ test.describe("owner compare", () => {
       return nameEl.getBoundingClientRect().right > sticky.getBoundingClientRect().right + 1;
     });
     expect(spill).toBe(false);
+    // "Swiggy to 1 Dec" stays on one line in the Apps column.
+    const lagPill = page.locator("[data-testid='cmp-outlets-table'] .cmp-mini.off").first();
+    await expect(lagPill).toContainText(/Swiggy to /);
+    await expect(lagPill).toHaveCSS("white-space", "nowrap");
+    expect(await lagPill.evaluate((node) => node.getClientRects().length)).toBe(1);
   });
 
   test("outlets at 1280 with 3 extras fits with full Apps at rest", async ({ page }) => {
@@ -271,6 +308,17 @@ test.describe("owner compare", () => {
     await expect(page.locator("[data-testid='cmp-outlets'] .cmp-cell b").first()).toContainText(
       "₹17,71,300",
     );
+    await expect(
+      page.locator("[data-testid='cmp-outlets-table'] tbody td:nth-child(2) .cmp-was"),
+    ).toHaveCount(0);
+    await expect(
+      page.locator("[data-testid='cmp-outlets-table'] .cmp-unit").filter({ hasText: "minutes" }),
+    ).toBeVisible();
+    await expect(
+      page
+        .locator("[data-testid='cmp-outlets-table'] .cmp-unit")
+        .filter({ hasText: "avg of daily" }),
+    ).toBeVisible();
     const apps = page.locator("[data-testid='cmp-outlets-table'] tbody td:last-child");
     await expect(apps).toContainText("Zomato");
     await expect(apps).toContainText("Swiggy");
