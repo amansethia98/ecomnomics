@@ -546,8 +546,8 @@ function compareNotes(data: CompareData, view: CompareView): string[] {
       `${APP_NAME[block.notInYet.app]} has no days in ${rangeText} so outlet numbers are ${block.notInYet.app === "swiggy" ? "Zomato" : "Swiggy"} only for now`,
     );
   }
-  notes.push("Totals add only sales and orders");
-  notes.push("Averages, prep time and rating are shown per outlet");
+  notes.push("Count and money extras add per app");
+  notes.push("Prep time and rating stay per outlet");
   notes.push("Rating is the average of Zomato's daily rating");
   return notes.slice(0, 5);
 }
@@ -1549,11 +1549,27 @@ function OutletsCard({
                     </td>
                     <td className="cmp-num">per outlet</td>
                     <td className="cmp-num">per outlet</td>
-                    {extraCols.map((key) => (
-                      <td key={key} className="cmp-num">
-                        —
-                      </td>
-                    ))}
+                    {extraCols.map((key) => {
+                      const pair = block.total?.extras[key];
+                      const def = APPS_DEF_BY_KEY.get(key);
+                      const unit = def?.unit ?? "count";
+                      const z = pair?.zomato;
+                      const s = pair?.swiggy;
+                      const zText =
+                        !z || z.absent || z.value == null ? "—" : formatCompareValue(z.value, unit);
+                      const sText =
+                        !s || s.absent || s.value == null ? "—" : formatCompareValue(s.value, unit);
+                      return (
+                        <td key={key} className="cmp-num">
+                          <div className="cmp-cell">
+                            <b>
+                              {zText} · {sText}
+                            </b>
+                            <div className="cmp-unit">per app total</div>
+                          </div>
+                        </td>
+                      );
+                    })}
                     <td />
                   </tr>
                 ) : null}

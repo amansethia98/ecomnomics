@@ -941,6 +941,14 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
   };
 
   // —— Outlets ——————————————————————————————————————————————————————————————
+  /** Accrue discounts÷orders parts for the total row (same day sets as each outlet). */
+  const discountParts: Record<
+    OverviewApp,
+    { discounts: number; orders: number; prevDiscounts: number; prevOrders: number }
+  > = {
+    zomato: { discounts: 0, orders: 0, prevDiscounts: 0, prevOrders: 0 },
+    swiggy: { discounts: 0, orders: 0, prevDiscounts: 0, prevOrders: 0 },
+  };
   const outletRows: CompareOutletRow[] = input.outlets
     .filter((outlet) => selected.has(outlet.id))
     .map((outlet) => {
@@ -1113,6 +1121,24 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
         };
       }
 
+      // Discount total = Σ discounts ÷ Σ orders per app; skip outlets with no value.
+      for (const app of OVERVIEW_APPS) {
+        const discounts = discountsOf(facts, daySet, app, outletSet);
+        const orders = ordersOf(facts, daySet, app, outletSet);
+        if (discounts != null && orders != null && orders > 0) {
+          discountParts[app].discounts += discounts;
+          discountParts[app].orders += orders;
+        }
+        if (compareOn) {
+          const prevDiscounts = discountsOf(facts, prevDaySet, app, outletSet);
+          const prevOrders = ordersOf(facts, prevDaySet, app, outletSet);
+          if (prevDiscounts != null && prevOrders != null && prevOrders > 0) {
+            discountParts[app].prevDiscounts += prevDiscounts;
+            discountParts[app].prevOrders += prevOrders;
+          }
+        }
+      }
+
       const appChips = OVERVIEW_APPS.filter((app) => linked.includes(app)).map((app) => {
         const span = spans.find((item) => item.outletId === outlet.id && item.platform === app);
         const present = daysBetweenInclusive(rangeFrom, rangeToInclusive).filter((day) =>
@@ -1185,7 +1211,8 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
       };
     });
 
-  // Total row: sum of each outlet's shown sales/orders; rebuild AOV. Only when 2+ outlets.
+  // Total row: sum of each outlet's shown sales/orders; rebuild AOV; per-app extras.
+  // Only when 2+ outlets. Prep time / rating stay per outlet (no total field).
   let total: CompareOutletsBlock["total"] = null;
   if (outletRows.length >= 2) {
     const salesSum = outletRows.reduce(
@@ -1204,6 +1231,70 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
     const prevOrdersSum = compareOn
       ? outletRows.reduce((sum, row) => sum + (row.orders.previous ?? 0), 0)
       : null;
+
+    const extraKeys = [
+      "discount_per_order",
+      "new_customer_orders",
+      "complaints",
+      "repeat_customer_orders",
+      "lapsed_dormant_orders",
+      "impressions",
+      "menu_opens",
+      "cart_builds",
+      "rated_orders",
+      "poor_rated_orders",
+      "late_10_min",
+      "ads_orders",
+      "ads_sales",
+      "lunch_orders",
+      "dinner_orders",
+      "cancelled_by_you",
+    ] as const;
+
+    const sumExtraApp = (key: (typeof extraKeys)[number], app: OverviewApp): CompareCell => {
+      const def = COMPARE_APPS_METRIC_DEFS.find((item) => item.key === key);
+      const unit = def?.unit ?? "count";
+      let sum: number | null = null;
+      let prev: number | null = null;
+      for (const row of outletRows) {
+        const part = row.extras[key]?.[app];
+        // Blank / absent cells are left out — never counted as 0.
+        if (!part || part.absent != null || part.value == null) continue;
+        const add = unit === "paise" ? shownPaise(part.value) : part.value;
+        sum = (sum ?? 0) + add;
+        if (compareOn && part.previous != null) {
+          const prevAdd = unit === "paise" ? shownPaise(part.previous) : part.previous;
+          prev = (prev ?? 0) + prevAdd;
+        }
+      }
+      return { value: sum, previous: compareOn ? prev : null };
+    };
+
+    const discountCell = (app: OverviewApp): CompareCell => {
+      const part = discountParts[app];
+      // No contributing outlet → "—", not 0. Only outlets with discounts and orders count.
+      if (part.orders <= 0) return { value: null, previous: null };
+      return {
+        value: Math.round(part.discounts / part.orders),
+        previous:
+          compareOn && part.prevOrders > 0
+            ? Math.round(part.prevDiscounts / part.prevOrders)
+            : null,
+      };
+    };
+
+    const extrasTotal: Record<string, CompareOutletAppPair> = {};
+    for (const key of extraKeys) {
+      if (key === "discount_per_order") {
+        extrasTotal[key] = { zomato: discountCell("zomato"), swiggy: discountCell("swiggy") };
+        continue;
+      }
+      extrasTotal[key] = {
+        zomato: sumExtraApp(key, "zomato"),
+        swiggy: sumExtraApp(key, "swiggy"),
+      };
+    }
+
     total = {
       sales: {
         value: anySales ? salesSum : null,
@@ -1221,6 +1312,7 @@ export function assembleCompare(input: CompareAssembleInput): CompareData {
             : null,
         ...(anyOrders && ordersSum === 0 ? { absent: "no_orders" as const } : {}),
       },
+      extras: extrasTotal,
     };
   }
 

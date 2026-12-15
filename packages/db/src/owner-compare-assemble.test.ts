@@ -363,6 +363,78 @@ describe("assembleCompare", () => {
     expect(data.outletsBlock.rows[0]?.prepTime.zomato.value).toBeCloseTo(8, 5);
   });
 
+  it("totals summable extras per app and rebuilds discount across outlets", () => {
+    const outlets = [outlet(1), outlet(2), outlet(3)];
+    const spans = spansFor(outlets, { zomato: "2026-12-01", swiggy: "2026-12-01" });
+    const from = "2026-11-25";
+    const to = "2026-12-01";
+    const facts: OverviewDailyFact[] = [
+      ...dailyFor("o1", "zomato", from, to, { orders: 20, discount: 3_000 }),
+      ...dailyFor("o1", "swiggy", from, to, { orders: 10, discount: 2_000 }),
+      ...dailyFor("o2", "zomato", from, to, { orders: 10, discount: 1_500 }),
+      ...dailyFor("o2", "swiggy", from, to, { orders: 10, discount: 1_000 }),
+      // Outlet 3: Zomato only for extras — no Swiggy discount/orders facts.
+      ...dailyFor("o3", "zomato", from, to, { orders: 10, discount: 2_000 }),
+      ...days(from, to).flatMap((date) => [
+        fact({
+          outletId: "o1",
+          platform: "zomato",
+          date,
+          key: "repeat_user_orders",
+          value: 5,
+        }),
+        fact({
+          outletId: "o1",
+          platform: "swiggy",
+          date,
+          key: "swiggy_repeat_customer_orders",
+          value: 4,
+        }),
+        fact({
+          outletId: "o2",
+          platform: "zomato",
+          date,
+          key: "repeat_user_orders",
+          value: 3,
+        }),
+        fact({
+          outletId: "o2",
+          platform: "swiggy",
+          date,
+          key: "swiggy_repeat_customer_orders",
+          value: 2,
+        }),
+        fact({
+          outletId: "o3",
+          platform: "zomato",
+          date,
+          key: "repeat_user_orders",
+          value: 1,
+        }),
+      ]),
+    ];
+    const data = run({
+      outlets,
+      spans,
+      facts,
+      request: { preset: "custom", custom: { from, toInclusive: to } },
+    });
+    const extras = data.outletsBlock.total?.extras;
+    expect(extras).toBeDefined();
+    if (!extras) return;
+    // 7 days × per-day repeats; Outlet 3 Swiggy blank → omitted from Swiggy total.
+    expect(extras.repeat_customer_orders?.zomato.value).toBe(7 * (5 + 3 + 1));
+    expect(extras.repeat_customer_orders?.swiggy.value).toBe(7 * (4 + 2));
+    // Discount = total discounts ÷ total orders per app (Outlet 3 Swiggy omitted).
+    expect(extras.discount_per_order?.zomato.value).toBe(
+      Math.round((7 * (3_000 + 1_500 + 2_000)) / (7 * (20 + 10 + 10))),
+    );
+    expect(extras.discount_per_order?.swiggy.value).toBe(
+      Math.round((7 * (2_000 + 1_000)) / (7 * (10 + 10))),
+    );
+    expect(extras.discount_per_order?.swiggy.value).toBe(150);
+  });
+
   it("honours a custom range and one-app-only extras as not_given on the other app", () => {
     const outlets = [outlet(1)];
     const spans = spansFor(outlets, { zomato: "2026-12-01", swiggy: "2026-12-01" });

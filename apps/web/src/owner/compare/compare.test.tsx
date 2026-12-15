@@ -177,6 +177,37 @@ it("shows a sortable outlets table with a total for 3 outlets", () => {
   expect(host.textContent).toContain("Outlet 2");
 });
 
+it("totals added outlet metrics per app and rebuilds discount per order", () => {
+  const data = compareFixture({ outlets: 3, appsKind: "both" });
+  const total = data.outletsBlock.total;
+  expect(total).not.toBeNull();
+  if (!total) return;
+  // Design example: Outlet 3 Swiggy blank; totals omit that outlet for Swiggy.
+  expect(data.outletsBlock.rows[2]?.extras.repeat_customer_orders?.swiggy.value).toBeNull();
+  expect(total.extras.repeat_customer_orders?.zomato.value).toBe(158);
+  expect(total.extras.repeat_customer_orders?.swiggy.value).toBe(118);
+  expect(total.extras.menu_opens?.zomato.value).toBe(9_150);
+  expect(total.extras.menu_opens?.swiggy.value).toBe(4_250);
+  expect(total.extras.poor_rated_orders?.zomato.value).toBe(3);
+  expect(total.extras.poor_rated_orders?.swiggy.value).toBe(5);
+  // Discount = Σ (per-order × orders) ÷ Σ orders; Outlet 3 Swiggy left out.
+  expect(total.extras.discount_per_order?.zomato.value).toBe(15_240);
+  expect(total.extras.discount_per_order?.swiggy.value).toBe(18_851);
+
+  saveCompareExtras("fixture", "outlets", [
+    "repeat_customer_orders",
+    "menu_opens",
+    "poor_rated_orders",
+  ]);
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 3, appsKind: "both" }} />);
+  const tot = host.querySelector("tr.cmp-tot");
+  expect(tot?.textContent).toContain("158 · 118");
+  expect(tot?.textContent).toContain("9,150 · 4,250");
+  expect(tot?.textContent).toContain("3 · 5");
+  expect(tot?.textContent).toMatch(/per app total/);
+  expect(tot?.textContent).toContain("per outlet");
+});
+
 it("shows city under the outlet name and the tap subtitle", () => {
   const data = compareFixture({ outlets: 1, appsKind: "live" });
   expect(data.outletsBlock.rows[0]?.city).toBe("City 1");

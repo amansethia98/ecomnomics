@@ -535,6 +535,11 @@ export const CompareOutletsBlockSchema = z.object({
       sales: CompareCellSchema,
       orders: CompareCellSchema,
       aov: CompareCellSchema,
+      /**
+       * Per-app totals for added outlet metrics. Count/money sum each app across
+       * outlets (skipping blank cells); discount_per_order is discounts ÷ orders.
+       */
+      extras: z.record(z.string(), CompareOutletAppPairSchema),
     })
     .nullable(),
   rangeFrom: IsoDate,

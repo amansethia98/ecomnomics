@@ -15,7 +15,9 @@ import type {
 import {
   COMPARE_APPS_EXTRA_DEFS,
   COMPARE_APPS_FIXED_DEFS,
+  COMPARE_APPS_METRIC_DEFS,
   COMPARE_MENU_DEFS,
+  COMPARE_OUTLETS_EXTRA_KEYS,
   COMPARE_PER100_KEYS,
 } from "@rakazo/contracts";
 import { overviewFixture } from "../overview/overview-fixture";
@@ -392,20 +394,192 @@ function pair(
   };
 }
 
+/**
+ * Made-up per-outlet extras for the 3-outlet both-apps layout (design example numbers).
+ * Outlet 3 leaves Swiggy blank so the total row can omit that outlet from Swiggy sums.
+ */
+const THREE_OUTLET_EXTRAS: ReadonlyArray<{
+  discountZ: number;
+  discountS: number | null;
+  newZ: number;
+  newS: number | null;
+  complaintsZ: number;
+  complaintsS: number | null;
+  repeatZ: number;
+  repeatS: number | null;
+  lapsedZ: number;
+  lapsedS: number | null;
+  impressionsZ: number;
+  impressionsS: number | null;
+  menuZ: number;
+  menuS: number | null;
+  cartZ: number;
+  cartS: number | null;
+  ratedZ: number;
+  ratedS: number | null;
+  poorZ: number;
+  poorS: number | null;
+  lateZ: number;
+  lateS: number | null;
+  adsOrdersZ: number;
+  adsOrdersS: number | null;
+  adsSalesZ: number;
+  adsSalesS: number | null;
+  lunchZ: number;
+  dinnerZ: number;
+  cancelledS: number | null;
+  prepZ: number;
+  prepS: number | null;
+  ordersZ: number;
+  ordersS: number | null;
+  salesZ: number;
+  salesS: number | null;
+}> = [
+  {
+    discountZ: 15_300,
+    discountS: 19_200,
+    newZ: 88,
+    newS: 52,
+    complaintsZ: 4,
+    complaintsS: 2,
+    repeatZ: 71,
+    repeatS: 66,
+    lapsedZ: 14,
+    lapsedS: 11,
+    impressionsZ: 41_200,
+    impressionsS: 22_400,
+    menuZ: 4_120,
+    menuS: 2_310,
+    cartZ: 980,
+    cartS: 640,
+    ratedZ: 150,
+    ratedS: 120,
+    poorZ: 2,
+    poorS: 3,
+    lateZ: 9,
+    lateS: 11,
+    adsOrdersZ: 42,
+    adsOrdersS: 28,
+    adsSalesZ: 2_180_000,
+    adsSalesS: 1_420_000,
+    lunchZ: 82,
+    dinnerZ: 110,
+    cancelledS: 4,
+    prepZ: 7.6,
+    prepS: 8.9,
+    ordersZ: 198,
+    ordersS: 154,
+    salesZ: 10_260_000,
+    salesS: 7_985_000,
+  },
+  {
+    discountZ: 14_100,
+    discountS: 18_400,
+    newZ: 61,
+    newS: 48,
+    complaintsZ: 2,
+    complaintsS: 1,
+    repeatZ: 48,
+    repeatS: 52,
+    lapsedZ: 10,
+    lapsedS: 9,
+    impressionsZ: 33_800,
+    impressionsS: 18_900,
+    menuZ: 3_380,
+    menuS: 1_940,
+    cartZ: 720,
+    cartS: 510,
+    ratedZ: 118,
+    ratedS: 96,
+    poorZ: 1,
+    poorS: 2,
+    lateZ: 8,
+    lateS: 10,
+    adsOrdersZ: 31,
+    adsOrdersS: 22,
+    adsSalesZ: 1_640_000,
+    adsSalesS: 1_080_000,
+    lunchZ: 64,
+    dinnerZ: 88,
+    cancelledS: 2,
+    prepZ: 9.8,
+    prepS: 10.4,
+    ordersZ: 152,
+    ordersS: 119,
+    salesZ: 7_140_000,
+    salesS: 5_558_000,
+  },
+  {
+    discountZ: 16_200,
+    discountS: null,
+    newZ: 44,
+    newS: null,
+    complaintsZ: 1,
+    complaintsS: null,
+    repeatZ: 39,
+    repeatS: null,
+    lapsedZ: 7,
+    lapsedS: null,
+    impressionsZ: 19_600,
+    impressionsS: null,
+    menuZ: 1_650,
+    menuS: null,
+    cartZ: 410,
+    cartS: null,
+    ratedZ: 72,
+    ratedS: null,
+    poorZ: 0,
+    poorS: null,
+    lateZ: 5,
+    lateS: null,
+    adsOrdersZ: 18,
+    adsOrdersS: null,
+    adsSalesZ: 920_000,
+    adsSalesS: null,
+    lunchZ: 38,
+    dinnerZ: 54,
+    cancelledS: null,
+    prepZ: 8.2,
+    prepS: null,
+    ordersZ: 168,
+    ordersS: null,
+    salesZ: 7_431_000,
+    salesS: null,
+  },
+];
+
+type BuiltOutlet = {
+  row: CompareOutletRow;
+  ordersZ: number | null;
+  ordersS: number | null;
+  ordersZPrev: number | null;
+  ordersSPrev: number | null;
+};
+
 function buildOutletRow(
   index: number,
   appsKind: CompareFixtureOptions["appsKind"],
   apps: Array<"zomato" | "swiggy">,
-  options: Pick<CompareFixtureOptions, "restated" | "bigSales" | "longName"> = {},
-): CompareOutletRow {
+  options: Pick<CompareFixtureOptions, "restated" | "bigSales" | "longName"> & {
+    outletCount: number;
+  },
+): BuiltOutlet {
   const scale = 1 + (index % 5) * 0.08;
-  const salesZ = Math.round(9_876_500 * scale * (0.55 + (index % 3) * 0.05));
-  const salesS =
-    appsKind === "live" || appsKind === "partial"
+  const three =
+    appsKind === "both" && options.outletCount >= 3 && index < THREE_OUTLET_EXTRAS.length
+      ? THREE_OUTLET_EXTRAS[index]
+      : null;
+  // Third outlet in the 3-outlet both fixture leaves Swiggy blank (design example).
+  const swiggyBlankThird = Boolean(three && three.ordersS == null);
+  const swiggyMissing = appsKind === "live" || appsKind === "partial" || swiggyBlankThird;
+  const salesZ = three ? three.salesZ : Math.round(9_876_500 * scale * (0.55 + (index % 3) * 0.05));
+  const salesS = three
+    ? three.salesS
+    : appsKind === "live" || appsKind === "partial"
       ? null
       : Math.round(7_084_500 * scale * (0.45 + (index % 4) * 0.04));
-  const ordersZ = Math.round(184 * scale);
-  const ordersS = salesS == null ? null : Math.round(147 * scale);
+  const ordersZ = three ? three.ordersZ : Math.round(184 * scale);
+  const ordersS = three ? three.ordersS : salesS == null ? null : Math.round(147 * scale);
   let salesTotal =
     (salesZ ?? 0) + (salesS ?? 0) || (salesZ == null && salesS == null ? null : (salesZ ?? salesS));
   // Made-up 7-digit total (₹17,71,300) so Sales width checks cover ₹ + amount + restated dot.
@@ -419,13 +593,14 @@ function buildOutletRow(
     salesTotal != null && ordersTotal != null && ordersTotal > 0
       ? Math.round(salesTotal / ordersTotal)
       : null;
-  const swiggyMissing = appsKind === "live" || appsKind === "partial";
   const tag =
     appsKind === "live"
       ? "Swiggy not in for 7 – 13 Dec · Zomato only"
       : appsKind === "partial"
         ? "Swiggy missing 9 Dec"
-        : null;
+        : swiggyBlankThird
+          ? "Swiggy missing 27 Nov"
+          : null;
   const colors = ["#0a7a72", "#fc8019", "#4c2f86", "#b4232f", "#0a5c56"];
   // Matching previous for the made-up 7-digit Sales figure (Outlets hides "was").
   const salesPrevious =
@@ -439,7 +614,14 @@ function buildOutletRow(
           restatedHint: "Updated: Sales for 25 Nov was restated",
         })
       : cell(salesTotal, salesPrevious);
-  return {
+  const sAbsent: CompareCell["absent"] | undefined = swiggyMissing
+    ? swiggyBlankThird
+      ? "not_given"
+      : "not_in_yet"
+    : undefined;
+  const discountZ = three ? three.discountZ : 15_300;
+  const discountS = three ? three.discountS : swiggyMissing ? null : 19_200;
+  const row: CompareOutletRow = {
     id: `outlet-${index + 1}`,
     name:
       index === 0 && options.longName
@@ -455,90 +637,179 @@ function buildOutletRow(
     orders: cell(ordersTotal, Math.round((ordersTotal ?? 0) * 0.9)),
     aov: cell(aov, aov != null ? Math.round(aov * 0.95) : null),
     prepTime: pair(
-      [11.0, 7.8],
-      swiggyMissing ? [null, null] : [8.6, 10.0],
-      swiggyMissing ? "not_in_yet" : undefined,
+      three ? [three.prepZ, three.prepZ - 0.4] : [11.0, 7.8],
+      swiggyMissing ? [null, null] : three ? [three.prepS!, three.prepS! + 0.3] : [8.6, 10.0],
+      sAbsent,
     ),
-    rating: cell(4.32, 4.28),
+    rating: cell(three ? ([4.31, 4.12, 4.4][index] ?? 4.32) : 4.32, 4.28),
     extras: {
       discount_per_order: pair(
-        [15_300, 11_600],
-        swiggyMissing ? [null, null] : [19_200, 17_200],
-        swiggyMissing ? "not_in_yet" : undefined,
+        [discountZ, Math.round(discountZ * 0.76)],
+        discountS == null ? [null, null] : [discountS, Math.round(discountS * 0.9)],
+        sAbsent,
       ),
       new_customer_orders: pair(
-        [93, 87],
-        swiggyMissing ? [null, null] : [45, 65],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.newZ, three.newZ - 6] : [93, 87],
+        swiggyMissing ? [null, null] : three ? [three.newS!, three.newS! + 4] : [45, 65],
+        sAbsent,
       ),
       complaints: pair(
-        [5, 1],
-        swiggyMissing ? [null, null] : [0, 4],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.complaintsZ, Math.max(0, three.complaintsZ - 1)] : [5, 1],
+        swiggyMissing
+          ? [null, null]
+          : three
+            ? [three.complaintsS!, three.complaintsS! + 1]
+            : [0, 4],
+        sAbsent,
       ),
       repeat_customer_orders: pair(
-        [80, 70],
-        swiggyMissing ? [null, null] : [70, 75],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.repeatZ, three.repeatZ - 8] : [80, 70],
+        swiggyMissing ? [null, null] : three ? [three.repeatS!, three.repeatS! + 4] : [70, 75],
+        sAbsent,
       ),
       lapsed_dormant_orders: pair(
-        [12, 10],
-        swiggyMissing ? [null, null] : [9, 11],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.lapsedZ, three.lapsedZ - 2] : [12, 10],
+        swiggyMissing ? [null, null] : three ? [three.lapsedS!, three.lapsedS! + 1] : [9, 11],
+        sAbsent,
       ),
       impressions: pair(
-        [38_274, 35_910],
-        swiggyMissing ? [null, null] : [17_482, 16_050],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.impressionsZ, Math.round(three.impressionsZ * 0.94)] : [38_274, 35_910],
+        swiggyMissing
+          ? [null, null]
+          : three
+            ? [three.impressionsS!, Math.round(three.impressionsS! * 0.92)]
+            : [17_482, 16_050],
+        sAbsent,
       ),
       menu_opens: pair(
-        [3_200, 2_900],
-        swiggyMissing ? [null, null] : [2_400, 2_200],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.menuZ, Math.round(three.menuZ * 0.9)] : [3_200, 2_900],
+        swiggyMissing
+          ? [null, null]
+          : three
+            ? [three.menuS!, Math.round(three.menuS! * 0.92)]
+            : [2_400, 2_200],
+        sAbsent,
       ),
       cart_builds: pair(
-        [890, 800],
-        swiggyMissing ? [null, null] : [610, 580],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.cartZ, Math.round(three.cartZ * 0.9)] : [890, 800],
+        swiggyMissing
+          ? [null, null]
+          : three
+            ? [three.cartS!, Math.round(three.cartS! * 0.92)]
+            : [610, 580],
+        sAbsent,
       ),
       rated_orders: pair(
-        [140, 130],
-        swiggyMissing ? [null, null] : [110, 100],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.ratedZ, three.ratedZ - 10] : [140, 130],
+        swiggyMissing ? [null, null] : three ? [three.ratedS!, three.ratedS! - 8] : [110, 100],
+        sAbsent,
       ),
       poor_rated_orders: pair(
-        [8, 6],
-        swiggyMissing ? [null, null] : [4, 6],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.poorZ, Math.max(0, three.poorZ)] : [8, 6],
+        swiggyMissing ? [null, null] : three ? [three.poorS!, three.poorS! + 1] : [4, 6],
+        sAbsent,
       ),
       late_10_min: pair(
-        [11, 9],
-        swiggyMissing ? [null, null] : [12, 14],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.lateZ, three.lateZ - 1] : [11, 9],
+        swiggyMissing ? [null, null] : three ? [three.lateS!, three.lateS! + 1] : [12, 14],
+        sAbsent,
       ),
       ads_orders: pair(
-        [247, 205],
-        swiggyMissing ? [null, null] : [63, 52],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.adsOrdersZ, three.adsOrdersZ - 5] : [247, 205],
+        swiggyMissing
+          ? [null, null]
+          : three
+            ? [three.adsOrdersS!, three.adsOrdersS! - 3]
+            : [63, 52],
+        sAbsent,
       ),
       ads_sales: pair(
-        [6_418_300, 5_850_000],
-        swiggyMissing ? [null, null] : [3_062_400, 2_750_000],
-        swiggyMissing ? "not_in_yet" : undefined,
+        three ? [three.adsSalesZ, Math.round(three.adsSalesZ * 0.9)] : [6_418_300, 5_850_000],
+        swiggyMissing
+          ? [null, null]
+          : three
+            ? [three.adsSalesS!, Math.round(three.adsSalesS! * 0.9)]
+            : [3_062_400, 2_750_000],
+        sAbsent,
       ),
-      lunch_orders: pair([70, 65], [null, null], "not_given"),
-      dinner_orders: pair([90, 80], [null, null], "not_given"),
+      lunch_orders: pair(
+        three ? [three.lunchZ, three.lunchZ - 5] : [70, 65],
+        [null, null],
+        "not_given",
+      ),
+      dinner_orders: pair(
+        three ? [three.dinnerZ, three.dinnerZ - 8] : [90, 80],
+        [null, null],
+        "not_given",
+      ),
       cancelled_by_you: {
         zomato: absent("not_given"),
-        swiggy: swiggyMissing ? absent("not_in_yet") : cell(3, 5),
+        swiggy: swiggyMissing
+          ? absent(sAbsent ?? "not_in_yet")
+          : cell(three ? three.cancelledS! : 3, three ? (three.cancelledS ?? 0) + 1 : 5),
       },
     },
     appChips: apps.map((app) => ({
       app,
-      until: app === "swiggy" && swiggyMissing ? "2026-12-01" : null,
+      until:
+        app === "swiggy" && swiggyMissing ? (swiggyBlankThird ? "2026-11-26" : "2026-12-01") : null,
       muted: Boolean(app === "swiggy" && swiggyMissing),
     })),
   };
+  return {
+    row,
+    ordersZ,
+    ordersS,
+    ordersZPrev: ordersZ == null ? null : Math.round(ordersZ * 0.9),
+    ordersSPrev: ordersS == null ? null : Math.round(ordersS * 0.9),
+  };
+}
+
+function sumExtraApp(
+  built: BuiltOutlet[],
+  key: string,
+  app: "zomato" | "swiggy",
+  unit: string,
+): CompareCell {
+  let sum: number | null = null;
+  let prev: number | null = null;
+  for (const item of built) {
+    const part = item.row.extras[key]?.[app];
+    if (!part || part.absent != null || part.value == null) continue;
+    sum = (sum ?? 0) + part.value;
+    if (part.previous != null) prev = (prev ?? 0) + part.previous;
+  }
+  // unit kept for parity with assemble (fixture figures are already display units).
+  void unit;
+  return cell(sum, prev);
+}
+
+function discountTotalApp(built: BuiltOutlet[], app: "zomato" | "swiggy"): CompareCell {
+  let discounts = 0;
+  let orders = 0;
+  let prevDiscounts = 0;
+  let prevOrders = 0;
+  let any = false;
+  let anyPrev = false;
+  for (const item of built) {
+    const part = item.row.extras.discount_per_order?.[app];
+    const ord = app === "zomato" ? item.ordersZ : item.ordersS;
+    const ordPrev = app === "zomato" ? item.ordersZPrev : item.ordersSPrev;
+    if (!part || part.absent != null || part.value == null || ord == null || ord <= 0) continue;
+    any = true;
+    discounts += part.value * ord;
+    orders += ord;
+    if (part.previous != null && ordPrev != null && ordPrev > 0) {
+      anyPrev = true;
+      prevDiscounts += part.previous * ordPrev;
+      prevOrders += ordPrev;
+    }
+  }
+  if (!any || orders <= 0) return cell(null, null);
+  return cell(
+    Math.round(discounts / orders),
+    anyPrev && prevOrders > 0 ? Math.round(prevDiscounts / prevOrders) : null,
+  );
 }
 
 function buildOutletsBlock(
@@ -551,14 +822,16 @@ function buildOutletsBlock(
     appsKind === "both"
       ? { from: RANGE_BOTH.from, to: RANGE_BOTH.to }
       : { from: RANGE_LIVE.from, to: RANGE_LIVE.to };
-  const rows = Array.from({ length: count }, (_, i) =>
+  const built = Array.from({ length: count }, (_, i) =>
     buildOutletRow(i, appsKind, apps, {
       restated: options.restated,
       bigSales: options.bigSales,
       longName: options.longName,
+      outletCount: count,
     }),
   );
-  // Sum-of-rounded-parts: total = sum of row figures as given.
+  const rows = built.map((item) => item.row);
+  // Sum-of-rounded-parts: total = sum of row figures as given; extras per app.
   const total =
     count < 2
       ? null
@@ -580,6 +853,28 @@ function buildOutletsBlock(
             const previous = ordersPrev > 0 ? Math.round(salesPrev / ordersPrev) : null;
             return cell(value, previous);
           })(),
+          extras: Object.fromEntries(
+            COMPARE_OUTLETS_EXTRA_KEYS.map((key) => {
+              if (key === "discount_per_order") {
+                return [
+                  key,
+                  {
+                    zomato: discountTotalApp(built, "zomato"),
+                    swiggy: discountTotalApp(built, "swiggy"),
+                  },
+                ];
+              }
+              const def = COMPARE_APPS_METRIC_DEFS.find((item) => item.key === key);
+              const unit = def?.unit ?? "count";
+              return [
+                key,
+                {
+                  zomato: sumExtraApp(built, key, "zomato", unit),
+                  swiggy: sumExtraApp(built, key, "swiggy", unit),
+                },
+              ];
+            }),
+          ),
         };
   return {
     rows,
