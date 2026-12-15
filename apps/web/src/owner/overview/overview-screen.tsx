@@ -15,7 +15,6 @@ import { Link } from "react-router-dom";
 import { ChipsRow } from "../blocks/chips-row";
 import type { AppDataSpan } from "../blocks/data-callout";
 import { DataCallout } from "../blocks/data-callout";
-import { Segmented } from "../blocks/filter-bar";
 import { useReportFilters } from "../blocks/filter-carry";
 import { MetricLabel, MgSource } from "../blocks/metric-label";
 import { OutletPicker } from "../blocks/outlet-picker";
