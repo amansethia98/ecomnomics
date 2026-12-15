@@ -21,6 +21,9 @@ import { PnlFixtureScreen } from "./pnl-screen";
 import "../owner.css";
 import "../owner-dash.css";
 
+const bul = (h: HTMLElement) =>
+  [...h.querySelectorAll("[data-callout=bullets] li")].map((l) => l.textContent);
+
 let root: Root | null = null;
 
 function render(node: ReactNode) {
@@ -156,9 +159,8 @@ it("writes In plain words from the figures, and the paid-view line only when eve
     /^In plain words: On .+, every day is paid on both apps, so nothing here is estimated\. Customers ordered ₹[\d,]+; .+ reached your bank: ₹\d+ of every ₹100\./,
   );
   expect(words).toContain("Your profit needs your own costs, which are not added yet.");
-  expect(paid.textContent).toMatch(
-    /Every day from .+ is in a payout file for both apps, so every figure is exact\./,
-  );
+  expect(bul(paid)).toContain("Every day from 25 Nov – 1 Dec is in a payout file for both apps");
+  expect(bul(paid)).toContain("Every figure is exact");
   act(() => root?.unmount());
   document.body.innerHTML = "";
   const open = screen({ costs: "all" });
@@ -213,24 +215,22 @@ it("shows the empty state and every Not in yet before the first payout file", ()
   const host = screen({ emptyPayout: true });
   expect(text(row(host, "money_to_bank"))).toContain("Not in yet");
   expect(text(row(host, "money_to_bank"))).toContain("Zomato and Swiggy not in yet");
-  expect(host.textContent).toContain(
-    "Payout figures will appear once the first payout file is in.",
-  );
+  expect(bul(host)).toContain("Payout figures will appear once the first payout file is in");
 });
 
 it("shows the lag line when Swiggy's daily reports stop early, and no comparison", () => {
   const host = screen({ lag: true, costs: "all" });
   // One line: the missing days and no comparison together.
-  expect(host.textContent).toMatch(
-    /Swiggy's figures after \d+ \w+ haven't come in yet, so there's no comparison\./,
-  );
+  // One bullet each: the missing days, and no comparison.
+  expect(bul(host)).toContain("Swiggy: nothing after 27 Nov yet");
+  expect(bul(host)).toContain("There's no comparison");
   expect(host.textContent).not.toContain("Swiggy data is behind");
 });
 
 it("shows #85's ad-estimate line in the callout", () => {
   const estimated = screen({ ads: "estimated" });
-  expect(estimated.textContent).toContain(
-    "isn't in its payout file yet, so it is worked out as ad spend × 1.18",
+  expect(bul(estimated)).toContain(
+    "Zomato's ad charge for 28 Nov – 1 Dec isn't in its payout file yet; worked out as ad spend × 1.18",
   );
   act(() => root?.unmount());
   document.body.innerHTML = "";

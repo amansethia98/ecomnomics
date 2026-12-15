@@ -34,6 +34,9 @@ import { RefundsFixtureScreen, refundsChartNote, refundsChartPoints } from "./re
 import "../owner.css";
 import "../owner-dash.css";
 
+const bul = (h: HTMLElement) =>
+  [...h.querySelectorAll("[data-callout=bullets] li")].map((l) => l.textContent);
+
 let root: Root | null = null;
 
 function render(node: ReactNode, path = "/owner-refunds") {
@@ -123,7 +126,9 @@ it("names the missing app in the reasons panel when its reports stop before the 
   const host = render(<RefundsFixtureScreen fixture={{ outlets: 1, swiggyLag: 20 }} />);
   const swiggy = host.querySelector("[data-testid='refunds-reasons'] [data-plat='swiggy']");
   expect(swiggy?.textContent).toMatch(/Nothing in this range yet\. Swiggy's newest day is/);
-  expect(host.textContent).toMatch(/Swiggy has no days in .* so it is left out of every figure/);
+  expect(bul(host)).toContain(
+    "Swiggy: no days in 25 Nov – 1 Dec; newest day is 11 Nov; left out of every figure",
+  );
 });
 
 it("renders 3 and 25 outlets with an outlet line under each app", () => {

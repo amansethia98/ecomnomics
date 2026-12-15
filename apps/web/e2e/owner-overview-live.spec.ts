@@ -71,8 +71,9 @@ test.describe("live owner overview", () => {
     );
     // Swiggy is behind: the callout names each app's last daily-report day. The range stops on
     // Swiggy's day, so there is no "haven't come in yet" line. No demo figure appears.
+    await page.getByTestId("callout-more").click();
     await expect(page.getByTestId("data-callout")).toContainText("later days are estimated");
-    await expect(page.getByTestId("data-callout")).toContainText("All metrics: data till Zomato");
+    await expect(page.getByTestId("data-callout")).toContainText("Zomato daily reports to");
     await expect(page.getByTestId("data-callout")).not.toContainText("haven't come in yet");
     await expect(page.locator("body")).not.toContainText("₹1,77,713");
 
