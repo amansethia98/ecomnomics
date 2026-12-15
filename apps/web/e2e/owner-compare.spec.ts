@@ -91,19 +91,46 @@ test.describe("owner compare", () => {
       );
     });
     await page.setViewportSize({ width: 768, height: 1000 });
-    await page.goto("/owner-compare?view=outlets&appsKind=both&outlets=1");
+    await page.goto("/owner-compare?view=outlets&appsKind=both&outlets=1&restated=1");
     const wrap = page.locator(".cmp-outlets-scroll");
     await expect(wrap).toBeVisible();
     const table = page.locator("[data-testid='cmp-outlets-table']");
     await expect(table).toBeVisible();
-    // Fixed colgroup so the table can scroll fully under sticky (~918px with 3 extras).
+    // Sales column fits ₹ + 7-digit + restated dot; was-line stays one line.
+    await expect(page.locator("[data-testid='cmp-outlets'] .cmp-cell b").first()).toContainText(
+      "₹1,77,713",
+    );
+    const salesWas = page.locator("[data-testid='cmp-outlets'] .cmp-was").first();
+    await expect(salesWas).toHaveText("was ₹1,74,127");
+    await expect(salesWas).toHaveCSS("white-space", "nowrap");
+    // Fixed colgroup so the table can scroll under sticky (~954px with 3 extras).
     await expect
       .poll(async () => table.evaluate((node) => (node as HTMLElement).offsetWidth))
-      .toBeGreaterThanOrEqual(900);
+      .toBeGreaterThanOrEqual(940);
 
     await wrap.evaluate((node) => {
       node.scrollLeft = node.scrollWidth;
+      node.dispatchEvent(new Event("scrollend"));
     });
+    // Scroll snaps to a column edge — Prep value fully visible (not "4 · 8.6").
+    await expect
+      .poll(async () =>
+        wrap.evaluate((node) => {
+          const sticky = document.querySelector(
+            "[data-testid='cmp-outlets-table'] thead th:first-child",
+          );
+          const prep = document.querySelector(
+            "[data-testid='cmp-outlets-table'] tbody td:nth-child(5)",
+          );
+          if (!(sticky instanceof HTMLElement) || !(prep instanceof HTMLElement)) return "missing";
+          const stickyRight = sticky.getBoundingClientRect().right;
+          const prepLeft = prep.getBoundingClientRect().left;
+          const text = (prep.textContent ?? "").replace(/\s+/g, " ").trim();
+          if (prepLeft < stickyRight - 1) return `cut@${Math.round(prepLeft)}:${text}`;
+          return text.startsWith("7.4") ? "ok" : `text:${text}`;
+        }),
+      )
+      .toBe("ok");
     await expect(page.locator("[data-testid='cmp-outlets'] .cmp-oname-text").first()).toContainText(
       "Outlet",
     );
@@ -150,6 +177,34 @@ test.describe("owner compare", () => {
       clientWidth: document.documentElement.clientWidth,
     }));
     expect(pageWidth.scrollWidth).toBeLessThanOrEqual(pageWidth.clientWidth + 1);
+  });
+
+  test("outlets long name ellipsizes inside the sticky column", async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/owner-compare?view=outlets&appsKind=both&outlets=1&longName=1");
+    const name = page.locator("[data-testid='cmp-outlets'] .cmp-oname-text").first();
+    await expect(name).toBeVisible();
+    await expect(name).toHaveAttribute("title", /Flagship Kitchen/);
+    const clipped = await name.evaluate((node) => {
+      const style = getComputedStyle(node);
+      return {
+        ellipsis: style.textOverflow === "ellipsis",
+        nowrap: style.whiteSpace === "nowrap",
+        overflow: node.scrollWidth > node.clientWidth + 1,
+      };
+    });
+    expect(clipped.ellipsis && clipped.nowrap).toBe(true);
+    expect(clipped.overflow).toBe(true);
+    // Name must not spill past the sticky outlet column into Sales.
+    const spill = await page.evaluate(() => {
+      const nameEl = document.querySelector("[data-testid='cmp-outlets'] .cmp-oname-text");
+      const sticky = document.querySelector(
+        "[data-testid='cmp-outlets-table'] thead th:first-child",
+      );
+      if (!(nameEl instanceof HTMLElement) || !(sticky instanceof HTMLElement)) return true;
+      return nameEl.getBoundingClientRect().right > sticky.getBoundingClientRect().right + 1;
+    });
+    expect(spill).toBe(false);
   });
 
   test("apps both-apps-days fixture shows Zomato and Swiggy figures", async ({ page }) => {

@@ -92,6 +92,51 @@ const ONE_APP_SIDE: Partial<Record<string, "Zomato only" | "Swiggy only">> = {
 
 type OutletSortKey = "sales" | "orders" | "aov" | "prep_time" | "rating" | CompareOutletsExtraKey;
 
+/** Fixed Outlets table columns — wide enough for ₹ + 8-digit value + restated dot. */
+const OUTLETS_COLS = {
+  outlet: 104,
+  sales: 120,
+  orders: 52,
+  aov: 72,
+  prep: 112,
+  rating: 80,
+  extra: 112,
+  apps: 78,
+} as const;
+
+function outletsTableMinWidth(extraCount: number): number {
+  return (
+    OUTLETS_COLS.outlet +
+    OUTLETS_COLS.sales +
+    OUTLETS_COLS.orders +
+    OUTLETS_COLS.aov +
+    OUTLETS_COLS.prep +
+    OUTLETS_COLS.rating +
+    OUTLETS_COLS.apps +
+    extraCount * OUTLETS_COLS.extra
+  );
+}
+
+/** Scroll offsets where a non-sticky column’s left edge lines up with the sticky outlet. */
+function outletsScrollSnapPoints(extraCount: number): number[] {
+  const widths = [
+    OUTLETS_COLS.sales,
+    OUTLETS_COLS.orders,
+    OUTLETS_COLS.aov,
+    OUTLETS_COLS.prep,
+    OUTLETS_COLS.rating,
+    ...Array.from({ length: extraCount }, () => OUTLETS_COLS.extra),
+    OUTLETS_COLS.apps,
+  ];
+  const snaps = [0];
+  let acc = 0;
+  for (const width of widths) {
+    acc += width;
+    snaps.push(acc);
+  }
+  return snaps;
+}
+
 function readViewParam(): CompareView | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("view");
@@ -1008,6 +1053,44 @@ function OutletsCard({
     return () => observer.disconnect();
   }, [extraCols.length, visible.length, narrow]);
 
+  // Snap horizontal scroll to column boundaries so a value is never half-hidden
+  // under the sticky outlet column (e.g. Prep reading as "4 · 8.6").
+  useEffect(() => {
+    const wrap = tableWrapRef.current;
+    if (!wrap || narrow) return;
+    const snaps = outletsScrollSnapPoints(extraCols.length);
+    const snapToColumn = () => {
+      const max = wrap.scrollWidth - wrap.clientWidth;
+      if (max <= 1) return;
+      const x = wrap.scrollLeft;
+      let best = 0;
+      let bestDist = Number.POSITIVE_INFINITY;
+      for (const point of snaps) {
+        if (point > max + 0.5) break;
+        const dist = Math.abs(point - x);
+        if (dist < bestDist) {
+          bestDist = dist;
+          best = point;
+        }
+      }
+      if (Math.abs(wrap.scrollLeft - best) > 1) {
+        wrap.scrollLeft = best;
+      }
+    };
+    let settleTimer = 0;
+    const onScroll = () => {
+      window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(snapToColumn, 80);
+    };
+    wrap.addEventListener("scroll", onScroll, { passive: true });
+    wrap.addEventListener("scrollend", snapToColumn);
+    return () => {
+      window.clearTimeout(settleTimer);
+      wrap.removeEventListener("scroll", onScroll);
+      wrap.removeEventListener("scrollend", snapToColumn);
+    };
+  }, [extraCols.length, narrow, tableOverflows]);
+
   const closeAdd = () => {
     onAddOpen(false);
     requestAnimationFrame(() => {
@@ -1224,22 +1307,22 @@ function OutletsCard({
               data-testid="cmp-outlets-table"
               style={{
                 // Fixed widths so early columns can scroll fully under the sticky outlet
-                // column. Prep/extras are a few px wider than the mock so "Zomato · Swiggy"
-                // stays one line on CI fonts (mock was 899px with 3 extras).
-                minWidth: 582 + extraCols.length * 112,
+                // column. Sales fits ₹ + 8-digit + restated dot; Prep/extras keep sublabels
+                // on one line.
+                minWidth: outletsTableMinWidth(extraCols.length),
               }}
             >
               <colgroup>
-                <col style={{ width: 104 }} />
-                <col style={{ width: 84 }} />
-                <col style={{ width: 52 }} />
-                <col style={{ width: 72 }} />
-                <col style={{ width: 112 }} />
-                <col style={{ width: 80 }} />
+                <col style={{ width: OUTLETS_COLS.outlet }} />
+                <col style={{ width: OUTLETS_COLS.sales }} />
+                <col style={{ width: OUTLETS_COLS.orders }} />
+                <col style={{ width: OUTLETS_COLS.aov }} />
+                <col style={{ width: OUTLETS_COLS.prep }} />
+                <col style={{ width: OUTLETS_COLS.rating }} />
                 {extraCols.map((key) => (
-                  <col key={key} style={{ width: 112 }} />
+                  <col key={key} style={{ width: OUTLETS_COLS.extra }} />
                 ))}
-                <col style={{ width: 78 }} />
+                <col style={{ width: OUTLETS_COLS.apps }} />
               </colgroup>
               <thead>
                 <tr>
@@ -1307,8 +1390,12 @@ function OutletsCard({
                               {row.name}
                             </span>
                           </b>
-                          {place ? <small>{place}</small> : null}
-                          {row.tag ? <span className="cmp-tagm">{row.tag}</span> : null}
+                          {place ? <small title={place}>{place}</small> : null}
+                          {row.tag ? (
+                            <span className="cmp-tagm" title={row.tag}>
+                              {row.tag}
+                            </span>
+                          ) : null}
                         </button>
                       </td>
                       <td>

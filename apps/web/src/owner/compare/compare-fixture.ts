@@ -36,6 +36,10 @@ export type CompareFixtureOptions = {
   menu?: "scores" | "empty" | "connect" | "hidden";
   /** Mark one sales cell restated. */
   restated?: boolean;
+  /** First outlet gets an 8-digit rupee sales figure (made-up). */
+  bigSales?: boolean;
+  /** First outlet gets a long made-up name (ellipsis in the sticky column). */
+  longName?: boolean;
 };
 
 const RANGE_LIVE = { from: "2026-12-07", to: "2026-12-13" } as const;
@@ -392,6 +396,7 @@ function buildOutletRow(
   index: number,
   appsKind: CompareFixtureOptions["appsKind"],
   apps: Array<"zomato" | "swiggy">,
+  options: Pick<CompareFixtureOptions, "restated" | "bigSales" | "longName"> = {},
 ): CompareOutletRow {
   const scale = 1 + (index % 5) * 0.08;
   const salesZ = Math.round(9_876_500 * scale * (0.55 + (index % 3) * 0.05));
@@ -401,8 +406,12 @@ function buildOutletRow(
       : Math.round(7_084_500 * scale * (0.45 + (index % 4) * 0.04));
   const ordersZ = Math.round(184 * scale);
   const ordersS = salesS == null ? null : Math.round(147 * scale);
-  const salesTotal =
+  let salesTotal =
     (salesZ ?? 0) + (salesS ?? 0) || (salesZ == null && salesS == null ? null : (salesZ ?? salesS));
+  // Mock-scale 7-digit for both-apps; optional 8-digit for width checks.
+  if (index === 0 && appsKind === "both" && salesTotal != null) {
+    salesTotal = options.bigSales ? 1_234_567_800 : 17_771_300;
+  }
   const ordersTotal =
     (ordersZ ?? 0) + (ordersS ?? 0) ||
     (ordersZ == null && ordersS == null ? null : (ordersZ ?? ordersS));
@@ -418,20 +427,36 @@ function buildOutletRow(
         ? "Swiggy missing 9 Dec"
         : null;
   const colors = ["#0a7a72", "#fc8019", "#4c2f86", "#b4232f", "#0a5c56"];
+  const salesPrevious =
+    index === 0 && appsKind === "both" && !options.bigSales
+      ? 17_412_700
+      : Math.round((salesTotal ?? 0) * 0.85);
+  const salesCell =
+    index === 0 && options.restated
+      ? cell(salesTotal, salesPrevious, {
+          restated: true,
+          restatedHint: options.bigSales
+            ? "Updated: Sales for 25 Nov was restated"
+            : "Updated: Sales for 25 Nov was restated from ₹1,74,127 to ₹1,77,713",
+        })
+      : cell(salesTotal, salesPrevious);
   return {
     id: `outlet-${index + 1}`,
-    name: `Outlet ${index + 1}`,
+    name:
+      index === 0 && options.longName
+        ? "Salt Lake Sector V Flagship Kitchen And Cafe"
+        : `Outlet ${index + 1}`,
     // City under the name; area left blank so the UI prefers city (made-up only).
     city: `City ${index + 1}`,
     area: null,
     color: colors[index % colors.length],
     linked: apps,
     tag,
-    sales: cell(salesTotal, Math.round((salesTotal ?? 0) * 0.85)),
+    sales: salesCell,
     orders: cell(ordersTotal, Math.round((ordersTotal ?? 0) * 0.9)),
     aov: cell(aov, aov != null ? Math.round(aov * 0.95) : null),
     prepTime: pair(
-      [11.0, 7.8],
+      [7.4, 7.8],
       swiggyMissing ? [null, null] : [8.6, 10.0],
       swiggyMissing ? "not_in_yet" : undefined,
     ),
@@ -527,7 +552,13 @@ function buildOutletsBlock(
     appsKind === "both"
       ? { from: RANGE_BOTH.from, to: RANGE_BOTH.to }
       : { from: RANGE_LIVE.from, to: RANGE_LIVE.to };
-  const rows = Array.from({ length: count }, (_, i) => buildOutletRow(i, appsKind, apps));
+  const rows = Array.from({ length: count }, (_, i) =>
+    buildOutletRow(i, appsKind, apps, {
+      restated: options.restated,
+      bigSales: options.bigSales,
+      longName: options.longName,
+    }),
+  );
   // Sum-of-rounded-parts: total = sum of row figures as given.
   const total =
     count < 2
@@ -730,5 +761,7 @@ export function compareFixtureOptionsFromSearch(search: string): CompareFixtureO
   }
   if (params.get("noEarlier") === "1") options.noEarlier = true;
   if (params.get("restated") === "1") options.restated = true;
+  if (params.get("bigSales") === "1") options.bigSales = true;
+  if (params.get("longName") === "1") options.longName = true;
   return options;
 }
