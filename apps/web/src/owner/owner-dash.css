@@ -3976,14 +3976,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.owner-dash .cmp-ogrid .cmp-oname small,
-.owner-dash .cmp-ogrid .cmp-tagm {
+.owner-dash .cmp-ogrid .cmp-oname small {
   display: block;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  overflow-wrap: normal;
+}
+/* Lag tags wrap in full inside the sticky column — never ellipsize. */
+.owner-dash .cmp-ogrid .cmp-tagm {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: break-word;
+  overflow: visible;
+  text-overflow: clip;
+  box-sizing: border-box;
 }
 .owner-dash .cmp-menu-scroll {
   overflow-x: auto;

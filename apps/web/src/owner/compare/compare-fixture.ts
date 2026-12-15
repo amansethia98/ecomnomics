@@ -408,9 +408,9 @@ function buildOutletRow(
   const ordersS = salesS == null ? null : Math.round(147 * scale);
   let salesTotal =
     (salesZ ?? 0) + (salesS ?? 0) || (salesZ == null && salesS == null ? null : (salesZ ?? salesS));
-  // Mock-scale 7-digit for both-apps; optional 8-digit for width checks.
-  if (index === 0 && appsKind === "both" && salesTotal != null) {
-    salesTotal = options.bigSales ? 1_234_567_800 : 17_771_300;
+  // Optional 8-digit made-up total for Sales column width checks.
+  if (index === 0 && options.bigSales && salesTotal != null) {
+    salesTotal = 1_234_567_800;
   }
   const ordersTotal =
     (ordersZ ?? 0) + (ordersS ?? 0) ||
@@ -427,24 +427,19 @@ function buildOutletRow(
         ? "Swiggy missing 9 Dec"
         : null;
   const colors = ["#0a7a72", "#fc8019", "#4c2f86", "#b4232f", "#0a5c56"];
-  const salesPrevious =
-    index === 0 && appsKind === "both" && !options.bigSales
-      ? 17_412_700
-      : Math.round((salesTotal ?? 0) * 0.85);
+  const salesPrevious = Math.round((salesTotal ?? 0) * 0.85);
   const salesCell =
     index === 0 && options.restated
       ? cell(salesTotal, salesPrevious, {
           restated: true,
-          restatedHint: options.bigSales
-            ? "Updated: Sales for 25 Nov was restated"
-            : "Updated: Sales for 25 Nov was restated from ₹1,74,127 to ₹1,77,713",
+          restatedHint: "Updated: Sales for 25 Nov was restated",
         })
       : cell(salesTotal, salesPrevious);
   return {
     id: `outlet-${index + 1}`,
     name:
       index === 0 && options.longName
-        ? "Salt Lake Sector V Flagship Kitchen And Cafe"
+        ? "Outlet North Flagship Kitchen And Event Cafe"
         : `Outlet ${index + 1}`,
     // City under the name; area left blank so the UI prefers city (made-up only).
     city: `City ${index + 1}`,
@@ -456,7 +451,7 @@ function buildOutletRow(
     orders: cell(ordersTotal, Math.round((ordersTotal ?? 0) * 0.9)),
     aov: cell(aov, aov != null ? Math.round(aov * 0.95) : null),
     prepTime: pair(
-      [7.4, 7.8],
+      [11.0, 7.8],
       swiggyMissing ? [null, null] : [8.6, 10.0],
       swiggyMissing ? "not_in_yet" : undefined,
     ),

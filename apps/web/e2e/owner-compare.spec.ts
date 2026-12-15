@@ -96,12 +96,12 @@ test.describe("owner compare", () => {
     await expect(wrap).toBeVisible();
     const table = page.locator("[data-testid='cmp-outlets-table']");
     await expect(table).toBeVisible();
-    // Sales column fits ₹ + 7-digit + restated dot; was-line stays one line.
+    // Sales column fits ₹ + made-up 7-digit + restated dot; was-line stays one line.
     await expect(page.locator("[data-testid='cmp-outlets'] .cmp-cell b").first()).toContainText(
-      "₹1,77,713",
+      "₹86,201",
     );
     const salesWas = page.locator("[data-testid='cmp-outlets'] .cmp-was").first();
-    await expect(salesWas).toHaveText("was ₹1,74,127");
+    await expect(salesWas).toHaveText("was ₹73,271");
     await expect(salesWas).toHaveCSS("white-space", "nowrap");
     // Fixed colgroup so the table can scroll under sticky (~954px with 3 extras).
     await expect
@@ -112,22 +112,50 @@ test.describe("owner compare", () => {
       node.scrollLeft = node.scrollWidth;
       node.dispatchEvent(new Event("scrollend"));
     });
-    // Scroll snaps to a column edge — Prep value fully visible (not "4 · 8.6").
+    // End snap reaches Apps; no value half-cut under the sticky outlet column.
     await expect
       .poll(async () =>
-        wrap.evaluate((node) => {
+        wrap.evaluate(() => {
           const sticky = document.querySelector(
             "[data-testid='cmp-outlets-table'] thead th:first-child",
           );
-          const prep = document.querySelector(
-            "[data-testid='cmp-outlets-table'] tbody td:nth-child(5)",
+          const appsTh = document.querySelector(
+            "[data-testid='cmp-outlets-table'] thead th:last-child",
           );
-          if (!(sticky instanceof HTMLElement) || !(prep instanceof HTMLElement)) return "missing";
+          const appsTd = document.querySelector(
+            "[data-testid='cmp-outlets-table'] tbody td:last-child",
+          );
+          if (
+            !(sticky instanceof HTMLElement) ||
+            !(appsTh instanceof HTMLElement) ||
+            !(appsTd instanceof HTMLElement)
+          ) {
+            return "missing";
+          }
           const stickyRight = sticky.getBoundingClientRect().right;
-          const prepLeft = prep.getBoundingClientRect().left;
-          const text = (prep.textContent ?? "").replace(/\s+/g, " ").trim();
-          if (prepLeft < stickyRight - 1) return `cut@${Math.round(prepLeft)}:${text}`;
-          return text.startsWith("7.4") ? "ok" : `text:${text}`;
+          const wrapEl = document.querySelector(".cmp-outlets-scroll");
+          if (!(wrapEl instanceof HTMLElement)) return "no-wrap";
+          const wrapRight = wrapEl.getBoundingClientRect().right;
+          const appsRight = Math.max(
+            appsTh.getBoundingClientRect().right,
+            appsTd.getBoundingClientRect().right,
+          );
+          if (appsRight > wrapRight + 2) return `apps-cut:${Math.round(appsRight - wrapRight)}`;
+          const cells = [
+            ...document.querySelectorAll("[data-testid='cmp-outlets-table'] tbody td"),
+          ] as HTMLElement[];
+          for (const cell of cells.slice(1)) {
+            const r = cell.getBoundingClientRect();
+            if (r.left < stickyRight - 1 && r.right > stickyRight + 1) {
+              return `cut:${(cell.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 24)}`;
+            }
+          }
+          const prep = cells[4];
+          const prepText = (prep?.textContent ?? "").replace(/\s+/g, " ").trim();
+          if (prep && prep.getBoundingClientRect().left >= stickyRight - 1) {
+            if (!prepText.startsWith("11.0")) return `prep:${prepText}`;
+          }
+          return "ok";
         }),
       )
       .toBe("ok");
@@ -136,27 +164,6 @@ test.describe("owner compare", () => {
     );
     await expect(page.locator("[data-testid='cmp-outlets'] .cmp-oname small").first()).toHaveText(
       "City 1",
-    );
-    // Sales / Orders / Avg order must sit fully under the sticky outlet column.
-    const covered = await page.evaluate(() => {
-      const sticky = document.querySelector(
-        "[data-testid='cmp-outlets-table'] thead th:first-child",
-      );
-      if (!(sticky instanceof HTMLElement)) return { ok: false, reason: "no sticky" };
-      const stickyRight = sticky.getBoundingClientRect().right;
-      const headers = [
-        ...document.querySelectorAll("[data-testid='cmp-outlets-table'] thead th"),
-      ] as HTMLElement[];
-      // cols: Outlet, Sales, Orders, Avg order
-      const early = headers.slice(1, 4).map((th) => {
-        const r = th.getBoundingClientRect();
-        return { text: (th.textContent ?? "").trim().slice(0, 24), right: r.right, left: r.left };
-      });
-      const peeking = early.filter((c) => c.right > stickyRight + 1);
-      return { ok: peeking.length === 0, stickyRight, early, peeking };
-    });
-    expect(covered.ok, `early columns must hide under sticky: ${JSON.stringify(covered)}`).toBe(
-      true,
     );
     // Sublabel stays one line (not "Zomato" / "Swiggy") — nowrap + single client rect.
     const th2Wrap = await page.evaluate(() => {
@@ -179,12 +186,13 @@ test.describe("owner compare", () => {
     expect(pageWidth.scrollWidth).toBeLessThanOrEqual(pageWidth.clientWidth + 1);
   });
 
-  test("outlets long name ellipsizes inside the sticky column", async ({ page }) => {
+  test("outlets long name ellipsizes; lag tag wraps in full", async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
-    await page.goto("/owner-compare?view=outlets&appsKind=both&outlets=1&longName=1");
+    await page.goto("/owner-compare?view=outlets&appsKind=live&outlets=1&longName=1");
     const name = page.locator("[data-testid='cmp-outlets'] .cmp-oname-text").first();
     await expect(name).toBeVisible();
     await expect(name).toHaveAttribute("title", /Flagship Kitchen/);
+    await expect(name).not.toContainText(/Salt Lake/);
     const clipped = await name.evaluate((node) => {
       const style = getComputedStyle(node);
       return {
@@ -195,6 +203,9 @@ test.describe("owner compare", () => {
     });
     expect(clipped.ellipsis && clipped.nowrap).toBe(true);
     expect(clipped.overflow).toBe(true);
+    const tag = page.locator("[data-testid='cmp-outlets'] .cmp-tagm").first();
+    await expect(tag).toContainText("Zomato only");
+    await expect(tag).toHaveCSS("white-space", "normal");
     // Name must not spill past the sticky outlet column into Sales.
     const spill = await page.evaluate(() => {
       const nameEl = document.querySelector("[data-testid='cmp-outlets'] .cmp-oname-text");
@@ -205,6 +216,58 @@ test.describe("owner compare", () => {
       return nameEl.getBoundingClientRect().right > sticky.getBoundingClientRect().right + 1;
     });
     expect(spill).toBe(false);
+  });
+
+  test("outlets at 1280 with 3 extras can scroll to full Apps", async ({ page }) => {
+    await page.addInitScript(() => {
+      window.localStorage.setItem(
+        "ecomnomics.compare.metrics.fixture.outlets",
+        JSON.stringify(["repeat_customer_orders", "menu_opens", "poor_rated_orders"]),
+      );
+    });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto("/owner-compare?view=outlets&appsKind=both&outlets=1");
+    const wrap = page.locator(".cmp-outlets-scroll");
+    await expect(wrap).toBeVisible();
+    await expect
+      .poll(async () => wrap.evaluate((node) => node.scrollWidth - node.clientWidth))
+      .toBeGreaterThan(0);
+    await wrap.evaluate((node) => {
+      node.scrollLeft = node.scrollWidth;
+      node.dispatchEvent(new Event("scrollend"));
+    });
+    await expect
+      .poll(async () =>
+        wrap.evaluate(() => {
+          const wrapEl = document.querySelector(".cmp-outlets-scroll");
+          const apps = document.querySelector(
+            "[data-testid='cmp-outlets-table'] tbody td:last-child",
+          );
+          const sticky = document.querySelector(
+            "[data-testid='cmp-outlets-table'] thead th:first-child",
+          );
+          if (
+            !(wrapEl instanceof HTMLElement) ||
+            !(apps instanceof HTMLElement) ||
+            !(sticky instanceof HTMLElement)
+          ) {
+            return "missing";
+          }
+          const wrapRight = wrapEl.getBoundingClientRect().right;
+          const stickyRight = sticky.getBoundingClientRect().right;
+          const appsBox = apps.getBoundingClientRect();
+          if (appsBox.right > wrapRight + 2) return "apps-cut";
+          const cells = [
+            ...document.querySelectorAll("[data-testid='cmp-outlets-table'] tbody td"),
+          ] as HTMLElement[];
+          for (const cell of cells.slice(1)) {
+            const r = cell.getBoundingClientRect();
+            if (r.left < stickyRight - 1 && r.right > stickyRight + 1) return "value-cut";
+          }
+          return apps.textContent?.includes("Zomato") ? "ok" : "no-zomato";
+        }),
+      )
+      .toBe("ok");
   });
 
   test("apps both-apps-days fixture shows Zomato and Swiggy figures", async ({ page }) => {

@@ -137,6 +137,30 @@ function outletsScrollSnapPoints(extraCount: number): number[] {
   return snaps;
 }
 
+/**
+ * Pad so max scroll lands on a column-edge snap. Then the end position shows Apps in full
+ * without leaving a value half-hidden under the sticky outlet column.
+ */
+function outletsScrollEndPad(naturalMax: number, snaps: number[]): number {
+  if (naturalMax <= 1) return 0;
+  const ceilSnap = snaps.find((point) => point >= naturalMax - 0.5) ?? snaps[snaps.length - 1]!;
+  return Math.max(0, Math.ceil(ceilSnap - naturalMax));
+}
+
+function nearestScrollSnap(scrollLeft: number, max: number, snaps: number[]): number {
+  const candidates = [...snaps.filter((point) => point <= max + 0.5), max];
+  let best = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (const point of candidates) {
+    const dist = Math.abs(point - scrollLeft);
+    if (dist < bestDist || (dist === bestDist && point > best)) {
+      bestDist = dist;
+      best = point;
+    }
+  }
+  return best;
+}
+
 function readViewParam(): CompareView | null {
   if (typeof window === "undefined") return null;
   const value = new URLSearchParams(window.location.search).get("view");
@@ -1043,18 +1067,29 @@ function OutletsCard({
       setTableOverflows(false);
       return;
     }
+    const table = wrap.querySelector("table");
+    const snaps = outletsScrollSnapPoints(extraCols.length);
     const measure = () => {
+      if (table instanceof HTMLElement) {
+        table.style.paddingRight = "0px";
+        const naturalMax = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+        const pad = outletsScrollEndPad(naturalMax, snaps);
+        table.style.paddingRight = pad > 0 ? `${pad}px` : "0px";
+      }
       setTableOverflows(wrap.scrollWidth > wrap.clientWidth + 1);
     };
     measure();
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(measure);
     observer.observe(wrap);
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (table instanceof HTMLElement) table.style.paddingRight = "";
+    };
   }, [extraCols.length, visible.length, narrow]);
 
-  // Snap horizontal scroll to column boundaries so a value is never half-hidden
-  // under the sticky outlet column (e.g. Prep reading as "4 · 8.6").
+  // Snap to column edges (and the padded end) so values are never half-hidden under
+  // the sticky outlet column, while still allowing a full scroll to Apps.
   useEffect(() => {
     const wrap = tableWrapRef.current;
     if (!wrap || narrow) return;
@@ -1062,17 +1097,7 @@ function OutletsCard({
     const snapToColumn = () => {
       const max = wrap.scrollWidth - wrap.clientWidth;
       if (max <= 1) return;
-      const x = wrap.scrollLeft;
-      let best = 0;
-      let bestDist = Number.POSITIVE_INFINITY;
-      for (const point of snaps) {
-        if (point > max + 0.5) break;
-        const dist = Math.abs(point - x);
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = point;
-        }
-      }
+      const best = nearestScrollSnap(wrap.scrollLeft, max, snaps);
       if (Math.abs(wrap.scrollLeft - best) > 1) {
         wrap.scrollLeft = best;
       }
