@@ -1,0 +1,1201 @@
+/**
+ * Pure assembly of the Compare page from loaded rows. No database access.
+ *
+ * Restated: when `health` rows are supplied, a cell sets `restated=true` if any day used for
+ * that app (and outlet, when scoped) has status `restated` in data_health.
+ */
+import type {
+  CompareAppMetricRow,
+  CompareAppsBlock,
+  CompareCell,
+  CompareData,
+  CompareMenuBlock,
+  CompareMenuOutlet,
+  CompareMenuScore,
+  CompareOutletAppPair,
+  CompareOutletRow,
+  CompareOutletsBlock,
+  ComparePer100App,
+  ComparePer100Key,
+  OverviewOutlet,
+} from "@rakazo/contracts";
+import {
+  addIsoDays,
+  COMPARE_APPS_METRIC_DEFS,
+  COMPARE_MENU_DEFS,
+  COMPARE_MENU_KEYS,
+  COMPARE_PER100_KEYS,
+  comparisonRange,
+  formatOwnerDateRange,
+  shownPaise,
+} from "@rakazo/contracts";
+import type {
+  OverviewApp,
+  OverviewCycleRow,
+  OverviewDailyFact,
+  OverviewFeedSpan,
+  OverviewOutletRow,
+  OverviewRequest,
+  PaidWeek,
+} from "./owner-overview-assemble.js";
+import {
+  appDayPairs,
+  appLagNote,
+  chooseWeeks,
+  likeForLikeDays,
+  liveFeeds,
+  OVERVIEW_APPS,
+  OVERVIEW_DAILY_KEYS,
+  OVERVIEW_DISCOUNT_KEY,
+  OVERVIEW_ORDERS_KEY,
+  OVERVIEW_SALES_KEY,
+  overviewScopedWindow,
+  staleFeedNote,
+  sumWeek,
+} from "./owner-overview-assemble.js";
+
+/** Daily keys Compare reads: Overview's plus every Apps/Outlets/menu source. */
+export const COMPARE_DAILY_KEYS = [
+  ...OVERVIEW_DAILY_KEYS,
+  "new_user_orders",
+  "swiggy_new_customer_orders",
+  "kpt_weighted_sum",
+  "complaints",
+  "repeat_user_orders",
+  "swiggy_repeat_customer_orders",
+  "lapsed_user_orders",
+  "dormant_user_orders",
+  "impressions",
+  "menu_opens",
+  "cart_builds",
+  "rated_orders",
+  "poor_rated_orders",
+  "delayed_orders_kpt10",
+  "delayed_orders_gt10",
+  "ad_orders",
+  "cpc_orders",
+  "ads_sales_paise",
+  "cpc_sales_paise",
+  "rating_snapshot_sum",
+  "rating_snapshot_days",
+  "lunch_orders",
+  "dinner_orders",
+  "restaurant_cancelled_orders",
+  ...COMPARE_MENU_KEYS,
+] as const;
+
+/** Fewer shared days than this → "Not in yet" layout (same as no days). */
+export const COMPARE_MIN_SHARED_DAYS = 3;
+
+const APP_NAME: Record<OverviewApp, string> = { zomato: "Zomato", swiggy: "Swiggy" };
+
+/** Per-app source key for a summable Compare metric. Null = that app does not supply it. */
+const METRIC_SOURCE: Record<
+  string,
+  { zomato: string | null; swiggy: string | null; kind: "sum" | "rebuild" }
+> = {
+  sales: { zomato: OVERVIEW_SALES_KEY.zomato, swiggy: OVERVIEW_SALES_KEY.swiggy, kind: "sum" },
+  orders: { zomato: OVERVIEW_ORDERS_KEY, swiggy: OVERVIEW_ORDERS_KEY, kind: "sum" },
+  aov: { zomato: null, swiggy: null, kind: "rebuild" },
+  discount_per_order: { zomato: null, swiggy: null, kind: "rebuild" },
+  new_customer_orders: {
+    zomato: "new_user_orders",
+    swiggy: "swiggy_new_customer_orders",
+    kind: "sum",
+  },
+  prep_time: { zomato: null, swiggy: null, kind: "rebuild" },
+  complaints: { zomato: "complaints", swiggy: "complaints", kind: "sum" },
+  repeat_customer_orders: {
+    zomato: "repeat_user_orders",
+    swiggy: "swiggy_repeat_customer_orders",
+    kind: "sum",
+  },
+  lapsed_dormant_orders: {
+    zomato: "lapsed_user_orders",
+    swiggy: "dormant_user_orders",
+    kind: "sum",
+  },
+  impressions: { zomato: "impressions", swiggy: "impressions", kind: "sum" },
+  menu_opens: { zomato: "menu_opens", swiggy: "menu_opens", kind: "sum" },
+  cart_builds: { zomato: "cart_builds", swiggy: "cart_builds", kind: "sum" },
+  rated_orders: { zomato: "rated_orders", swiggy: "rated_orders", kind: "sum" },
+  poor_rated_orders: { zomato: "poor_rated_orders", swiggy: "poor_rated_orders", kind: "sum" },
+  late_10_min: {
+    zomato: "delayed_orders_kpt10",
+    swiggy: "delayed_orders_gt10",
+    kind: "sum",
+  },
+  ads_orders: { zomato: "ad_orders", swiggy: "cpc_orders", kind: "sum" },
+  ads_sales: { zomato: "ads_sales_paise", swiggy: "cpc_sales_paise", kind: "sum" },
+  rating: { zomato: null, swiggy: null, kind: "rebuild" },
+  lunch_orders: { zomato: "lunch_orders", swiggy: null, kind: "sum" },
+  dinner_orders: { zomato: "dinner_orders", swiggy: null, kind: "sum" },
+  cancelled_by_you: { zomato: null, swiggy: "restaurant_cancelled_orders", kind: "sum" },
+};
+
+/** Payout cycle row with settlement day and discount (for per ₹100 + "paid on"). */
+export type CompareCycleRow = OverviewCycleRow & {
+  discountPaise: number | null;
+  settlementDate: string | null;
+};
+
+/** One data_health day used for the restated flag. */
+export type CompareHealthDay = {
+  outletId: string;
+  platform: OverviewApp;
+  date: string;
+  status: string;
+};
+
+export type CompareAssembleInput = {
+  request: OverviewRequest;
+  today: string;
+  outlets: readonly OverviewOutletRow[];
+  selectedOutletIds: readonly string[];
+  spans: readonly OverviewFeedSpan[];
+  facts: readonly OverviewDailyFact[];
+  cycles: readonly CompareCycleRow[];
+  /** Optional; when present, cells mark restated days. */
+  health?: readonly CompareHealthDay[];
+};
+
+function daysBetweenInclusive(from: string, toInclusive: string): string[] {
+  const out: string[] = [];
+  for (let day = from; day <= toInclusive; day = addIsoDays(day, 1)) out.push(day);
+  return out;
+}
+
+function minIso(values: readonly string[]): string | undefined {
+  return [...values].sort()[0];
+}
+function maxIso(values: readonly string[]): string | undefined {
+  return [...values].sort().at(-1);
+}
+
+function shortDay(iso: string): string {
+  return formatOwnerDateRange(iso, iso, "never");
+}
+
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function cell(
+  value: number | null,
+  previous: number | null,
+  extra?: Partial<CompareCell>,
+): CompareCell {
+  return { value, previous, ...extra };
+}
+
+function emptyCell(absent?: CompareCell["absent"]): CompareCell {
+  return absent ? { value: null, previous: null, absent } : { value: null, previous: null };
+}
+
+function sumKey(
+  facts: readonly OverviewDailyFact[],
+  days: ReadonlySet<string>,
+  app: OverviewApp,
+  key: string,
+  outletIds?: ReadonlySet<string>,
+): number | null {
+  let total: number | null = null;
+  for (const fact of facts) {
+    if (fact.platform !== app || fact.key !== key || fact.value == null) continue;
+    if (!days.has(fact.date)) continue;
+    if (outletIds && !outletIds.has(fact.outletId)) continue;
+    total = (total ?? 0) + fact.value;
+  }
+  return total;
+}
+
+function ordersOf(
+  facts: readonly OverviewDailyFact[],
+  days: ReadonlySet<string>,
+  app: OverviewApp,
+  outletIds?: ReadonlySet<string>,
+): number | null {
+  return sumKey(facts, days, app, OVERVIEW_ORDERS_KEY, outletIds);
+}
+
+function salesOf(
+  facts: readonly OverviewDailyFact[],
+  days: ReadonlySet<string>,
+  app: OverviewApp,
+  outletIds?: ReadonlySet<string>,
+): number | null {
+  return sumKey(facts, days, app, OVERVIEW_SALES_KEY[app], outletIds);
+}
+
+function discountsOf(
+  facts: readonly OverviewDailyFact[],
+  days: ReadonlySet<string>,
+  app: OverviewApp,
+  outletIds?: ReadonlySet<string>,
+): number | null {
+  return sumKey(facts, days, app, OVERVIEW_DISCOUNT_KEY, outletIds);
+}
+
+function kptOf(
+  facts: readonly OverviewDailyFact[],
+  days: ReadonlySet<string>,
+  app: OverviewApp,
+  outletIds?: ReadonlySet<string>,
+): number | null {
+  return sumKey(facts, days, app, "kpt_weighted_sum", outletIds);
+}
+
+function ratingOf(
+  facts: readonly OverviewDailyFact[],
+  days: ReadonlySet<string>,
+  outletIds?: ReadonlySet<string>,
+): number | null {
+  const sum = sumKey(facts, days, "zomato", "rating_snapshot_sum", outletIds);
+  const weight = sumKey(facts, days, "zomato", "rating_snapshot_days", outletIds);
+  if (sum == null || weight == null || weight === 0) return null;
+  return sum / weight;
+}
+
+function metricValue(
+  key: string,
+  facts: readonly OverviewDailyFact[],
+  days: ReadonlySet<string>,
+  app: OverviewApp,
+  outletIds?: ReadonlySet<string>,
+): { value: number | null; absent?: CompareCell["absent"] } {
+  const def = COMPARE_APPS_METRIC_DEFS.find((item) => item.key === key);
+  const source = METRIC_SOURCE[key];
+  if (!def || !source) return { value: null };
+
+  if (def.availability === "zomato" && app !== "zomato") {
+    return { value: null, absent: "not_given" };
+  }
+  if (def.availability === "swiggy" && app !== "swiggy") {
+    return { value: null, absent: "not_given" };
+  }
+
+  if (key === "aov") {
+    const sales = salesOf(facts, days, app, outletIds);
+    const orders = ordersOf(facts, days, app, outletIds);
+    if (orders === 0) return { value: null, absent: "no_orders" };
+    if (sales == null || orders == null) return { value: null };
+    return { value: Math.round(sales / orders) };
+  }
+  if (key === "discount_per_order") {
+    const discounts = discountsOf(facts, days, app, outletIds);
+    const orders = ordersOf(facts, days, app, outletIds);
+    if (orders === 0) return { value: null, absent: "no_orders" };
+    if (discounts == null || orders == null) return { value: null };
+    return { value: Math.round(discounts / orders) };
+  }
+  if (key === "prep_time") {
+    const weighted = kptOf(facts, days, app, outletIds);
+    const orders = ordersOf(facts, days, app, outletIds);
+    if (orders === 0) return { value: null, absent: "no_orders" };
+    if (weighted == null || orders == null) return { value: null };
+    return { value: weighted / orders };
+  }
+  if (key === "rating") {
+    if (app !== "zomato") return { value: null, absent: "not_given" };
+    const value = ratingOf(facts, days, outletIds);
+    return { value };
+  }
+
+  const sourceKey = source[app];
+  if (!sourceKey) return { value: null, absent: "not_given" };
+  const raw = sumKey(facts, days, app, sourceKey, outletIds);
+  if (key === "impressions" && raw != null) return { value: Math.round(raw) };
+  return { value: raw };
+}
+
+function restatedFor(
+  health: readonly CompareHealthDay[] | undefined,
+  app: OverviewApp,
+  days: ReadonlySet<string>,
+  outletIds?: ReadonlySet<string>,
+): boolean {
+  if (!health || health.length === 0 || days.size === 0) return false;
+  return health.some(
+    (row) =>
+      row.platform === app &&
+      row.status === "restated" &&
+      days.has(row.date) &&
+      (!outletIds || outletIds.has(row.outletId)),
+  );
+}
+
+function appHasOrdersDay(
+  facts: readonly OverviewDailyFact[],
+  spans: readonly OverviewFeedSpan[],
+  app: OverviewApp,
+  day: string,
+  outletIds: ReadonlySet<string>,
+): boolean {
+  const due = spans.filter(
+    (span) =>
+      span.platform === app &&
+      outletIds.has(span.outletId) &&
+      span.first <= day &&
+      day <= span.latest,
+  );
+  if (due.length === 0) return false;
+  const have = new Set<string>();
+  for (const fact of facts) {
+    if (
+      fact.platform === app &&
+      fact.key === OVERVIEW_ORDERS_KEY &&
+      fact.value != null &&
+      outletIds.has(fact.outletId)
+    ) {
+      have.add(`${fact.outletId}|${fact.date}`);
+    }
+  }
+  return due.every((span) => have.has(`${span.outletId}|${day}`));
+}
+
+/** Days in [from, to] that every requested app has for the selected outlets. */
+export function sharedAppDays(
+  facts: readonly OverviewDailyFact[],
+  spans: readonly OverviewFeedSpan[],
+  apps: readonly OverviewApp[],
+  from: string,
+  toInclusive: string,
+  outletIds: ReadonlySet<string>,
+): { shared: string[]; missing: string[]; rangeDays: string[] } {
+  const rangeDays = daysBetweenInclusive(from, toInclusive);
+  if (apps.length === 0) return { shared: [], missing: [], rangeDays };
+  const shared: string[] = [];
+  const missing: string[] = [];
+  for (const day of rangeDays) {
+    const anyDue = apps.some((app) =>
+      spans.some(
+        (span) =>
+          span.platform === app &&
+          outletIds.has(span.outletId) &&
+          span.first <= day &&
+          day <= span.latest,
+      ),
+    );
+    if (!anyDue) continue;
+    const ok = apps.every((app) => appHasOrdersDay(facts, spans, app, day, outletIds));
+    (ok ? shared : missing).push(day);
+  }
+  return { shared, missing, rangeDays };
+}
+
+/**
+ * Last continuous 7-day window ending on the newest day every connected app has sent.
+ * Uses every feed (including a lagging one): the shortcut exists precisely when one app lags.
+ */
+export function bothAppsShortcutRange(
+  spans: readonly OverviewFeedSpan[],
+  apps: readonly OverviewApp[],
+): { from: string; toInclusive: string } | null {
+  if (apps.length < 2) return null;
+  const ends = apps.map((app) =>
+    maxIso(spans.filter((span) => span.platform === app).map((span) => span.latest)),
+  );
+  if (ends.some((end) => !end)) return null;
+  const toInclusive = minIso(ends.filter((end): end is string => Boolean(end)));
+  if (!toInclusive) return null;
+  return { from: addIsoDays(toInclusive, -6), toInclusive };
+}
+
+function per100FromWeek(
+  week: PaidWeek | null,
+  previous: PaidWeek | null,
+  cycles: readonly CompareCycleRow[],
+): ComparePer100App | null {
+  if (!week) return null;
+  const weekCycles = cycles.filter((cycle) =>
+    week.cycles.some(
+      (item) =>
+        item.outletId === cycle.outletId &&
+        item.platform === cycle.platform &&
+        item.cycleId === cycle.cycleId,
+    ),
+  );
+  const sums = sumWeek(week, []);
+  const gross = sums.gross;
+  const charges = sums.charges;
+  const ads = sums.ads;
+  const paid = sums.net;
+  let discounts: number | null = null;
+  for (const cycle of weekCycles) {
+    if (cycle.discountPaise != null) discounts = (discounts ?? 0) + cycle.discountPaise;
+  }
+  const paidOn =
+    maxIso(
+      weekCycles.map((cycle) => cycle.settlementDate).filter((d): d is string => Boolean(d)),
+    ) ?? null;
+
+  if (gross == null || gross === 0 || charges == null || ads == null || paid == null) {
+    return {
+      from: week.from,
+      toInclusive: week.toInclusive,
+      paidOn,
+      grossSalesPaise: gross,
+      cells: Object.fromEntries(
+        COMPARE_PER100_KEYS.map((key) => [key, emptyCell("awaiting_payout")]),
+      ) as Record<ComparePer100Key, CompareCell>,
+      absent: "awaiting_payout",
+    };
+  }
+
+  const ratio = (part: number | null) => (part == null ? null : round2((part / gross) * 100));
+
+  const chargeV = ratio(charges) ?? 0;
+  const discountV = ratio(discounts ?? 0) ?? 0;
+  const adsV = ratio(ads) ?? 0;
+  const paidV = ratio(paid) ?? 0;
+  const refundsV = round2(100 - chargeV - discountV - adsV - paidV);
+
+  const prevApp = previous ? per100FromWeek(previous, null, cycles) : null;
+  const prevOf = (key: ComparePer100Key) => prevApp?.cells[key]?.value ?? null;
+
+  const make = (key: ComparePer100Key, value: number, withPill: boolean): CompareCell => {
+    const previousValue = withPill ? prevOf(key) : null;
+    return cell(value, withPill ? previousValue : null);
+  };
+
+  return {
+    from: week.from,
+    toInclusive: week.toInclusive,
+    paidOn,
+    grossSalesPaise: gross,
+    cells: {
+      app_charges: make("app_charges", chargeV, true),
+      discounts_paid: make("discounts_paid", discountV, true),
+      ads: make("ads", adsV, true),
+      refunds_other: make("refunds_other", refundsV, false),
+      paid_to_you: make("paid_to_you", paidV, true),
+    },
+  };
+}
+
+function buildMenu(
+  facts: readonly OverviewDailyFact[],
+  outlets: readonly OverviewOutletRow[],
+  selected: ReadonlySet<string>,
+  swiggyLinked: boolean,
+): CompareMenuBlock | null {
+  if (!swiggyLinked) return null;
+  const selectedOutlets = outlets.filter((outlet) => selected.has(outlet.id));
+  const menuFacts = facts.filter(
+    (fact) =>
+      fact.platform === "swiggy" &&
+      selected.has(fact.outletId) &&
+      (COMPARE_MENU_KEYS as readonly string[]).includes(fact.key),
+  );
+  if (menuFacts.length === 0) {
+    return { kind: "empty", day: null, outlets: [], footnote: null };
+  }
+
+  const byOutlet = new Map<string, CompareMenuOutlet>();
+  for (const outlet of selectedOutlets) {
+    const own = menuFacts.filter((fact) => fact.outletId === outlet.id);
+    if (own.length === 0) continue;
+    const days = [...new Set(own.map((fact) => fact.date))].sort();
+    const latest = days.at(-1);
+    if (!latest) continue;
+    const scores: CompareMenuScore[] = COMPARE_MENU_KEYS.map((key) => {
+      const onLatest = own.filter((fact) => fact.date === latest && fact.key === key);
+      const value = onLatest.find((fact) => fact.value != null)?.value ?? null;
+      const notGiven = value == null;
+      let was: number | null = null;
+      let wasDay: string | null = null;
+      for (let i = days.length - 1; i >= 0; i--) {
+        const day = days[i];
+        if (!day || day > latest) continue;
+        const row = own.find((fact) => fact.date === day && fact.key === key && fact.value != null);
+        if (row?.value == null) continue;
+        if (notGiven) {
+          was = row.value;
+          wasDay = day;
+          break;
+        }
+        if (day < latest && row.value !== value) {
+          was = row.value;
+          wasDay = day;
+          break;
+        }
+      }
+      const same = !notGiven && was != null && was === value;
+      return {
+        key,
+        value: notGiven ? null : value,
+        was,
+        wasDay,
+        notGiven,
+        same: Boolean(same),
+      };
+    });
+    const blankLabels = scores
+      .filter((score) => score.notGiven)
+      .map((score) => COMPARE_MENU_DEFS.find((def) => def.key === score.key)?.label ?? score.key);
+    const footnote =
+      blankLabels.length > 0 && latest
+        ? `Swiggy left ${blankLabels.join(" and ")} blank on ${shortDay(latest)}.`
+        : null;
+    byOutlet.set(outlet.id, {
+      outletId: outlet.id,
+      outletName: outlet.name,
+      day: latest,
+      scores,
+      footnote,
+    });
+  }
+
+  const list = [...byOutlet.values()];
+  if (list.length === 0) {
+    return { kind: "empty", day: null, outlets: [], footnote: null };
+  }
+  const day = maxIso(list.map((item) => item.day)) ?? null;
+  const footnote = list.length === 1 ? (list[0]?.footnote ?? null) : null;
+  return { kind: "scores", day, outlets: list, footnote };
+}
+
+function outletTag(
+  facts: readonly OverviewDailyFact[],
+  spans: readonly OverviewFeedSpan[],
+  outletId: string,
+  linked: readonly OverviewApp[],
+  from: string,
+  toInclusive: string,
+  apps: readonly OverviewApp[],
+): string | null {
+  const rangeDays = daysBetweenInclusive(from, toInclusive);
+  const parts: string[] = [];
+  for (const app of apps) {
+    if (!linked.includes(app)) continue;
+    const span = spans.find((item) => item.outletId === outletId && item.platform === app);
+    if (!span) continue;
+    const missing = rangeDays.filter(
+      (day) =>
+        span.first <= day &&
+        day <= span.latest &&
+        !appHasOrdersDay(facts, spans, app, day, new Set([outletId])),
+    );
+    const inRange = rangeDays.filter((day) => span.first <= day && day <= span.latest);
+    const present = inRange.filter((day) =>
+      appHasOrdersDay(facts, spans, app, day, new Set([outletId])),
+    );
+    if (present.length === 0 && inRange.length > 0) {
+      parts.push(
+        `${APP_NAME[app]} not in for ${formatOwnerDateRange(from, toInclusive, "never")} · ${
+          app === "zomato" ? "Swiggy" : "Zomato"
+        } only`,
+      );
+    } else if (missing.length === 1) {
+      parts.push(`${APP_NAME[app]} missing ${shortDay(missing[0] ?? "")}`);
+    } else if (missing.length > 1) {
+      parts.push(`${APP_NAME[app]} missing ${missing.length} days`);
+    }
+  }
+  // Prefer the lagging-app tag when one app is entirely out.
+  return parts[0] ?? null;
+}
+
+/** Builds the full `CompareData` from loaded rows. */
+export function assembleCompare(input: CompareAssembleInput): CompareData {
+  const { request } = input;
+  const selected = new Set(input.selectedOutletIds);
+  const {
+    apps,
+    allApps,
+    spans,
+    asOf,
+    from: loadFrom,
+  } = overviewScopedWindow(
+    request,
+    input.today,
+    input.outlets,
+    input.selectedOutletIds,
+    input.spans,
+    input.cycles,
+  );
+  const live = liveFeeds(spans);
+  const facts = input.facts.filter(
+    (fact) => selected.has(fact.outletId) && fact.date >= loadFrom && fact.date <= asOf,
+  );
+  const expected = live.length > 0 ? live : spans;
+  const { available, missing: likeMissing } = likeForLikeDays(facts, expected, loadFrom, asOf);
+  const firstDataDay = minIso(spans.map((span) => span.first));
+  const range =
+    request.compare === "on"
+      ? comparisonRange({
+          preset: request.preset,
+          asOf,
+          compare: "on",
+          custom: request.custom,
+          availableDays: available,
+          firstDataDay,
+        })
+      : comparisonRange({
+          preset: request.preset,
+          asOf,
+          compare: "off",
+          custom: request.custom,
+        });
+  const rangeFrom = range.current.from;
+  const rangeToInclusive = addIsoDays(range.current.to, -1);
+  const compareFrom = range.compare ? range.compare.from : null;
+  const compareToInclusive = range.compare ? addIsoDays(range.compare.to, -1) : null;
+  const compareOn = request.compare === "on" && range.compare != null;
+
+  const compareApps = apps.length >= 2 ? apps : apps;
+  const dayApps = compareApps.length >= 2 ? compareApps : apps;
+
+  const { shared, missing: sharedMissing } = sharedAppDays(
+    facts,
+    spans,
+    dayApps.length >= 2 ? dayApps : dayApps,
+    rangeFrom,
+    rangeToInclusive,
+    selected,
+  );
+
+  // One-app filter or only one connected app: use that app's own days, not an intersection.
+  const singleApp = dayApps.length === 1 ? dayApps[0] : null;
+  let dayRowsDays: string[];
+  let missingDays: string[];
+  let appsKind: CompareAppsBlock["kind"];
+  let notInYet: CompareAppsBlock["notInYet"] = null;
+
+  if (dayApps.length === 0) {
+    dayRowsDays = [];
+    missingDays = [];
+    appsKind = "empty";
+  } else if (singleApp) {
+    const own = daysBetweenInclusive(rangeFrom, rangeToInclusive).filter((day) =>
+      appHasOrdersDay(facts, spans, singleApp, day, selected),
+    );
+    dayRowsDays = own;
+    missingDays = [];
+    appsKind = own.length === 0 ? "empty" : "same";
+  } else if (shared.length < COMPARE_MIN_SHARED_DAYS) {
+    missingDays = sharedMissing;
+    appsKind = shared.length === 0 && sharedMissing.length === 0 ? "empty" : "one_app";
+    // Which app is behind: the one with fewer (or zero) days in the range.
+    const counts = dayApps.map((app) => ({
+      app,
+      days: daysBetweenInclusive(rangeFrom, rangeToInclusive).filter((day) =>
+        appHasOrdersDay(facts, spans, app, day, selected),
+      ),
+      last:
+        maxIso(spans.filter((span) => span.platform === app).map((span) => span.latest)) ?? null,
+    }));
+    const lagging = [...counts].sort((a, b) => a.days.length - b.days.length)[0];
+    const leading = [...counts].sort((a, b) => b.days.length - a.days.length)[0];
+    // Day rows keep the leading app's own days; the lagging column is one "Not in yet" block.
+    dayRowsDays = leading?.days ?? [];
+    const shortcut = bothAppsShortcutRange(spans, dayApps);
+    notInYet = {
+      app: lagging?.app ?? "swiggy",
+      lastDay: lagging?.last ?? null,
+      bothAppsFrom: shortcut?.from ?? null,
+      bothAppsToInclusive: shortcut?.toInclusive ?? null,
+    };
+  } else {
+    dayRowsDays = shared;
+    missingDays = sharedMissing;
+    appsKind =
+      sharedMissing.length > 0 ||
+      shared.length < daysBetweenInclusive(rangeFrom, rangeToInclusive).length
+        ? "partial"
+        : "same";
+  }
+
+  // Empty when neither app has any orders in the range (and we are not in one_app layout).
+  if (appsKind !== "one_app") {
+    const anyOrders = dayApps.some((app) =>
+      daysBetweenInclusive(rangeFrom, rangeToInclusive).some((day) =>
+        appHasOrdersDay(facts, spans, app, day, selected),
+      ),
+    );
+    if (!anyOrders) {
+      appsKind = "empty";
+      dayRowsDays = [];
+    }
+  }
+
+  const currentDaySet = new Set(dayRowsDays);
+  const compareDaySet = new Set(
+    compareOn && compareFrom && compareToInclusive
+      ? singleApp
+        ? daysBetweenInclusive(compareFrom, compareToInclusive).filter((day) =>
+            appHasOrdersDay(facts, spans, singleApp, day, selected),
+          )
+        : sharedAppDays(facts, spans, dayApps, compareFrom, compareToInclusive, selected).shared
+      : [],
+  );
+
+  const pairs = compareOn
+    ? (range.pairs ?? []).filter(([cur, cmp]) => currentDaySet.has(cur) && compareDaySet.has(cmp))
+    : [];
+  const { appPairs } = appDayPairs(pairs, facts, spans, dayApps.length > 0 ? dayApps : allApps);
+  const health = input.health;
+
+  const dayRows: CompareAppMetricRow[] = COMPARE_APPS_METRIC_DEFS.map((def) => {
+    const row: CompareAppMetricRow = {
+      key: def.key,
+      unit: def.unit,
+      higherIsBetter: def.higherIsBetter,
+      zomato: emptyCell(),
+      swiggy: emptyCell(),
+    };
+    for (const app of OVERVIEW_APPS) {
+      if (appsKind === "one_app" && notInYet && app === notInYet.app) {
+        row[app] = emptyCell("not_in_yet");
+        continue;
+      }
+      if (appsKind === "empty") {
+        row[app] = emptyCell();
+        continue;
+      }
+      if (!dayApps.includes(app) && !allApps.includes(app)) {
+        row[app] = emptyCell("not_given");
+        continue;
+      }
+      // Filtered-out app still gets a cell when connected; UI hides via `apps`.
+      const useDays =
+        dayApps.includes(app) || singleApp === app
+          ? currentDaySet
+          : new Set(
+              daysBetweenInclusive(rangeFrom, rangeToInclusive).filter((day) =>
+                appHasOrdersDay(facts, spans, app, day, selected),
+              ),
+            );
+      if (!dayApps.includes(app) && request.platform !== "all" && request.platform !== app) {
+        // Still compute for schema completeness when the app is connected.
+      }
+      const now = metricValue(def.key, facts, useDays, app, selected);
+      const paired = new Set((appPairs.get(app) ?? []).map((pair) => pair[0]));
+      const pairedPrev = new Set((appPairs.get(app) ?? []).map((pair) => pair[1]));
+      const matched =
+        compareOn && paired.size > 0 && paired.size < useDays.size
+          ? metricValue(def.key, facts, paired, app, selected).value
+          : undefined;
+      const previous =
+        compareOn && pairedPrev.size > 0
+          ? metricValue(def.key, facts, pairedPrev, app, selected).value
+          : null;
+      const restated = restatedFor(health, app, useDays, selected);
+      row[app] = {
+        value: now.value,
+        previous: compareOn ? previous : null,
+        ...(matched !== undefined ? { matched } : {}),
+        ...(restated ? { restated: true } : {}),
+        ...(now.absent ? { absent: now.absent } : {}),
+      };
+    }
+    return row;
+  });
+
+  const cycles = input.cycles.filter((cycle) => selected.has(cycle.outletId));
+  const weekChoice = chooseWeeks(cycles, allApps.length > 0 ? allApps : apps);
+  const per100Z = weekChoice.get("zomato");
+  const per100S = weekChoice.get("swiggy");
+  const per100 = {
+    zomato:
+      allApps.includes("zomato") || apps.includes("zomato")
+        ? per100FromWeek(per100Z?.chosen ?? null, per100Z?.previous ?? null, cycles)
+        : null,
+    swiggy:
+      allApps.includes("swiggy") || apps.includes("swiggy")
+        ? per100FromWeek(per100S?.chosen ?? null, per100S?.previous ?? null, cycles)
+        : null,
+    previousZomato: per100Z?.previous ? per100FromWeek(per100Z.previous, null, cycles) : null,
+    previousSwiggy: per100S?.previous ? per100FromWeek(per100S.previous, null, cycles) : null,
+  };
+  // Mark awaiting_payout when an app has never paid a week.
+  if (allApps.includes("swiggy") && !per100.swiggy) {
+    per100.swiggy = {
+      from: rangeFrom,
+      toInclusive: rangeToInclusive,
+      paidOn: null,
+      grossSalesPaise: null,
+      cells: Object.fromEntries(
+        COMPARE_PER100_KEYS.map((key) => [key, emptyCell("awaiting_payout")]),
+      ) as Record<ComparePer100Key, CompareCell>,
+      absent: "awaiting_payout",
+    };
+  }
+  if (allApps.includes("zomato") && !per100.zomato) {
+    per100.zomato = {
+      from: rangeFrom,
+      toInclusive: rangeToInclusive,
+      paidOn: null,
+      grossSalesPaise: null,
+      cells: Object.fromEntries(
+        COMPARE_PER100_KEYS.map((key) => [key, emptyCell("awaiting_payout")]),
+      ) as Record<ComparePer100Key, CompareCell>,
+      absent: "awaiting_payout",
+    };
+  }
+
+  const matchedDayCount = pairs.length;
+  const fullDayCount = daysBetweenInclusive(rangeFrom, rangeToInclusive).length;
+  const partialCompare = compareOn && matchedDayCount > 0 && matchedDayCount < fullDayCount;
+
+  const appsBlock: CompareAppsBlock = {
+    kind: appsKind,
+    apps: [...apps],
+    sharedDays: dayRowsDays,
+    missingDays,
+    rangeFrom,
+    rangeToInclusive,
+    compareFrom,
+    compareToInclusive,
+    notInYet,
+    dayRows,
+    per100,
+    partialCompare,
+    ...(partialCompare ? { matchedDayCount } : {}),
+  };
+
+  // —— Outlets ——————————————————————————————————————————————————————————————
+  const outletRows: CompareOutletRow[] = input.outlets
+    .filter((outlet) => selected.has(outlet.id))
+    .map((outlet) => {
+      const outletSet = new Set([outlet.id]);
+      const linked = OVERVIEW_APPS.filter((app) => outlet.linked.includes(app));
+      const appsForOutlet = apps.filter((app) => linked.includes(app));
+      const { shared: outletShared } = sharedAppDays(
+        facts,
+        spans,
+        appsForOutlet.length >= 2 ? appsForOutlet : appsForOutlet,
+        rangeFrom,
+        rangeToInclusive,
+        outletSet,
+      );
+      // Prefer shared days when both apps report; otherwise each app's own days for sums.
+      const outletDays =
+        appsForOutlet.length >= 2 && outletShared.length >= COMPARE_MIN_SHARED_DAYS
+          ? outletShared
+          : daysBetweenInclusive(rangeFrom, rangeToInclusive).filter((day) =>
+              appsForOutlet.some((app) => appHasOrdersDay(facts, spans, app, day, outletSet)),
+            );
+      const daySet = new Set(outletDays);
+
+      const salesParts = appsForOutlet.map((app) => salesOf(facts, daySet, app, outletSet));
+      const ordersParts = appsForOutlet.map((app) => ordersOf(facts, daySet, app, outletSet));
+      // Sum-of-rounded-parts for money across apps on one outlet.
+      const salesTotal = salesParts.every((part) => part == null)
+        ? null
+        : salesParts.reduce<number>(
+            (total, part) => total + (part == null ? 0 : shownPaise(part)),
+            0,
+          );
+      const ordersTotal = ordersParts.every((part) => part == null)
+        ? null
+        : ordersParts.reduce<number>((total, part) => total + (part ?? 0), 0);
+
+      const compareOutletDays =
+        compareOn && compareFrom && compareToInclusive
+          ? sharedAppDays(
+              facts,
+              spans,
+              appsForOutlet.length >= 2 ? appsForOutlet : appsForOutlet,
+              compareFrom,
+              compareToInclusive,
+              outletSet,
+            ).shared
+          : [];
+      // Fall back to each app's compare days when shared is thin.
+      const prevDaySet = new Set(
+        compareOutletDays.length >= COMPARE_MIN_SHARED_DAYS
+          ? compareOutletDays
+          : compareOn && compareFrom && compareToInclusive
+            ? daysBetweenInclusive(compareFrom, compareToInclusive).filter((day) =>
+                appsForOutlet.some((app) => appHasOrdersDay(facts, spans, app, day, outletSet)),
+              )
+            : [],
+      );
+      const prevSalesParts = appsForOutlet.map((app) => salesOf(facts, prevDaySet, app, outletSet));
+      const prevOrdersParts = appsForOutlet.map((app) =>
+        ordersOf(facts, prevDaySet, app, outletSet),
+      );
+      const prevSales =
+        !compareOn || prevSalesParts.every((part) => part == null)
+          ? null
+          : prevSalesParts.reduce<number>(
+              (total, part) => total + (part == null ? 0 : shownPaise(part)),
+              0,
+            );
+      const prevOrders =
+        !compareOn || prevOrdersParts.every((part) => part == null)
+          ? null
+          : prevOrdersParts.reduce<number>((total, part) => total + (part ?? 0), 0);
+
+      const aovValue =
+        salesTotal == null || ordersTotal == null || ordersTotal === 0
+          ? null
+          : Math.round(salesTotal / ordersTotal);
+      const aovPrev =
+        prevSales == null || prevOrders == null || prevOrders === 0
+          ? null
+          : Math.round(prevSales / prevOrders);
+
+      const prepTime: CompareOutletAppPair = {
+        zomato: (() => {
+          const now = metricValue("prep_time", facts, daySet, "zomato", outletSet);
+          const prev = compareOn
+            ? metricValue("prep_time", facts, prevDaySet, "zomato", outletSet).value
+            : null;
+          return {
+            value: now.value,
+            previous: prev,
+            ...(now.absent ? { absent: now.absent } : {}),
+            ...(restatedFor(health, "zomato", daySet, outletSet) ? { restated: true } : {}),
+          };
+        })(),
+        swiggy: (() => {
+          if (!linked.includes("swiggy")) return emptyCell("not_given");
+          const now = metricValue("prep_time", facts, daySet, "swiggy", outletSet);
+          const prev = compareOn
+            ? metricValue("prep_time", facts, prevDaySet, "swiggy", outletSet).value
+            : null;
+          return {
+            value: now.value,
+            previous: prev,
+            ...(now.absent ? { absent: now.absent } : {}),
+            ...(restatedFor(health, "swiggy", daySet, outletSet) ? { restated: true } : {}),
+          };
+        })(),
+      };
+
+      const ratingNow = ratingOf(facts, daySet, outletSet);
+      const ratingPrev = compareOn ? ratingOf(facts, prevDaySet, outletSet) : null;
+
+      const extraKeys = [
+        "discount_per_order",
+        "new_customer_orders",
+        "complaints",
+        "repeat_customer_orders",
+        "lapsed_dormant_orders",
+        "impressions",
+        "menu_opens",
+        "cart_builds",
+        "rated_orders",
+        "poor_rated_orders",
+        "late_10_min",
+        "ads_orders",
+        "ads_sales",
+        "lunch_orders",
+        "dinner_orders",
+        "cancelled_by_you",
+      ] as const;
+      const extras: Record<string, CompareOutletAppPair> = {};
+      for (const key of extraKeys) {
+        extras[key] = {
+          zomato: (() => {
+            const now = metricValue(key, facts, daySet, "zomato", outletSet);
+            const prev = compareOn
+              ? metricValue(key, facts, prevDaySet, "zomato", outletSet).value
+              : null;
+            return {
+              value: now.value,
+              previous: prev,
+              ...(now.absent ? { absent: now.absent } : {}),
+            };
+          })(),
+          swiggy: (() => {
+            const now = metricValue(key, facts, daySet, "swiggy", outletSet);
+            const prev = compareOn
+              ? metricValue(key, facts, prevDaySet, "swiggy", outletSet).value
+              : null;
+            return {
+              value: now.value,
+              previous: prev,
+              ...(now.absent ? { absent: now.absent } : {}),
+            };
+          })(),
+        };
+      }
+
+      const appChips = OVERVIEW_APPS.filter((app) => linked.includes(app)).map((app) => {
+        const span = spans.find((item) => item.outletId === outlet.id && item.platform === app);
+        const present = daysBetweenInclusive(rangeFrom, rangeToInclusive).filter((day) =>
+          appHasOrdersDay(facts, spans, app, day, outletSet),
+        );
+        const muted = present.length === 0;
+        const until =
+          muted && span
+            ? span.latest
+            : present.length < fullDayCount
+              ? (maxIso(present) ?? null)
+              : null;
+        return { app, until, muted };
+      });
+
+      return {
+        id: outlet.id,
+        name: outlet.name,
+        area: outlet.area,
+        linked: [...linked],
+        tag: outletTag(facts, spans, outlet.id, linked, rangeFrom, rangeToInclusive, appsForOutlet),
+        sales: {
+          value: salesTotal,
+          previous: prevSales,
+          ...(restatedFor(health, "zomato", daySet, outletSet) ||
+          restatedFor(health, "swiggy", daySet, outletSet)
+            ? { restated: true }
+            : {}),
+        },
+        orders: { value: ordersTotal, previous: prevOrders },
+        aov: {
+          value: aovValue,
+          previous: aovPrev,
+          ...(ordersTotal === 0 ? { absent: "no_orders" as const } : {}),
+        },
+        prepTime,
+        rating: {
+          value: ratingNow,
+          previous: ratingPrev,
+          ...(!linked.includes("zomato") ? { absent: "not_given" as const } : {}),
+        },
+        extras,
+        appChips,
+      };
+    });
+
+  // Total row: sum of each outlet's shown sales/orders; rebuild AOV. Only when 2+ outlets.
+  let total: CompareOutletsBlock["total"] = null;
+  if (outletRows.length >= 2) {
+    const salesSum = outletRows.reduce(
+      (sum, row) => sum + (row.sales.value == null ? 0 : shownPaise(row.sales.value)),
+      0,
+    );
+    const ordersSum = outletRows.reduce((sum, row) => sum + (row.orders.value ?? 0), 0);
+    const anySales = outletRows.some((row) => row.sales.value != null);
+    const anyOrders = outletRows.some((row) => row.orders.value != null);
+    const prevSalesSum = compareOn
+      ? outletRows.reduce(
+          (sum, row) => sum + (row.sales.previous == null ? 0 : shownPaise(row.sales.previous)),
+          0,
+        )
+      : null;
+    const prevOrdersSum = compareOn
+      ? outletRows.reduce((sum, row) => sum + (row.orders.previous ?? 0), 0)
+      : null;
+    total = {
+      sales: {
+        value: anySales ? salesSum : null,
+        previous: compareOn && anySales ? prevSalesSum : null,
+      },
+      orders: {
+        value: anyOrders ? ordersSum : null,
+        previous: compareOn && anyOrders ? prevOrdersSum : null,
+      },
+      aov: {
+        value: anySales && anyOrders && ordersSum > 0 ? Math.round(salesSum / ordersSum) : null,
+        previous:
+          compareOn && prevSalesSum != null && prevOrdersSum != null && prevOrdersSum > 0
+            ? Math.round(prevSalesSum / prevOrdersSum)
+            : null,
+        ...(anyOrders && ordersSum === 0 ? { absent: "no_orders" as const } : {}),
+      },
+    };
+  }
+
+  const outletsBlock: CompareOutletsBlock = {
+    rows: outletRows,
+    total,
+    rangeFrom,
+    rangeToInclusive,
+  };
+
+  const swiggyLinked = input.outlets.some(
+    (outlet) => selected.has(outlet.id) && outlet.linked.includes("swiggy"),
+  );
+  const menu = buildMenu(facts, input.outlets, selected, swiggyLinked);
+
+  const overviewOutlets: OverviewOutlet[] = input.outlets.map((outlet) => ({
+    id: outlet.id,
+    name: outlet.name,
+    ...(outlet.area ? { area: outlet.area } : {}),
+    platforms: OVERVIEW_APPS.filter((app) => outlet.linked.includes(app)),
+  }));
+  const chosenOutlets = input.outlets.filter((outlet) => selected.has(outlet.id));
+  const outletLabel =
+    chosenOutlets.length === 1
+      ? `${chosenOutlets[0]?.name} (1 outlet)`
+      : chosenOutlets.length === input.outlets.length
+        ? `${input.outlets.length} outlets`
+        : `${chosenOutlets.length} of ${input.outlets.length} outlets`;
+
+  const notes: string[] = [];
+  if (likeMissing.filter((day) => day >= rangeFrom && day <= rangeToInclusive).length > 0) {
+    const list = likeMissing
+      .filter((day) => day >= rangeFrom && day <= rangeToInclusive)
+      .slice(0, 5)
+      .map(shortDay)
+      .join(", ");
+    notes.push(`No data for ${list}, so those days are left out.`);
+  }
+  if (partialCompare) {
+    notes.push(
+      `Changes compare ${matchedDayCount} ${matchedDayCount === 1 ? "day" : "days"} only.`,
+    );
+  }
+
+  const latestByApp = allApps
+    .map((app) => ({
+      app,
+      latest: minIso(live.filter((span) => span.platform === app).map((span) => span.latest)),
+    }))
+    .filter((item): item is { app: OverviewApp; latest: string } => Boolean(item.latest));
+  let lagNote = appLagNote({
+    latestByApp,
+    rangeEnd: rangeToInclusive,
+    asOf,
+    ...(compareOn && range.compare
+      ? {
+          compare: {
+            currentLabel: range.currentLabel,
+            compareLabel: formatOwnerDateRange(
+              range.compare.from,
+              addIsoDays(range.compare.to, -1),
+              "never",
+            ),
+          },
+        }
+      : {}),
+  });
+  const staleNote = staleFeedNote(spans, input.outlets, allApps);
+  if (staleNote) lagNote = lagNote ? `${lagNote} ${staleNote}` : staleNote;
+
+  const payoutWeekLabel = allApps
+    .map((app) => {
+      const week = weekChoice.get(app)?.chosen;
+      if (!week) return null;
+      return `${APP_NAME[app]} ${formatOwnerDateRange(week.from, week.toInclusive, "never")}`;
+    })
+    .filter((label): label is string => Boolean(label))
+    .join(" · ");
+
+  const defaultView: CompareData["defaultView"] =
+    allApps.length < 2 || chosenOutlets.length >= 2 ? "outlets" : "apps";
+
+  return {
+    asOf,
+    lastUpdatedLabel: "",
+    outletLabel,
+    outlets: overviewOutlets,
+    note: notes.join(" "),
+    ...(lagNote ? { lagNote } : {}),
+    ...(compareOn ? { compareLabel: range.compareLabel } : {}),
+    platforms: [],
+    payoutWeekLabel,
+    rangeFrom,
+    rangeToInclusive,
+    compareFrom,
+    compareToInclusive,
+    apps: [...apps],
+    defaultView,
+    appsBlock,
+    outletsBlock,
+    menu,
+  };
+}

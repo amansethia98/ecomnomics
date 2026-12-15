@@ -3,6 +3,7 @@ import {
   ADS_LIVE_OFF_CODE,
   AGENT_TOKEN_PREFIX,
   CHARGES_LIVE_OFF_CODE,
+  COMPARE_LIVE_OFF_CODE,
   COSTS_CHANGED_CODE,
   COSTS_LIVE_OFF_CODE,
   DISCOUNTS_LIVE_OFF_CODE,
@@ -11,6 +12,7 @@ import {
   OpsDismissSchema,
   OpsSnoozeSchema,
   OVERVIEW_LIVE_OFF_CODE,
+  OwnerCompareQuerySchema,
   OwnerCostsSaveSchema,
   OwnerMetricsQuerySchema,
   OwnerOverviewQuerySchema,
@@ -34,6 +36,7 @@ import {
   readAccountingForMember,
   readAdsForMember,
   readChargesForMember,
+  readCompareForMember,
   readDiscountsForMember,
   readDocumentsForMember,
   readMenuForMember,
@@ -276,6 +279,36 @@ export function restaurantOwnerRoutes(options: RestaurantOwnerRouteOptions) {
       });
       const today = options.overviewToday?.();
       const result = await readOverviewForMember(
+        options.prisma,
+        session.userId,
+        restaurantId,
+        query,
+        ...(today ? [today] : []),
+      );
+      return c.json(result);
+    } catch (error) {
+      return ownerFailure(c, error);
+    }
+  });
+  // Compare shares the live switch with Overview: same date picker and restaurant gate.
+  app.get("/api/v1/restaurants/:restaurantId/compare", async (c) => {
+    const session = await options.getSession(c.req.raw.headers);
+    if (!session) return ownerError(c, 401, "unauthorized", "Unauthorized");
+    const restaurantId = c.req.param("restaurantId");
+    if (!overviewLiveEnabled(options.overviewLiveRestaurants, restaurantId)) {
+      return ownerError(c, 409, COMPARE_LIVE_OFF_CODE, "Live Compare is not switched on yet.");
+    }
+    try {
+      const query = OwnerCompareQuerySchema.parse({
+        outletIds: listQuery(c, "outletIds"),
+        platform: c.req.query("platform"),
+        preset: c.req.query("preset"),
+        from: c.req.query("from"),
+        toInclusive: c.req.query("toInclusive"),
+        compare: c.req.query("compare"),
+      });
+      const today = options.overviewToday?.();
+      const result = await readCompareForMember(
         options.prisma,
         session.userId,
         restaurantId,
