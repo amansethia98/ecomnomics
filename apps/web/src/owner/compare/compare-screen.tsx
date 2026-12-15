@@ -96,12 +96,13 @@ type OutletSortKey = "sales" | "orders" | "aov" | "prep_time" | "rating" | Compa
  * Fixed Outlets table columns.
  * Prep + Rating + 3 extras + Apps (534px) fits the ~534px scroll viewport beside the
  * sticky outlet at 768, so one settled end scroll shows Prep through full Apps.
- * Full table with 3 extras (~868px) fits a 918px card at 1280 with no sideways scroll.
- * Sales fits ₹ + 7-digit + restated dot; Prep/extra keep "Zomato · Swiggy" on one line.
+ * Full table with 3 extras (~880px) fits a 918px card at 1280 with no sideways scroll.
+ * Sales fits ₹ + 7-digit + restated dot on CI fonts; Prep/extra keep "Zomato · Swiggy"
+ * on one line.
  */
 const OUTLETS_COLS = {
   outlet: 104,
-  sales: 106,
+  sales: 118,
   orders: 52,
   aov: 72,
   prep: 102,

@@ -109,31 +109,39 @@ test.describe("owner compare", () => {
           const sticky = document.querySelector(
             "[data-testid='cmp-outlets-table'] thead th:first-child",
           );
-          const salesB = document.querySelector(
-            "[data-testid='cmp-outlets-table'] tbody td:nth-child(2) b",
+          const salesTd = document.querySelector(
+            "[data-testid='cmp-outlets-table'] tbody td:nth-child(2)",
           );
-          const was = document.querySelector(
-            "[data-testid='cmp-outlets-table'] tbody td:nth-child(2) .cmp-was",
-          );
+          const salesB = salesTd?.querySelector("b");
+          const was = salesTd?.querySelector(".cmp-was");
           if (
             !(sticky instanceof HTMLElement) ||
+            !(salesTd instanceof HTMLElement) ||
             !(salesB instanceof HTMLElement) ||
             !(was instanceof HTMLElement)
           ) {
             return "missing";
           }
           const stickyRight = sticky.getBoundingClientRect().right;
-          if (salesB.getBoundingClientRect().left < stickyRight - 1) return "rupee-clipped";
-          if (was.getBoundingClientRect().left < stickyRight - 1) return "was-clipped";
+          const tdBox = salesTd.getBoundingClientRect();
+          const textNode = [...salesB.childNodes].find((node) => node.nodeType === Node.TEXT_NODE);
+          if (!textNode) return "no-text";
+          const range = document.createRange();
+          range.selectNodeContents(textNode);
+          const textBox = range.getBoundingClientRect();
+          // ₹ must sit inside the Sales cell, clear of the sticky outlet column.
+          if (textBox.left < stickyRight - 0.5) return "rupee-clipped";
+          if (textBox.left < tdBox.left - 0.5) return "rupee-overflow";
+          if (was.getBoundingClientRect().left < stickyRight - 0.5) return "was-clipped";
           if (was.getClientRects().length > 1) return "was-wrap";
           return "ok";
         }),
       )
       .toBe("ok");
-    // Fixed colgroup (~868px with 3 extras) scrolls under sticky at 768.
+    // Fixed colgroup (~880px with 3 extras) scrolls under sticky at 768.
     await expect
       .poll(async () => table.evaluate((node) => (node as HTMLElement).offsetWidth))
-      .toBeGreaterThanOrEqual(850);
+      .toBeGreaterThanOrEqual(860);
 
     await wrap.evaluate((node) => {
       node.scrollLeft = node.scrollWidth;
