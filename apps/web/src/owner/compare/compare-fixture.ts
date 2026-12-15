@@ -1,0 +1,724 @@
+import type {
+  CompareAppMetricRow,
+  CompareAppsBlock,
+  CompareCell,
+  CompareData,
+  CompareMenuBlock,
+  CompareMenuOutlet,
+  CompareMenuScore,
+  CompareOutletAppPair,
+  CompareOutletRow,
+  CompareOutletsBlock,
+  ComparePer100App,
+  PlatformBlock,
+} from "@rakazo/contracts";
+import {
+  COMPARE_APPS_EXTRA_DEFS,
+  COMPARE_APPS_FIXED_DEFS,
+  COMPARE_MENU_DEFS,
+  COMPARE_PER100_KEYS,
+} from "@rakazo/contracts";
+import { overviewFixture } from "../overview/overview-fixture";
+
+export type CompareFixtureOptions = {
+  /** Outlet count (made-up "Outlet N" names). Default 1. */
+  outlets?: number;
+  /** Connected apps. Default both. */
+  platforms?: Array<"zomato" | "swiggy">;
+  /**
+   * Apps day rows: `live` = Last 7 with Swiggy not in yet (mock numbers);
+   * `both` = 25 Nov – 1 Dec both apps; `partial` = one missing day; `empty` = no orders.
+   */
+  appsKind?: "live" | "both" | "partial" | "empty" | "zero";
+  /** No earlier period for change pills. */
+  noEarlier?: boolean;
+  /** Menu: scores | empty | connect | notGiven blanks | hidden (Zomato only). */
+  menu?: "scores" | "empty" | "connect" | "hidden";
+  /** Mark one sales cell restated. */
+  restated?: boolean;
+};
+
+const RANGE_LIVE = { from: "2026-12-07", to: "2026-12-13" } as const;
+const COMPARE_LIVE = { from: "2026-11-30", to: "2026-12-06" } as const;
+const RANGE_BOTH = { from: "2026-11-25", to: "2026-12-01" } as const;
+const COMPARE_BOTH = { from: "2026-11-18", to: "2026-11-24" } as const;
+
+function cell(
+  value: number | null,
+  previous: number | null,
+  extra?: Partial<CompareCell>,
+): CompareCell {
+  return { value, previous, ...extra };
+}
+
+function absent(kind: NonNullable<CompareCell["absent"]>): CompareCell {
+  return { value: null, previous: null, absent: kind };
+}
+
+function per100App(
+  from: string,
+  toInclusive: string,
+  paidOn: string,
+  values: Record<(typeof COMPARE_PER100_KEYS)[number], [number, number]>,
+): ComparePer100App {
+  const cells = {} as ComparePer100App["cells"];
+  for (const key of COMPARE_PER100_KEYS) {
+    const [value, previous] = values[key];
+    cells[key] = cell(value, previous);
+  }
+  return {
+    from,
+    toInclusive,
+    paidOn,
+    grossSalesPaise: 10_000_000,
+    cells,
+  };
+}
+
+/** Shared per ₹100 figures from handoff §8 (sum to ₹100 each column). */
+function fixturePer100(): CompareAppsBlock["per100"] {
+  const zomato = per100App("2026-11-16", "2026-11-22", "2026-11-25", {
+    app_charges: [23.33, 23.13],
+    discounts_paid: [17.69, 18.38],
+    ads: [14.63, 12.89],
+    refunds_other: [-0.16, -0.36],
+    paid_to_you: [44.52, 45.96],
+  });
+  const swiggy = per100App("2026-11-15", "2026-11-21", "2026-11-24", {
+    app_charges: [23.38, 24.05],
+    discounts_paid: [26.74, 24.61],
+    ads: [13.61, 9.02],
+    refunds_other: [0.29, 0.58],
+    paid_to_you: [35.98, 41.74],
+  });
+  return {
+    zomato,
+    swiggy,
+    previousZomato: null,
+    previousSwiggy: null,
+  };
+}
+
+type MetricNums = {
+  z: [number | null, number | null];
+  s: [number | null, number | null];
+  zAbsent?: CompareCell["absent"];
+  sAbsent?: CompareCell["absent"];
+};
+
+function buildDayRows(
+  nums: Record<string, MetricNums>,
+  options?: { noEarlier?: boolean; restated?: boolean },
+): CompareAppMetricRow[] {
+  const defs = [...COMPARE_APPS_FIXED_DEFS, ...COMPARE_APPS_EXTRA_DEFS];
+  return defs.map((def) => {
+    const row = nums[def.key] ?? {
+      z: [null, null] as [number | null, number | null],
+      s: [null, null] as [number | null, number | null],
+      sAbsent: "not_given" as const,
+      zAbsent: "not_given" as const,
+    };
+    const zPrev = options?.noEarlier ? null : row.z[1];
+    const sPrev = options?.noEarlier ? null : row.s[1];
+    let zomato: CompareCell = row.zAbsent ? absent(row.zAbsent) : cell(row.z[0], zPrev);
+    let swiggy: CompareCell = row.sAbsent ? absent(row.sAbsent) : cell(row.s[0], sPrev);
+    if (options?.restated && def.key === "sales" && zomato.value != null) {
+      zomato = { ...zomato, restated: true };
+    }
+    // One-app-only from defs
+    if (def.availability === "zomato" && !row.sAbsent) {
+      swiggy = absent("not_given");
+    }
+    if (def.availability === "swiggy" && !row.zAbsent) {
+      zomato = absent("not_given");
+    }
+    return {
+      key: def.key,
+      unit: def.unit,
+      higherIsBetter: def.higherIsBetter,
+      zomato,
+      swiggy,
+    };
+  });
+}
+
+/** Live case: Zomato filled, Swiggy not_in_yet for day rows (handoff §8). */
+function liveDayNums(): Record<string, MetricNums> {
+  return {
+    sales: { z: [10_500_100, 8_342_600], s: [null, null], sAbsent: "not_in_yet" },
+    orders: { z: [195, 171], s: [null, null], sAbsent: "not_in_yet" },
+    aov: { z: [53_800, 48_800], s: [null, null], sAbsent: "not_in_yet" },
+    discount_per_order: { z: [15_300, 11_600], s: [null, null], sAbsent: "not_in_yet" },
+    new_customer_orders: { z: [93, 87], s: [null, null], sAbsent: "not_in_yet" },
+    prep_time: { z: [11.0, 7.8], s: [null, null], sAbsent: "not_in_yet" },
+    complaints: { z: [5, 1], s: [null, null], sAbsent: "not_in_yet" },
+    repeat_customer_orders: { z: [80, 70], s: [null, null], sAbsent: "not_in_yet" },
+    lapsed_dormant_orders: { z: [12, 10], s: [null, null], sAbsent: "not_in_yet" },
+    impressions: { z: [12_400, 11_000], s: [null, null], sAbsent: "not_in_yet" },
+    menu_opens: { z: [3_200, 2_900], s: [null, null], sAbsent: "not_in_yet" },
+    cart_builds: { z: [890, 800], s: [null, null], sAbsent: "not_in_yet" },
+    rated_orders: { z: [140, 130], s: [null, null], sAbsent: "not_in_yet" },
+    poor_rated_orders: { z: [8, 6], s: [null, null], sAbsent: "not_in_yet" },
+    late_10_min: { z: [11, 9], s: [null, null], sAbsent: "not_in_yet" },
+    ads_orders: { z: [22, 18], s: [null, null], sAbsent: "not_in_yet" },
+    ads_sales: { z: [1_200_000, 980_000], s: [null, null], sAbsent: "not_in_yet" },
+    rating: { z: [4.32, 4.28], s: [null, null], sAbsent: "not_given" },
+    lunch_orders: { z: [70, 65], s: [null, null], sAbsent: "not_given" },
+    dinner_orders: { z: [90, 80], s: [null, null], sAbsent: "not_given" },
+    cancelled_by_you: {
+      z: [null, null],
+      zAbsent: "not_given",
+      s: [null, null],
+      sAbsent: "not_in_yet",
+    },
+  };
+}
+
+/** Both apps on 25 Nov – 1 Dec. */
+function bothDayNums(): Record<string, MetricNums> {
+  return {
+    sales: { z: [10_237_300, 9_821_900], s: [7_534_000, 7_590_800] },
+    orders: { z: [207, 193], s: [156, 169] },
+    aov: { z: [49_500, 50_900], s: [48_300, 44_900] },
+    discount_per_order: { z: [11_600, 11_700], s: [19_200, 17_200] },
+    new_customer_orders: { z: [111, 85], s: [45, 65] },
+    prep_time: { z: [7.4, 8.7], s: [8.6, 10.0] },
+    complaints: { z: [3, 1], s: [0, 4] },
+    repeat_customer_orders: { z: [88, 90], s: [70, 75] },
+    lapsed_dormant_orders: { z: [14, 12], s: [9, 11] },
+    impressions: { z: [11_800, 11_200], s: [9_400, 9_100] },
+    menu_opens: { z: [3_050, 2_800], s: [2_400, 2_200] },
+    cart_builds: { z: [860, 820], s: [610, 580] },
+    rated_orders: { z: [150, 140], s: [110, 100] },
+    poor_rated_orders: { z: [7, 5], s: [4, 6] },
+    late_10_min: { z: [9, 11], s: [12, 14] },
+    ads_orders: { z: [20, 18], s: [15, 12] },
+    ads_sales: { z: [1_100_000, 1_000_000], s: [720_000, 680_000] },
+    rating: { z: [4.35, 4.3], s: [null, null], sAbsent: "not_given" },
+    lunch_orders: { z: [75, 70], s: [null, null], sAbsent: "not_given" },
+    dinner_orders: { z: [95, 88], s: [null, null], sAbsent: "not_given" },
+    cancelled_by_you: { z: [null, null], zAbsent: "not_given", s: [3, 5] },
+  };
+}
+
+function zeroDayNums(): Record<string, MetricNums> {
+  const z: MetricNums = { z: [0, 0], s: [0, 0] };
+  return {
+    sales: z,
+    orders: z,
+    aov: { z: [null, null], s: [null, null], zAbsent: "no_orders", sAbsent: "no_orders" },
+    discount_per_order: {
+      z: [null, null],
+      s: [null, null],
+      zAbsent: "no_orders",
+      sAbsent: "no_orders",
+    },
+    new_customer_orders: z,
+    prep_time: {
+      z: [null, null],
+      s: [null, null],
+      zAbsent: "no_orders",
+      sAbsent: "no_orders",
+    },
+    complaints: z,
+    repeat_customer_orders: z,
+    lapsed_dormant_orders: z,
+    impressions: z,
+    menu_opens: z,
+    cart_builds: z,
+    rated_orders: z,
+    poor_rated_orders: z,
+    late_10_min: z,
+    ads_orders: z,
+    ads_sales: z,
+    rating: { z: [null, null], zAbsent: "no_orders", s: [null, null], sAbsent: "not_given" },
+    lunch_orders: { z: [0, 0], s: [null, null], sAbsent: "not_given" },
+    dinner_orders: { z: [0, 0], s: [null, null], sAbsent: "not_given" },
+    cancelled_by_you: { z: [null, null], zAbsent: "not_given", s: [0, 0] },
+  };
+}
+
+function buildAppsBlock(
+  options: CompareFixtureOptions,
+  apps: Array<"zomato" | "swiggy">,
+): CompareAppsBlock {
+  const kind = options.appsKind ?? "live";
+  const per100 = fixturePer100();
+
+  if (kind === "empty") {
+    return {
+      kind: "empty",
+      apps,
+      sharedDays: [],
+      missingDays: [],
+      rangeFrom: RANGE_LIVE.from,
+      rangeToInclusive: RANGE_LIVE.to,
+      compareFrom: COMPARE_LIVE.from,
+      compareToInclusive: COMPARE_LIVE.to,
+      notInYet: null,
+      dayRows: buildDayRows({}, { noEarlier: options.noEarlier }),
+      per100,
+      partialCompare: false,
+    };
+  }
+
+  if (kind === "zero") {
+    return {
+      kind: "same",
+      apps,
+      sharedDays: [
+        "2026-12-07",
+        "2026-12-08",
+        "2026-12-09",
+        "2026-12-10",
+        "2026-12-11",
+        "2026-12-12",
+        "2026-12-13",
+      ],
+      missingDays: [],
+      rangeFrom: RANGE_LIVE.from,
+      rangeToInclusive: RANGE_LIVE.to,
+      compareFrom: options.noEarlier ? null : COMPARE_LIVE.from,
+      compareToInclusive: options.noEarlier ? null : COMPARE_LIVE.to,
+      notInYet: null,
+      dayRows: buildDayRows(zeroDayNums(), { noEarlier: options.noEarlier }),
+      per100,
+      partialCompare: false,
+    };
+  }
+
+  if (kind === "both") {
+    return {
+      kind: "same",
+      apps,
+      sharedDays: [
+        "2026-11-25",
+        "2026-11-26",
+        "2026-11-27",
+        "2026-11-28",
+        "2026-11-29",
+        "2026-11-30",
+        "2026-12-01",
+      ],
+      missingDays: [],
+      rangeFrom: RANGE_BOTH.from,
+      rangeToInclusive: RANGE_BOTH.to,
+      compareFrom: options.noEarlier ? null : COMPARE_BOTH.from,
+      compareToInclusive: options.noEarlier ? null : COMPARE_BOTH.to,
+      notInYet: null,
+      dayRows: buildDayRows(bothDayNums(), {
+        noEarlier: options.noEarlier,
+        restated: options.restated,
+      }),
+      per100,
+      partialCompare: false,
+    };
+  }
+
+  if (kind === "partial") {
+    const rows = buildDayRows(bothDayNums(), { noEarlier: options.noEarlier });
+    return {
+      kind: "partial",
+      apps,
+      sharedDays: [
+        "2026-12-07",
+        "2026-12-08",
+        "2026-12-09",
+        "2026-12-10",
+        "2026-12-11",
+        "2026-12-12",
+        "2026-12-13",
+      ].filter((d) => d !== "2026-12-09"),
+      missingDays: ["2026-12-09"],
+      rangeFrom: RANGE_LIVE.from,
+      rangeToInclusive: RANGE_LIVE.to,
+      compareFrom: COMPARE_LIVE.from,
+      compareToInclusive: COMPARE_LIVE.to,
+      notInYet: null,
+      dayRows: rows,
+      per100,
+      partialCompare: true,
+      matchedDayCount: 6,
+    };
+  }
+
+  // live: Swiggy not in yet
+  return {
+    kind: "one_app",
+    apps,
+    sharedDays: [],
+    missingDays: [],
+    rangeFrom: RANGE_LIVE.from,
+    rangeToInclusive: RANGE_LIVE.to,
+    compareFrom: options.noEarlier ? null : COMPARE_LIVE.from,
+    compareToInclusive: options.noEarlier ? null : COMPARE_LIVE.to,
+    notInYet: {
+      app: "swiggy",
+      lastDay: "2026-12-01",
+      bothAppsFrom: RANGE_BOTH.from,
+      bothAppsToInclusive: RANGE_BOTH.to,
+    },
+    dayRows: buildDayRows(liveDayNums(), {
+      noEarlier: options.noEarlier,
+      restated: options.restated,
+    }),
+    per100,
+    partialCompare: false,
+  };
+}
+
+function pair(
+  z: [number | null, number | null],
+  s: [number | null, number | null],
+  sAbsent?: CompareCell["absent"],
+): CompareOutletAppPair {
+  return {
+    zomato: cell(z[0], z[1]),
+    swiggy: sAbsent ? absent(sAbsent) : cell(s[0], s[1]),
+  };
+}
+
+function buildOutletRow(
+  index: number,
+  total: number,
+  appsKind: CompareFixtureOptions["appsKind"],
+  apps: Array<"zomato" | "swiggy">,
+): CompareOutletRow {
+  const scale = 1 + (index % 5) * 0.08;
+  const salesZ = Math.round(10_500_100 * scale * (0.55 + (index % 3) * 0.05));
+  const salesS =
+    appsKind === "live" || appsKind === "partial"
+      ? null
+      : Math.round(7_534_000 * scale * (0.45 + (index % 4) * 0.04));
+  const ordersZ = Math.round(195 * scale);
+  const ordersS = salesS == null ? null : Math.round(156 * scale);
+  const salesTotal =
+    (salesZ ?? 0) + (salesS ?? 0) || (salesZ == null && salesS == null ? null : (salesZ ?? salesS));
+  const ordersTotal =
+    (ordersZ ?? 0) + (ordersS ?? 0) ||
+    (ordersZ == null && ordersS == null ? null : (ordersZ ?? ordersS));
+  const aov =
+    salesTotal != null && ordersTotal != null && ordersTotal > 0
+      ? Math.round(salesTotal / ordersTotal)
+      : null;
+  const swiggyMissing = appsKind === "live" || appsKind === "partial";
+  const tag =
+    appsKind === "live"
+      ? "Swiggy not in for 7 – 13 Dec · Zomato only"
+      : appsKind === "partial"
+        ? "Swiggy missing 9 Dec"
+        : null;
+  const colors = ["#0a7a72", "#fc8019", "#4c2f86", "#b4232f", "#0a5c56"];
+  return {
+    id: `outlet-${index + 1}`,
+    name: `Outlet ${index + 1}`,
+    area: index === 0 && total === 1 ? "Salt Lake" : `Area ${index + 1}`,
+    color: colors[index % colors.length],
+    linked: apps,
+    tag,
+    sales: cell(salesTotal, Math.round((salesTotal ?? 0) * 0.85)),
+    orders: cell(ordersTotal, Math.round((ordersTotal ?? 0) * 0.9)),
+    aov: cell(aov, aov != null ? Math.round(aov * 0.95) : null),
+    prepTime: pair(
+      [11.0, 7.8],
+      swiggyMissing ? [null, null] : [8.6, 10.0],
+      swiggyMissing ? "not_in_yet" : undefined,
+    ),
+    rating: cell(4.32, 4.28),
+    extras: {
+      discount_per_order: pair(
+        [15_300, 11_600],
+        swiggyMissing ? [null, null] : [19_200, 17_200],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      new_customer_orders: pair(
+        [93, 87],
+        swiggyMissing ? [null, null] : [45, 65],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      complaints: pair(
+        [5, 1],
+        swiggyMissing ? [null, null] : [0, 4],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      repeat_customer_orders: pair(
+        [80, 70],
+        swiggyMissing ? [null, null] : [70, 75],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      lapsed_dormant_orders: pair(
+        [12, 10],
+        swiggyMissing ? [null, null] : [9, 11],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      impressions: pair(
+        [12_400, 11_000],
+        swiggyMissing ? [null, null] : [9_400, 9_100],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      menu_opens: pair(
+        [3_200, 2_900],
+        swiggyMissing ? [null, null] : [2_400, 2_200],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      cart_builds: pair(
+        [890, 800],
+        swiggyMissing ? [null, null] : [610, 580],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      rated_orders: pair(
+        [140, 130],
+        swiggyMissing ? [null, null] : [110, 100],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      poor_rated_orders: pair(
+        [8, 6],
+        swiggyMissing ? [null, null] : [4, 6],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      late_10_min: pair(
+        [11, 9],
+        swiggyMissing ? [null, null] : [12, 14],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      ads_orders: pair(
+        [22, 18],
+        swiggyMissing ? [null, null] : [15, 12],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      ads_sales: pair(
+        [1_200_000, 980_000],
+        swiggyMissing ? [null, null] : [720_000, 680_000],
+        swiggyMissing ? "not_in_yet" : undefined,
+      ),
+      lunch_orders: pair([70, 65], [null, null], "not_given"),
+      dinner_orders: pair([90, 80], [null, null], "not_given"),
+      cancelled_by_you: {
+        zomato: absent("not_given"),
+        swiggy: swiggyMissing ? absent("not_in_yet") : cell(3, 5),
+      },
+    },
+    appChips: apps.map((app) => ({
+      app,
+      until: app === "swiggy" && swiggyMissing ? "2026-12-01" : null,
+      muted: Boolean(app === "swiggy" && swiggyMissing),
+    })),
+  };
+}
+
+function buildOutletsBlock(
+  options: CompareFixtureOptions,
+  apps: Array<"zomato" | "swiggy">,
+): CompareOutletsBlock {
+  const count = Math.max(1, options.outlets ?? 1);
+  const appsKind = options.appsKind ?? "live";
+  const range =
+    appsKind === "both"
+      ? { from: RANGE_BOTH.from, to: RANGE_BOTH.to }
+      : { from: RANGE_LIVE.from, to: RANGE_LIVE.to };
+  const rows = Array.from({ length: count }, (_, i) => buildOutletRow(i, count, appsKind, apps));
+  // Sum-of-rounded-parts: total = sum of row figures as given.
+  const total =
+    count < 2
+      ? null
+      : {
+          sales: cell(
+            rows.reduce((sum, row) => sum + (row.sales.value ?? 0), 0),
+            rows.reduce((sum, row) => sum + (row.sales.previous ?? 0), 0),
+          ),
+          orders: cell(
+            rows.reduce((sum, row) => sum + (row.orders.value ?? 0), 0),
+            rows.reduce((sum, row) => sum + (row.orders.previous ?? 0), 0),
+          ),
+          aov: (() => {
+            const sales = rows.reduce((sum, row) => sum + (row.sales.value ?? 0), 0);
+            const orders = rows.reduce((sum, row) => sum + (row.orders.value ?? 0), 0);
+            const value = orders > 0 ? Math.round(sales / orders) : null;
+            const salesPrev = rows.reduce((sum, row) => sum + (row.sales.previous ?? 0), 0);
+            const ordersPrev = rows.reduce((sum, row) => sum + (row.orders.previous ?? 0), 0);
+            const previous = ordersPrev > 0 ? Math.round(salesPrev / ordersPrev) : null;
+            return cell(value, previous);
+          })(),
+        };
+  return {
+    rows,
+    total,
+    rangeFrom: range.from,
+    rangeToInclusive: range.to,
+  };
+}
+
+function menuScores(): CompareMenuScore[] {
+  const blank = new Set(["menu_item_score", "menu_addon_score"]);
+  const values: Record<
+    string,
+    { value: number | null; was: number | null; wasDay: string | null }
+  > = {
+    menu_score: { value: 63, was: 95, wasDay: "2026-11-30" },
+    menu_category_score: { value: 100, was: 98, wasDay: "2026-11-30" },
+    menu_item_score: { value: null, was: 88, wasDay: "2026-11-30" },
+    menu_addon_score: { value: null, was: 92, wasDay: "2026-11-30" },
+    menu_combo_score: { value: 82, was: 100, wasDay: "2026-11-30" },
+    menu_photo_pct: { value: 97, was: 97, wasDay: "2026-11-30" },
+    menu_desc_pct: { value: 100, was: 100, wasDay: "2026-11-30" },
+  };
+  return COMPARE_MENU_DEFS.map((def) => {
+    const row = values[def.key]!;
+    const notGiven = blank.has(def.key);
+    const same = !notGiven && row.value != null && row.was != null && row.value === row.was;
+    return {
+      key: def.key,
+      value: row.value,
+      was: row.was,
+      wasDay: row.wasDay,
+      notGiven,
+      same,
+    };
+  });
+}
+
+function buildMenu(
+  options: CompareFixtureOptions,
+  outletRows: CompareOutletRow[],
+): CompareMenuBlock | null {
+  const menu = options.menu ?? "scores";
+  if (menu === "hidden") return null;
+  if (menu === "connect") {
+    return { kind: "connect", day: null, outlets: [], footnote: null };
+  }
+  if (menu === "empty") {
+    return { kind: "empty", day: null, outlets: [], footnote: null };
+  }
+  const day = "2026-12-01";
+  const outlets: CompareMenuOutlet[] = outletRows.map((row) => ({
+    outletId: row.id,
+    outletName: row.name,
+    day,
+    scores: menuScores(),
+    footnote: null,
+  }));
+  return {
+    kind: "scores",
+    day,
+    outlets,
+    footnote:
+      "Swiggy left Items and Add-ons blank on 1 Dec, the same day the menu score fell from 95 to 63. Swiggy hasn't sent newer scores since 1 Dec.",
+  };
+}
+
+function patchPlatforms(
+  platforms: PlatformBlock[],
+  apps: Array<"zomato" | "swiggy">,
+  appsKind: CompareFixtureOptions["appsKind"],
+): PlatformBlock[] {
+  return platforms
+    .filter((block) => apps.includes(block.platform))
+    .map((block) => {
+      if (block.platform === "zomato") {
+        return {
+          ...block,
+          latestDaily: appsKind === "both" ? "2026-12-01" : "2026-12-13",
+          lastDaily: appsKind === "both" ? "2026-12-01" : "2026-12-13",
+          latestPaidWeek: { from: "2026-11-16", toInclusive: "2026-11-22" },
+        };
+      }
+      return {
+        ...block,
+        latestDaily: appsKind === "live" ? null : "2026-12-01",
+        lastDaily: "2026-12-01",
+        daysShown: appsKind === "live" ? 0 : 7,
+        latestPaidWeek: { from: "2026-11-15", toInclusive: "2026-11-21" },
+      };
+    });
+}
+
+/**
+ * Made-up CompareData for the fixture page and unit tests. Outlet names are "Outlet N" only.
+ * The 1-outlet live-like case matches handoff §8 numbers for e2e checks.
+ */
+export function compareFixture(options: CompareFixtureOptions = {}): CompareData {
+  const outletCount = Math.max(1, options.outlets ?? 1);
+  const apps = options.platforms?.length
+    ? options.platforms
+    : (["zomato", "swiggy"] as Array<"zomato" | "swiggy">);
+  const appsKind = options.appsKind ?? "live";
+  const overview = overviewFixture({
+    outlets: outletCount,
+    platforms: apps,
+  });
+  const outlets = overview.outlets.map((outlet, index) => ({
+    ...outlet,
+    name: `Outlet ${index + 1}`,
+    area: index === 0 && outletCount === 1 ? "Salt Lake" : (outlet.area ?? `Area ${index + 1}`),
+  }));
+  const platforms = patchPlatforms(overview.platforms, apps, appsKind);
+  const appsBlock = buildAppsBlock(options, apps);
+  const outletsBlock = buildOutletsBlock(options, apps);
+  const menu =
+    apps.includes("swiggy") && options.menu !== "hidden"
+      ? buildMenu(options, outletsBlock.rows)
+      : null;
+  const asOf = appsKind === "both" ? "2026-12-01" : "2026-12-13";
+  const compareLabel = options.noEarlier
+    ? undefined
+    : appsKind === "both"
+      ? "vs 18 – 24 Nov"
+      : "vs 30 Nov – 6 Dec";
+
+  return {
+    asOf,
+    lastUpdatedLabel: `Daily reports till ${
+      apps.includes("zomato") ? (appsKind === "both" ? "Zomato 1 Dec" : "Zomato 13 Dec") : ""
+    }${apps.length === 2 ? " · " : ""}${apps.includes("swiggy") ? "Swiggy 1 Dec" : ""}`.replace(
+      /^ · | · $/g,
+      "",
+    ),
+    outletLabel:
+      outletCount === 1 ? (outlets[0]?.area ?? "Outlet 1") : `All outlets (${outletCount})`,
+    outlets,
+    note: "Example figures for Compare. Not live restaurant data.",
+    lagNote:
+      appsKind === "live"
+        ? "Swiggy has no days in 7 – 13 Dec, so its column says Not in yet."
+        : undefined,
+    compareLabel,
+    platforms,
+    payoutWeekLabel: "Zomato 16 – 22 Nov · Swiggy 15 – 21 Nov",
+    rangeFrom: appsBlock.rangeFrom,
+    rangeToInclusive: appsBlock.rangeToInclusive,
+    compareFrom: appsBlock.compareFrom,
+    compareToInclusive: appsBlock.compareToInclusive,
+    apps,
+    defaultView: outletCount >= 2 ? "outlets" : apps.length < 2 ? "outlets" : "apps",
+    appsBlock,
+    outletsBlock,
+    menu,
+  };
+}
+
+/** Parse ?outlets=&appsKind=&platforms=&menu=&noEarlier= from the fixture URL. */
+export function compareFixtureOptionsFromSearch(search: string): CompareFixtureOptions {
+  const params = new URLSearchParams(search.startsWith("?") ? search.slice(1) : search);
+  const options: CompareFixtureOptions = {};
+  const outlets = Number(params.get("outlets") ?? "");
+  if (Number.isFinite(outlets) && outlets > 0) options.outlets = Math.min(30, Math.floor(outlets));
+  const appsKind = params.get("appsKind") ?? params.get("kind");
+  if (
+    appsKind === "live" ||
+    appsKind === "both" ||
+    appsKind === "partial" ||
+    appsKind === "empty" ||
+    appsKind === "zero"
+  ) {
+    options.appsKind = appsKind;
+  }
+  const platforms = params.get("platforms");
+  if (platforms === "zomato" || platforms === "swiggy") options.platforms = [platforms];
+  const menu = params.get("menu");
+  if (menu === "scores" || menu === "empty" || menu === "connect" || menu === "hidden") {
+    options.menu = menu;
+  }
+  if (params.get("noEarlier") === "1") options.noEarlier = true;
+  if (params.get("restated") === "1") options.restated = true;
+  return options;
+}
