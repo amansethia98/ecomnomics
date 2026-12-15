@@ -487,8 +487,8 @@ function buildOutletRow(
         swiggyMissing ? "not_in_yet" : undefined,
       ),
       impressions: pair(
-        [45_609, 41_200],
-        swiggyMissing ? [null, null] : [10_631, 9_800],
+        [38_274, 35_910],
+        swiggyMissing ? [null, null] : [17_482, 16_050],
         swiggyMissing ? "not_in_yet" : undefined,
       ),
       menu_opens: pair(
@@ -517,13 +517,13 @@ function buildOutletRow(
         swiggyMissing ? "not_in_yet" : undefined,
       ),
       ads_orders: pair(
-        [189, 160],
-        swiggyMissing ? [null, null] : [48, 40],
+        [247, 205],
+        swiggyMissing ? [null, null] : [63, 52],
         swiggyMissing ? "not_in_yet" : undefined,
       ),
       ads_sales: pair(
-        [8_749_700, 7_200_000],
-        swiggyMissing ? [null, null] : [2_375_800, 2_100_000],
+        [6_418_300, 5_850_000],
+        swiggyMissing ? [null, null] : [3_062_400, 2_750_000],
         swiggyMissing ? "not_in_yet" : undefined,
       ),
       lunch_orders: pair([70, 65], [null, null], "not_given"),
