@@ -21,7 +21,7 @@ function CompareIcon() {
 }
 
 /** What a hidden slot is sized by, so the row keeps the same lines whether or not the chip shows. */
-const COMPARE_SPACE = "No earlier data to compare";
+const COMPARE_SPACE = "30 Mar – 30 Sep";
 const COMPARE_SPACE_OFF = `Last Period · ${COMPARE_SPACE}`;
 const PLATFORM_SPACE = "Swiggy only";
 /** The widest each of the first two chips gets, so a shorter text never pulls the next chip left. */

@@ -64,6 +64,26 @@ it("shows the compare and app chips with their text when on", () => {
   expect(on.querySelector("[data-platform-chip]")?.textContent).toBe("Swiggy only");
 });
 
+it("keeps the shared earlier-period width reserve on the short date string", () => {
+  const off = render(<ChipsRow {...base} compareLabel={null} platformLabel={null} />);
+  const offSpace = off
+    .querySelector('[data-chip="compare-space"] .sized')
+    ?.getAttribute("data-space");
+  expect(offSpace).toBe("Last Period · 30 Mar – 30 Sep");
+
+  const on = render(
+    <ChipsRow {...base} compareLabel="No earlier data to compare" platformLabel={null} />,
+  );
+  // Visible text can be longer; the shared reserve stays the short date string so other
+  // owner pages do not shift when this chip is off or showing short dates.
+  expect(on.querySelector("[data-compare-chip] .sized")?.getAttribute("data-space")).toBe(
+    "30 Mar – 30 Sep",
+  );
+  expect(on.querySelector("[data-compare-chip]")?.textContent).toContain(
+    "Last Period · No earlier data to compare",
+  );
+});
+
 it("holds a callout's space with no app yet, and says nothing until figures arrive", () => {
   const waiting = render(
     <DataCallout apps={[]} showPayoutWeek reserveLines={3} reserveLinesNarrow={8} />,
