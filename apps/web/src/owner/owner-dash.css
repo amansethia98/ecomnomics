@@ -819,6 +819,32 @@
   color: var(--owner-ink, #0b1b1a);
   font-weight: 600;
 }
+/* Compare: "No earlier data to compare" must wrap at phone widths (≥12px), never ellipsis. */
+.owner-dash.cmp-page .chipsrow [data-compare-chip] {
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  white-space: normal;
+  font-size: 12.5px;
+}
+.owner-dash.cmp-page .chipsrow [data-compare-chip] .sized {
+  max-width: 100%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.owner-dash.cmp-page .chipsrow [data-compare-chip] .dates {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+@media (max-width: 700px) {
+  .owner-dash.cmp-page .chipsrow [data-compare-chip] .sized::after {
+    display: none;
+  }
+}
 
 .owner-dash .filters {
   position: relative;
@@ -4042,6 +4068,27 @@
   position: sticky;
   left: 0;
   background: rgba(255, 255, 255, 0.92);
+}
+.owner-dash .cmp-menu-outlet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
+}
+.owner-dash .cmp-menu-outlet-name {
+  font-weight: 650;
+}
+.owner-dash .cmp-menu-outlet-day {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: #47605d;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
 }
 .owner-dash .cmp-skel {
   height: 44px;

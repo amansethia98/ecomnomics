@@ -54,7 +54,7 @@ import {
   sanitizeExtraKeys,
   saveCompareExtras,
 } from "./compare-metrics-prefs";
-import { CompareFixtureScreen } from "./compare-screen";
+import { CompareFixtureScreen, CompareScreen } from "./compare-screen";
 
 let root: Root | null = null;
 
@@ -383,4 +383,369 @@ it("never paints missing as ₹0 on one-app-only extras", () => {
   expect(rating?.swiggy.value).toBeNull();
   const cancelled = data.appsBlock.dayRows.find((row) => row.key === "cancelled_by_you");
   expect(cancelled?.zomato.absent).toBe("not_given");
+});
+
+it("builds the current date chip from data.rangeFrom and data.rangeToInclusive", () => {
+  const base = compareFixture({ outlets: 1, appsKind: "both" });
+  // Server clamped a custom window that started before first stored day.
+  const clamped = {
+    ...base,
+    rangeFrom: "2026-08-16",
+    rangeToInclusive: "2026-09-01",
+  };
+  const host = render(
+    <CompareScreen data={clamped} initial={{ preset: "custom", compare: "on" }} />,
+  );
+  const rangeChip = host.querySelector('[data-chip="range"] .dates')?.textContent ?? "";
+  expect(rangeChip).toContain("16 Aug – 1 Sep 2026");
+  expect(rangeChip).not.toContain("2026-08");
+});
+
+it("keeps a comparison-off custom range chip on the chosen dates", () => {
+  // Live compare off: compareFrom set, compareLabel omitted. Range dates stay chosen.
+  const data = {
+    ...compareFixture({ outlets: 1, appsKind: "both", comparisonOff: true }),
+    rangeFrom: "2026-07-01",
+    rangeToInclusive: "2026-07-15",
+    compareFrom: "2026-05-31",
+    compareToInclusive: "2026-06-30",
+  };
+  expect(data.compareLabel).toBeUndefined();
+  expect(data.compareFrom).toBe("2026-05-31");
+  const host = render(
+    <CompareScreen
+      data={data}
+      initial={{
+        preset: "custom",
+        custom: { from: "2026-07-01", toInclusive: "2026-07-15" },
+        compare: "off",
+      }}
+    />,
+  );
+  expect(host.querySelector('[data-chip="range"] .dates')?.textContent).toContain(
+    "1 – 15 Jul 2026",
+  );
+  expect(host.querySelector("[data-compare-chip]")).toBeNull();
+});
+
+it("shows No earlier data to compare when compare is on and compareFrom is null", () => {
+  const data = compareFixture({ outlets: 1, appsKind: "both", noEarlier: true });
+  expect(data.compareFrom).toBeNull();
+  expect(data.compareLabel).toBeUndefined();
+  const host = render(
+    <CompareScreen
+      data={data}
+      initial={{
+        preset: "custom",
+        custom: { from: "2026-08-01", toInclusive: "2026-08-31" },
+        compare: "on",
+      }}
+    />,
+  );
+  const chip = host.querySelector("[data-compare-chip]");
+  expect(chip?.textContent).toContain("Last Period ·");
+  expect(chip?.textContent).toContain("No earlier data to compare");
+  expect(chip?.textContent ?? "").not.toMatch(
+    /\d+\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/,
+  );
+  const dates = chip?.querySelector(".dates");
+  expect(dates).not.toBeNull();
+  if (dates) {
+    const style = getComputedStyle(dates);
+    expect(Number.parseFloat(style.fontSize)).toBeGreaterThanOrEqual(12);
+    expect(style.textOverflow).not.toBe("ellipsis");
+    expect(style.whiteSpace).not.toBe("nowrap");
+  }
+});
+
+it("keeps earlier-period dates when the response has a compareLabel", () => {
+  const host = render(
+    <CompareScreen
+      data={compareFixture({ outlets: 1, appsKind: "both" })}
+      initial={{ compare: "on" }}
+    />,
+  );
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain(
+    "Last Period · 18 – 24 Nov",
+  );
+});
+
+it("earlier-period chip follows the loaded response while a refresh is in flight", () => {
+  const withEarlier = compareFixture({ outlets: 1, appsKind: "both" });
+  const noEarlier = compareFixture({ outlets: 1, appsKind: "both", noEarlier: true });
+  const compareOff = compareFixture({ outlets: 1, appsKind: "both", comparisonOff: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const live = {
+    onQuery: () => {},
+    loading: true,
+    error: false,
+    onRetry: () => {},
+  };
+
+  // Old numbers had an earlier period: keep those dates even if compare was just turned off.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={withEarlier} initial={{ compare: "off" }} live={live} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain("18 – 24 Nov");
+
+  // Old numbers had comparison on and no earlier period: keep the sentence.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={noEarlier} initial={{ compare: "on" }} live={live} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain(
+    "No earlier data to compare",
+  );
+
+  // Old numbers were comparison off: keep the chip hidden even if compare was just turned on.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={compareOff} initial={{ compare: "on" }} live={live} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")).toBeNull();
+
+  // Comparison turned on from off: still hidden until new numbers arrive (off payload stays).
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen
+          data={compareOff}
+          initial={{ compare: "on" }}
+          live={{ ...live, loading: true }}
+        />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")).toBeNull();
+
+  // Comparison turned off while old compared numbers still show: keep the old label.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen
+          data={withEarlier}
+          initial={{ compare: "off" }}
+          live={{ ...live, loading: true }}
+        />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain("18 – 24 Nov");
+});
+
+it("keeps the on-screen date chip while a refresh is in flight", () => {
+  const first = {
+    ...compareFixture({ outlets: 1, appsKind: "both" }),
+    rangeFrom: "2026-11-25",
+    rangeToInclusive: "2026-12-01",
+  };
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen
+          data={first}
+          initial={{ preset: "last_7", compare: "on" }}
+          live={{
+            onQuery: () => {},
+            loading: false,
+            error: false,
+            onRetry: () => {},
+          }}
+        />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector('[data-chip="range"] .dates')?.textContent).toContain(
+    "25 Nov – 1 Dec 2026",
+  );
+
+  // Old numbers stay mounted while loading; the date chip must still match them even if
+  // the next response will bring a different rangeFrom.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen
+          data={first}
+          initial={{ preset: "last_7", compare: "on" }}
+          live={{
+            onQuery: () => {},
+            loading: true,
+            error: false,
+            onRetry: () => {},
+          }}
+        />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-updating]")).not.toBeNull();
+  expect(host.querySelector('[data-chip="range"] .dates')?.textContent).toContain(
+    "25 Nov – 1 Dec 2026",
+  );
+});
+
+it("shows a cross-year range chip with both years from the response", () => {
+  const data = {
+    ...compareFixture({ outlets: 1, appsKind: "both" }),
+    rangeFrom: "2025-12-28",
+    rangeToInclusive: "2026-01-03",
+  };
+  const host = render(<CompareScreen data={data} />);
+  expect(host.querySelector('[data-chip="range"] .dates')?.textContent).toContain(
+    "28 Dec 2025 – 3 Jan 2026",
+  );
+});
+
+it("keeps one Menu health date in the subtitle when every outlet shares a day", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 3, appsKind: "both" }} />);
+  const menu = host.querySelector("[data-testid='cmp-menu']");
+  expect(menu?.querySelector(".cmp-sub")?.textContent).toContain("1 Dec");
+  expect(menu?.querySelector(".cmp-sub")?.textContent).toContain("3 outlets");
+  expect(menu?.querySelectorAll(".cmp-menu-outlet-day")).toHaveLength(0);
+});
+
+it("puts each outlet's Menu health day under its name when days differ", () => {
+  const host = render(
+    <CompareFixtureScreen
+      fixture={{
+        outlets: 3,
+        appsKind: "both",
+        menuDays: ["2026-12-01", "2026-11-28", "2026-11-20"],
+      }}
+    />,
+  );
+  const menu = host.querySelector("[data-testid='cmp-menu']");
+  const sub = menu?.querySelector(".cmp-sub")?.textContent ?? "";
+  expect(sub).toContain("Swiggy's latest scores");
+  expect(sub).toContain("out of 100");
+  expect(sub).toContain("3 outlets");
+  expect(sub).not.toMatch(/\d+ Dec|\d+ Nov/);
+  const days = [...(menu?.querySelectorAll(".cmp-menu-outlet-day") ?? [])].map(
+    (node) => node.textContent ?? "",
+  );
+  expect(days).toEqual(["1 Dec", "28 Nov", "20 Nov"]);
+  for (const node of menu?.querySelectorAll(".cmp-menu-outlet-day") ?? []) {
+    const style = getComputedStyle(node);
+    expect(Number.parseFloat(style.fontSize)).toBeGreaterThanOrEqual(12);
+    expect(style.whiteSpace).not.toBe("nowrap");
+    expect(style.textOverflow).not.toBe("ellipsis");
+  }
+});
+
+it("leaves a single-outlet Menu health card unchanged", () => {
+  const host = render(<CompareFixtureScreen fixture={{ outlets: 1, appsKind: "both" }} />);
+  const menu = host.querySelector("[data-testid='cmp-menu']");
+  expect(menu?.querySelector(".cmp-sub")?.textContent).toMatch(/1 Dec/);
+  expect(menu?.querySelector(".cmp-bars")).not.toBeNull();
+  expect(menu?.querySelector(".cmp-menu-table")).toBeNull();
+});
+
+it("clamps the outlets pager and resets to page 1 when the outlet list changes", () => {
+  const many = compareFixture({ outlets: 50, appsKind: "both" });
+  const fewer = compareFixture({ outlets: 15, appsKind: "both" });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={many} initial={{ view: "outlets" }} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-testid='cmp-outlets']")).not.toBeNull();
+  act(() => {
+    host.querySelector<HTMLButtonElement>(".cmp-show-all")?.click();
+  });
+  const pager = () => host.querySelector("[data-testid='cmp-outlets-pager']");
+  expect(pager()?.textContent).toMatch(/Page 1 of 2/);
+  act(() => {
+    [...(pager()?.querySelectorAll<HTMLButtonElement>("button") ?? [])]
+      .find((btn) => btn.textContent === "Next")
+      ?.click();
+  });
+  expect(pager()?.textContent).toMatch(/Page 2 of 2/);
+  expect(
+    host.querySelectorAll("[data-testid='cmp-outlets-table'] tbody tr").length,
+  ).toBeGreaterThan(0);
+
+  // Narrow the selection: page must return to 1 and still show rows.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={fewer} initial={{ view: "outlets" }} />
+      </MemoryRouter>,
+    );
+  });
+  act(() => {
+    host.querySelector<HTMLButtonElement>(".cmp-show-all")?.click();
+  });
+  // 15 outlets fit on one page of 25 — no pager, but rows must still render.
+  expect(host.querySelector("[data-testid='cmp-outlets-pager']")).toBeNull();
+  expect(host.querySelectorAll("[data-testid='cmp-outlets-table'] tbody tr.cmp-tot").length).toBe(
+    1,
+  );
+  expect(host.querySelectorAll("[data-testid='cmp-outlets-table'] tbody tr").length).toBe(16);
+
+  // Empty outlet list must not crash or divide by zero.
+  const empty = {
+    ...fewer,
+    outletsBlock: { ...fewer.outletsBlock, rows: [], total: null },
+  };
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={empty} initial={{ view: "outlets" }} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-testid='cmp-outlets']")).not.toBeNull();
+  expect(host.querySelector("[data-testid='cmp-outlets-pager']")).toBeNull();
+});
+
+it("does not reset the outlets page when only the sort changes", () => {
+  const many = compareFixture({ outlets: 50, appsKind: "both" });
+  const host = render(<CompareScreen data={many} initial={{ view: "outlets" }} />);
+  act(() => {
+    host.querySelector<HTMLButtonElement>(".cmp-show-all")?.click();
+  });
+  act(() => {
+    [...host.querySelectorAll<HTMLButtonElement>("[data-testid='cmp-outlets-pager'] button")]
+      .find((btn) => btn.textContent === "Next")
+      ?.click();
+  });
+  expect(host.querySelector("[data-testid='cmp-outlets-pager']")?.textContent).toMatch(
+    /Page 2 of 2/,
+  );
+  const before = [...host.querySelectorAll("[data-testid='cmp-outlets-table'] tbody tr")]
+    .slice(0, -1)
+    .map((row) => row.querySelector(".cmp-oname")?.textContent ?? "");
+  act(() => {
+    [...host.querySelectorAll<HTMLButtonElement>(".cmp-th")]
+      .find((btn) => (btn.textContent ?? "").includes("Orders"))
+      ?.click();
+  });
+  expect(host.querySelector("[data-testid='cmp-outlets-pager']")?.textContent).toMatch(
+    /Page 2 of 2/,
+  );
+  const after = [...host.querySelectorAll("[data-testid='cmp-outlets-table'] tbody tr")]
+    .slice(0, -1)
+    .map((row) => row.querySelector(".cmp-oname")?.textContent ?? "");
+  // Sort reorders rows on the same page; page index stays put.
+  expect(after.length).toBe(before.length);
+  expect(after).not.toEqual(before);
 });

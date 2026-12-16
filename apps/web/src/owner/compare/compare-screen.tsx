@@ -15,7 +15,6 @@ import {
   COMPARE_MENU_DEFS,
   COMPARE_OUTLETS_EXTRA_KEYS,
   COMPARE_PER100_DEFS,
-  comparisonRange,
   formatOwnerDateRange,
 } from "@rakazo/contracts";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -216,6 +215,18 @@ function outletPlace(row: Pick<CompareOutletRow, "city" | "area">): string | nul
   if (city) return city;
   const area = row.area?.trim();
   return area || null;
+}
+
+/**
+ * Earlier-period chip text from the loaded Compare response only.
+ * Live payloads: compare on with dates → compareLabel; compare on with no earlier
+ * period → compareFrom null and no compareLabel; compare off → compareFrom set and
+ * no compareLabel. Never fall back to a client-invented previous range.
+ */
+function earlierPeriodChipLabel(data: CompareData): string | null {
+  if (data.compareLabel) return data.compareLabel.replace(/^vs\s/, "");
+  if (data.compareFrom == null) return "No earlier data to compare";
+  return null;
 }
 
 /** Approved outlets subtitle: "<preset> · <range with year> · tap an outlet…". */
@@ -614,10 +625,13 @@ function MenuHealthCard({ data }: { data: CompareData }) {
   }
   const multi = menu.outlets.length > 1;
   const first = menu.outlets[0];
+  const sameMenuDay = !multi || menu.outlets.every((outlet) => outlet.day === first?.day);
   const subtitle = first
-    ? `Swiggy's latest scores · ${dayLabel(first.day)} · out of 100 · ${
-        multi ? `${menu.outlets.length} outlets` : (data.outletLabel ?? first.outletName)
-      }`
+    ? sameMenuDay
+      ? `Swiggy's latest scores · ${dayLabel(first.day)} · out of 100 · ${
+          multi ? `${menu.outlets.length} outlets` : (data.outletLabel ?? first.outletName)
+        }`
+      : `Swiggy's latest scores · out of 100 · ${menu.outlets.length} outlets`
     : null;
 
   const scoreFace = (score: CompareMenuScore) => {
@@ -681,7 +695,14 @@ function MenuHealthCard({ data }: { data: CompareData }) {
               <tr>
                 <th>Score</th>
                 {menu.outlets.map((outlet) => (
-                  <th key={outlet.outletId}>{outlet.outletName}</th>
+                  <th key={outlet.outletId}>
+                    <div className="cmp-menu-outlet">
+                      <span className="cmp-menu-outlet-name">{outlet.outletName}</span>
+                      {!sameMenuDay ? (
+                        <span className="cmp-menu-outlet-day">{dayLabel(outlet.day)}</span>
+                      ) : null}
+                    </div>
+                  </th>
                 ))}
               </tr>
             </thead>
@@ -1078,6 +1099,13 @@ function OutletsCard({
   const addBtnRef = useRef<HTMLButtonElement>(null);
   const tableWrapRef = useRef<HTMLDivElement>(null);
 
+  const outletIdsKey = useMemo(() => block.rows.map((row) => row.id).join("\0"), [block.rows]);
+
+  // Selection change (not sort) returns to page 1 so a later page cannot go blank.
+  useEffect(() => {
+    setPage(0);
+  }, [outletIdsKey]);
+
   const sorted = useMemo(() => {
     const rows = [...block.rows];
     rows.sort((a, b) => {
@@ -1088,7 +1116,10 @@ function OutletsCard({
     return rows;
   }, [block.rows, sortKey, sortDir]);
 
-  const pageSize = block.rows.length >= 10 ? 25 : block.rows.length;
+  // Empty lists must not divide by zero; pageSize stays ≥1 for clamp math.
+  const pageSize = sorted.length >= 10 ? 25 : Math.max(sorted.length, 1);
+  const pageCount = Math.max(1, Math.ceil(sorted.length / pageSize) || 1);
+  const safePage = Math.min(page, pageCount - 1);
   const phoneLimit = 5;
   let visible = sorted;
   if (narrow) {
@@ -1096,7 +1127,7 @@ function OutletsCard({
   } else if (sorted.length >= 10) {
     if (!showAll) visible = sorted.slice(0, 10);
     else {
-      const start = page * pageSize;
+      const start = safePage * pageSize;
       visible = sorted.slice(start, start + pageSize);
     }
   }
@@ -1597,21 +1628,21 @@ function OutletsCard({
             </button>
           ) : null}
           {showAll && sorted.length > pageSize ? (
-            <div className="cmp-pager">
+            <div className="cmp-pager" data-testid="cmp-outlets-pager">
               <button
                 type="button"
-                disabled={page === 0}
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                disabled={safePage === 0}
+                onClick={() => setPage(Math.max(0, safePage - 1))}
               >
                 Previous
               </button>
               <span>
-                Page {page + 1} of {Math.ceil(sorted.length / pageSize)}
+                Page {safePage + 1} of {pageCount}
               </span>
               <button
                 type="button"
-                disabled={(page + 1) * pageSize >= sorted.length}
-                onClick={() => setPage((p) => p + 1)}
+                disabled={(safePage + 1) * pageSize >= sorted.length}
+                onClick={() => setPage(Math.min(pageCount - 1, safePage + 1))}
               >
                 Next
               </button>
@@ -1705,12 +1736,8 @@ export function CompareScreen({
     saveCompareExtras(restaurantId, view, keys);
   };
 
-  const range = useMemo(
-    () => comparisonRange({ preset, asOf: data.asOf, compare, custom }),
-    [preset, data.asOf, compare, custom],
-  );
-  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const apps = useMemo(() => appsFromPlatforms(data.platforms), [data.platforms]);
+  const compareChipLabel = earlierPeriodChipLabel(data);
   const onQuery = live?.onQuery;
   useEffect(() => {
     if (!onQuery) return;
@@ -1792,14 +1819,8 @@ export function CompareScreen({
               apps={apps}
               fallbackDaily={data.lastUpdatedLabel}
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
-              rangeLabel={range.currentLabel}
-              compareLabel={
-                compare === "off" || range.compareOff
-                  ? null
-                  : shownCompareLabel
-                    ? shownCompareLabel.replace(/^vs\s/, "")
-                    : null
-              }
+              rangeLabel={rangeLabelAlways(data.rangeFrom, data.rangeToInclusive)}
+              compareLabel={compareChipLabel}
               platformLabel={platform === "all" ? null : `${APP_NAME[platform]} only`}
             />
 
