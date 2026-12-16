@@ -556,7 +556,7 @@ it("clamps the outlets pager and resets to page 1 when the outlet list changes",
   const pager = () => host.querySelector("[data-testid='cmp-outlets-pager']");
   expect(pager()?.textContent).toMatch(/Page 1 of 2/);
   act(() => {
-    [...(pager()?.querySelectorAll("button") ?? [])]
+    [...(pager()?.querySelectorAll<HTMLButtonElement>("button") ?? [])]
       .find((btn) => btn.textContent === "Next")
       ?.click();
   });
@@ -606,7 +606,7 @@ it("does not reset the outlets page when only the sort changes", () => {
     host.querySelector<HTMLButtonElement>(".cmp-show-all")?.click();
   });
   act(() => {
-    [...(host.querySelectorAll("[data-testid='cmp-outlets-pager'] button") ?? [])]
+    [...host.querySelectorAll<HTMLButtonElement>("[data-testid='cmp-outlets-pager'] button")]
       .find((btn) => btn.textContent === "Next")
       ?.click();
   });
