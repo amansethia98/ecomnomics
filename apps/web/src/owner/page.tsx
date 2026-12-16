@@ -31,6 +31,7 @@ import {
   withFilters,
 } from "./blocks/url-dates";
 import { LiveCharges } from "./charges/charges-live";
+import { LiveCompare } from "./compare/compare-live";
 import { LiveCosts } from "./costs/costs-live";
 import { LiveDiscounts } from "./discounts/discounts-live";
 import { overviewFixture } from "./overview/overview-fixture";
@@ -67,6 +68,7 @@ const BAD_RANGE_CURRENT: Record<string, string> = {
   discounts: "Discounts",
   pnl: "P&L",
   ads: "Advertisements",
+  compare: "Compare",
 };
 
 export function OwnerPage() {
@@ -201,6 +203,7 @@ export function OwnerPage() {
     Refunds: `${base}/refunds${keep}`,
     "P&L": `${base}/pnl${keep}`,
     "Accounting Summary": `${base}/accounting${keep}`,
+    Compare: `${base}/compare${keep}`,
     Settings: `${base}/settings${keep}`,
   };
   const view = effectiveView(parseOwnerView(params, today), profile);
@@ -269,7 +272,8 @@ export function OwnerPage() {
           screen === "discounts" ||
           screen === "pnl" ||
           screen === "accounting" ||
-          screen === "ads"
+          screen === "ads" ||
+          screen === "compare"
         }
       >
         {costsPage && restaurantId ? (
@@ -449,6 +453,19 @@ export function OwnerPage() {
             fallback={
               <OverviewChrome links={sidebarLinks} current="Advertisements">
                 <p className="p-8 text-body">{t`Ads figures will appear here once this restaurant's reports are connected.`}</p>
+              </OverviewChrome>
+            }
+          />
+        ) : screen === "compare" && restaurantId ? (
+          <LiveCompare
+            key={datesKey}
+            initial={urlInitial}
+            restaurantId={restaurantId}
+            readOnly={readOnly}
+            sidebarLinks={sidebarLinks}
+            fallback={
+              <OverviewChrome links={sidebarLinks} current="Compare">
+                <p className="p-8 text-body">{t`Compare figures will appear here once this restaurant's reports are connected.`}</p>
               </OverviewChrome>
             }
           />

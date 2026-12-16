@@ -12,6 +12,7 @@ import {
   BadgePercent,
   Bot,
   ChefHat,
+  Columns2,
   FileText,
   Home,
   Landmark,
@@ -42,6 +43,7 @@ export const OWNER_SCREENS = [
   { id: "refunds", icon: RotateCcw, group: "metrics", newFrameOnly: true },
   { id: "pnl", icon: Receipt, group: "metrics", newFrameOnly: true },
   { id: "accounting", icon: FileText, group: "metrics", newFrameOnly: true },
+  { id: "compare", icon: Columns2, group: "metrics", newFrameOnly: true },
   { id: "customers", icon: Users, group: "metrics" },
   { id: "ads-offers", icon: Megaphone, group: "metrics" },
   { id: "kitchen", icon: ChefHat, group: "metrics" },
@@ -65,6 +67,7 @@ const BUILT_SCREENS: readonly OwnerScreenId[] = [
   "refunds",
   "pnl",
   "accounting",
+  "compare",
   "settings",
 ];
 
@@ -106,6 +109,7 @@ export function useScreenLabels(): Record<OwnerScreenId, string> {
     refunds: t`Refunds`,
     pnl: t`P&L`,
     accounting: t`Accounting Summary`,
+    compare: t`Compare`,
     customers: t`Customers & funnel`,
     "ads-offers": t`Ads & offers`,
     kitchen: t`Kitchen`,

@@ -7,19 +7,33 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const lingui = vi.hoisted(() => ({
-  t: (msg: string | TemplateStringsArray, ...values: unknown[]) =>
-    typeof msg === "string"
-      ? msg
-      : msg.reduce(
-          (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
-          "",
-        ),
+  t: (msg: unknown, ...values: unknown[]) => {
+    if (typeof msg === "string") return msg;
+    if (msg && typeof msg === "object" && "message" in (msg as object)) {
+      let text = String((msg as { message: string }).message);
+      const vars = (msg as { values?: Record<string, unknown> }).values;
+      if (vars) {
+        for (const [key, value] of Object.entries(vars)) {
+          text = text.replace(`{${key}}`, String(value));
+        }
+      }
+      return text;
+    }
+    if (msg && typeof (msg as TemplateStringsArray).reduce === "function") {
+      return (msg as TemplateStringsArray).reduce(
+        (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
+        "",
+      );
+    }
+    return String(msg ?? "");
+  },
 }));
-vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: lingui.t }) }));
-vi.mock("@lingui/react", () => ({ useLingui: () => ({ t: lingui.t }) }));
+vi.mock("@lingui/react/macro", () => ({ useLingui: () => ({ t: lingui.t, _: lingui.t }) }));
+vi.mock("@lingui/react", () => ({ useLingui: () => ({ t: lingui.t, _: lingui.t }) }));
 vi.mock("../lib/i18n", () => ({ setUiLocale: vi.fn() }));
 
 import { accountingFixture } from "./accounting/accounting-fixture";
+import { compareFixture } from "./compare/compare-fixture";
 import { costsFixture } from "./costs/costs-fixture";
 import { OwnerPage } from "./page";
 import { payoutsFixture } from "./payouts/payouts-fixture";
@@ -65,9 +79,11 @@ beforeEach(() => {
               ? accountingFixture({ outlets: 3, gstin: "none" })
               : url.includes("/pnl?")
                 ? pnlFixture({ outlets: 3, costs: "all" })
-                : url.endsWith("/owner-inputs")
-                  ? costsFixture({ state: "filled", outlets: 3 })
-                  : null;
+                : url.includes("/compare?")
+                  ? compareFixture({ outlets: 3 })
+                  : url.endsWith("/owner-inputs")
+                    ? costsFixture({ state: "filled", outlets: 3 })
+                    : null;
       return new Response(JSON.stringify(body), {
         status: body ? 200 : 409,
         headers: { "content-type": "application/json" },
@@ -138,7 +154,7 @@ it("links the P&L's Add in Settings to Settings > Your costs", async () => {
   expect(links.length).toBeGreaterThan(0);
 });
 
-it("links Payouts, Discounts, Charges, Refunds and P&L from the sidebar, keeping the other unbuilt pages as plain text", async () => {
+it("links Payouts, Discounts, Charges, Refunds, P&L and Compare from the sidebar", async () => {
   const host = await open("/restaurants/r1/overview");
   const items = [...host.querySelectorAll(".side .it")];
   const payouts = items.find((item) => item.textContent === "Payouts");
@@ -162,9 +178,9 @@ it("links Payouts, Discounts, Charges, Refunds and P&L from the sidebar, keeping
   const accounting = items.find((item) => item.textContent === "Accounting Summary");
   expect(accounting?.tagName).toBe("A");
   expect(accounting?.getAttribute("href")).toBe("/restaurants/r1/accounting");
-  for (const name of ["Compare"]) {
-    expect(items.find((item) => item.textContent === name)?.tagName).toBe("DIV");
-  }
+  const compare = items.find((item) => item.textContent === "Compare");
+  expect(compare?.tagName).toBe("A");
+  expect(compare?.getAttribute("href")).toBe("/restaurants/r1/compare");
 });
 
 it("puts Payouts in the phone tab bar and Topline in the phone More menu", async () => {

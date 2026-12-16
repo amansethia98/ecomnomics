@@ -7,14 +7,31 @@ import { createRoot } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, expect, it, vi } from "vitest";
 
+const linguiT = (msg: unknown, ...values: unknown[]) => {
+  if (typeof msg === "string") return msg;
+  if (msg && typeof msg === "object" && "message" in (msg as object)) {
+    let text = String((msg as { message: string }).message);
+    const vars = (msg as { values?: Record<string, unknown> }).values;
+    if (vars) {
+      for (const [key, value] of Object.entries(vars)) {
+        text = text.replace(`{${key}}`, String(value));
+      }
+    }
+    return text;
+  }
+  if (msg && typeof (msg as TemplateStringsArray).reduce === "function") {
+    return (msg as TemplateStringsArray).reduce(
+      (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
+      "",
+    );
+  }
+  return String(msg ?? "");
+};
 vi.mock("@lingui/react/macro", () => ({
-  useLingui: () => ({
-    t: (parts: TemplateStringsArray, ...values: unknown[]) =>
-      parts.reduce(
-        (text, part, index) => text + (index ? String(values[index - 1]) : "") + part,
-        "",
-      ),
-  }),
+  useLingui: () => ({ t: linguiT, _: linguiT }),
+}));
+vi.mock("@lingui/react", () => ({
+  useLingui: () => ({ t: linguiT, _: linguiT }),
 }));
 
 import { OWNER_SCREENS, OwnerFrame } from "./frame";
@@ -83,6 +100,7 @@ it("lists the owner screens with a Metrics group", () => {
     "refunds",
     "pnl",
     "accounting",
+    "compare",
     "customers",
     "ads-offers",
     "kitchen",
@@ -446,7 +464,14 @@ it("phone tabs are four live pages, and More lists the other live pages and no u
     (host.querySelector("[data-testid='owner-more']") as HTMLElement).click();
   });
   const more = [...host.querySelectorAll(".owner-tabbar button")].map((item) => item.textContent);
-  for (const live of ["Topline", "Advertisements", "Discounts", "Refunds", "Accounting Summary"]) {
+  for (const live of [
+    "Topline",
+    "Advertisements",
+    "Discounts",
+    "Refunds",
+    "Accounting Summary",
+    "Compare",
+  ]) {
     expect(more).toContain(live);
   }
   for (const unbuilt of ["Customers", "Kitchen", "Payments", "Bots", "Home"]) {
