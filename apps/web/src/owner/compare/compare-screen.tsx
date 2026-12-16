@@ -15,7 +15,6 @@ import {
   COMPARE_MENU_DEFS,
   COMPARE_OUTLETS_EXTRA_KEYS,
   COMPARE_PER100_DEFS,
-  comparisonRange,
   formatOwnerDateRange,
 } from "@rakazo/contracts";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -216,6 +215,18 @@ function outletPlace(row: Pick<CompareOutletRow, "city" | "area">): string | nul
   if (city) return city;
   const area = row.area?.trim();
   return area || null;
+}
+
+/**
+ * Earlier-period chip text from the loaded Compare response only.
+ * Live payloads: compare on with dates → compareLabel; compare on with no earlier
+ * period → compareFrom null and no compareLabel; compare off → compareFrom set and
+ * no compareLabel. Never fall back to a client-invented previous range.
+ */
+function earlierPeriodChipLabel(data: CompareData): string | null {
+  if (data.compareLabel) return data.compareLabel.replace(/^vs\s/, "");
+  if (data.compareFrom == null) return "No earlier data to compare";
+  return null;
 }
 
 /** Approved outlets subtitle: "<preset> · <range with year> · tap an outlet…". */
@@ -1725,12 +1736,8 @@ export function CompareScreen({
     saveCompareExtras(restaurantId, view, keys);
   };
 
-  const range = useMemo(
-    () => comparisonRange({ preset, asOf: data.asOf, compare, custom }),
-    [preset, data.asOf, compare, custom],
-  );
-  const shownCompareLabel = data.compareLabel ?? range.compareLabel;
   const apps = useMemo(() => appsFromPlatforms(data.platforms), [data.platforms]);
+  const compareChipLabel = earlierPeriodChipLabel(data);
   const onQuery = live?.onQuery;
   useEffect(() => {
     if (!onQuery) return;
@@ -1813,13 +1820,7 @@ export function CompareScreen({
               fallbackDaily={data.lastUpdatedLabel}
               presetLabel={OVERVIEW_PRESET_LABELS[preset]}
               rangeLabel={rangeLabelAlways(data.rangeFrom, data.rangeToInclusive)}
-              compareLabel={
-                compare === "off" || range.compareOff
-                  ? null
-                  : shownCompareLabel
-                    ? shownCompareLabel.replace(/^vs\s/, "")
-                    : null
-              }
+              compareLabel={compareChipLabel}
               platformLabel={platform === "all" ? null : `${APP_NAME[platform]} only`}
             />
 

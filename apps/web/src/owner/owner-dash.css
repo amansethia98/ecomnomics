@@ -819,6 +819,32 @@
   color: var(--owner-ink, #0b1b1a);
   font-weight: 600;
 }
+/* Compare: "No earlier data to compare" must wrap at phone widths (≥12px), never ellipsis. */
+.owner-dash.cmp-page .chipsrow [data-compare-chip] {
+  max-width: 100%;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  white-space: normal;
+  font-size: 12.5px;
+}
+.owner-dash.cmp-page .chipsrow [data-compare-chip] .sized {
+  max-width: 100%;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+.owner-dash.cmp-page .chipsrow [data-compare-chip] .dates {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+@media (max-width: 700px) {
+  .owner-dash.cmp-page .chipsrow [data-compare-chip] .sized::after {
+    display: none;
+  }
+}
 
 .owner-dash .filters {
   position: relative;

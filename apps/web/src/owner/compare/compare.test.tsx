@@ -402,15 +402,16 @@ it("builds the current date chip from data.rangeFrom and data.rangeToInclusive",
 });
 
 it("keeps a comparison-off custom range chip on the chosen dates", () => {
-  // No stored days in range: server leaves the chosen dates alone.
+  // Live compare off: compareFrom set, compareLabel omitted. Range dates stay chosen.
   const data = {
-    ...compareFixture({ outlets: 1, appsKind: "both" }),
+    ...compareFixture({ outlets: 1, appsKind: "both", comparisonOff: true }),
     rangeFrom: "2026-07-01",
     rangeToInclusive: "2026-07-15",
-    compareLabel: undefined,
-    compareFrom: null,
-    compareToInclusive: null,
+    compareFrom: "2026-05-31",
+    compareToInclusive: "2026-06-30",
   };
+  expect(data.compareLabel).toBeUndefined();
+  expect(data.compareFrom).toBe("2026-05-31");
   const host = render(
     <CompareScreen
       data={data}
@@ -425,6 +426,123 @@ it("keeps a comparison-off custom range chip on the chosen dates", () => {
     "1 – 15 Jul 2026",
   );
   expect(host.querySelector("[data-compare-chip]")).toBeNull();
+});
+
+it("shows No earlier data to compare when compare is on and compareFrom is null", () => {
+  const data = compareFixture({ outlets: 1, appsKind: "both", noEarlier: true });
+  expect(data.compareFrom).toBeNull();
+  expect(data.compareLabel).toBeUndefined();
+  const host = render(
+    <CompareScreen
+      data={data}
+      initial={{
+        preset: "custom",
+        custom: { from: "2026-08-01", toInclusive: "2026-08-31" },
+        compare: "on",
+      }}
+    />,
+  );
+  const chip = host.querySelector("[data-compare-chip]");
+  expect(chip?.textContent).toContain("Last Period ·");
+  expect(chip?.textContent).toContain("No earlier data to compare");
+  expect(chip?.textContent ?? "").not.toMatch(
+    /\d+\s+(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)/,
+  );
+  const dates = chip?.querySelector(".dates");
+  expect(dates).not.toBeNull();
+  if (dates) {
+    const style = getComputedStyle(dates);
+    expect(Number.parseFloat(style.fontSize)).toBeGreaterThanOrEqual(12);
+    expect(style.textOverflow).not.toBe("ellipsis");
+    expect(style.whiteSpace).not.toBe("nowrap");
+  }
+});
+
+it("keeps earlier-period dates when the response has a compareLabel", () => {
+  const host = render(
+    <CompareScreen
+      data={compareFixture({ outlets: 1, appsKind: "both" })}
+      initial={{ compare: "on" }}
+    />,
+  );
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain(
+    "Last Period · 18 – 24 Nov",
+  );
+});
+
+it("earlier-period chip follows the loaded response while a refresh is in flight", () => {
+  const withEarlier = compareFixture({ outlets: 1, appsKind: "both" });
+  const noEarlier = compareFixture({ outlets: 1, appsKind: "both", noEarlier: true });
+  const compareOff = compareFixture({ outlets: 1, appsKind: "both", comparisonOff: true });
+  const host = document.createElement("div");
+  document.body.append(host);
+  root = createRoot(host);
+  const live = {
+    onQuery: () => {},
+    loading: true,
+    error: false,
+    onRetry: () => {},
+  };
+
+  // Old numbers had an earlier period: keep those dates even if compare was just turned off.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={withEarlier} initial={{ compare: "off" }} live={live} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain("18 – 24 Nov");
+
+  // Old numbers had comparison on and no earlier period: keep the sentence.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={noEarlier} initial={{ compare: "on" }} live={live} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain(
+    "No earlier data to compare",
+  );
+
+  // Old numbers were comparison off: keep the chip hidden even if compare was just turned on.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen data={compareOff} initial={{ compare: "on" }} live={live} />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")).toBeNull();
+
+  // Comparison turned on from off: still hidden until new numbers arrive (off payload stays).
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen
+          data={compareOff}
+          initial={{ compare: "on" }}
+          live={{ ...live, loading: true }}
+        />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")).toBeNull();
+
+  // Comparison turned off while old compared numbers still show: keep the old label.
+  act(() => {
+    root?.render(
+      <MemoryRouter>
+        <CompareScreen
+          data={withEarlier}
+          initial={{ compare: "off" }}
+          live={{ ...live, loading: true }}
+        />
+      </MemoryRouter>,
+    );
+  });
+  expect(host.querySelector("[data-compare-chip]")?.textContent).toContain("18 – 24 Nov");
 });
 
 it("keeps the on-screen date chip while a refresh is in flight", () => {

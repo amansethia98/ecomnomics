@@ -32,8 +32,16 @@ export type CompareFixtureOptions = {
    * `both` = 25 Nov – 1 Dec both apps; `partial` = one missing day; `empty` = no orders.
    */
   appsKind?: "live" | "both" | "partial" | "empty" | "zero";
-  /** No earlier period for change pills. */
+  /**
+   * Compare on with no earlier period: compareFrom/compareToInclusive null, no compareLabel
+   * (matches live custom ranges before first stored day).
+   */
   noEarlier?: boolean;
+  /**
+   * Compare off payload: compareFrom stays set, compareLabel omitted (matches live off
+   * responses). Ignored when noEarlier is set.
+   */
+  comparisonOff?: boolean;
   /** Menu: scores | empty | connect | notGiven blanks | hidden (Zomato only). */
   menu?: "scores" | "empty" | "connect" | "hidden";
   /**
@@ -270,8 +278,8 @@ function buildAppsBlock(
       missingApp: null,
       rangeFrom: RANGE_LIVE.from,
       rangeToInclusive: RANGE_LIVE.to,
-      compareFrom: COMPARE_LIVE.from,
-      compareToInclusive: COMPARE_LIVE.to,
+      compareFrom: options.noEarlier ? null : COMPARE_LIVE.from,
+      compareToInclusive: options.noEarlier ? null : COMPARE_LIVE.to,
       notInYet: null,
       dayRows: buildDayRows({}, { noEarlier: options.noEarlier }),
       per100,
@@ -352,8 +360,8 @@ function buildAppsBlock(
       missingApp: "swiggy",
       rangeFrom: RANGE_LIVE.from,
       rangeToInclusive: RANGE_LIVE.to,
-      compareFrom: COMPARE_LIVE.from,
-      compareToInclusive: COMPARE_LIVE.to,
+      compareFrom: options.noEarlier ? null : COMPARE_LIVE.from,
+      compareToInclusive: options.noEarlier ? null : COMPARE_LIVE.to,
       notInYet: null,
       dayRows: rows,
       per100,
@@ -1003,11 +1011,19 @@ export function compareFixture(options: CompareFixtureOptions = {}): CompareData
       ? buildMenu(options, outletsBlock.rows)
       : null;
   const asOf = appsKind === "both" ? "2026-12-01" : "2026-12-13";
-  const compareLabel = options.noEarlier
-    ? undefined
-    : appsKind === "both"
-      ? "vs 18 – 24 Nov"
-      : "vs 30 Nov – 6 Dec";
+  // Live: off → compareFrom set, no compareLabel; on with no earlier → compareFrom null, no label.
+  const compareLabel =
+    options.noEarlier || options.comparisonOff
+      ? undefined
+      : appsKind === "both"
+        ? "vs 18 – 24 Nov"
+        : "vs 30 Nov – 6 Dec";
+  const compareFrom = options.noEarlier
+    ? null
+    : (appsBlock.compareFrom ?? (appsKind === "both" ? COMPARE_BOTH.from : COMPARE_LIVE.from));
+  const compareToInclusive = options.noEarlier
+    ? null
+    : (appsBlock.compareToInclusive ?? (appsKind === "both" ? COMPARE_BOTH.to : COMPARE_LIVE.to));
 
   return {
     asOf,
@@ -1029,8 +1045,8 @@ export function compareFixture(options: CompareFixtureOptions = {}): CompareData
     payoutWeekLabel: "Zomato 16 – 22 Nov · Swiggy 15 – 21 Nov",
     rangeFrom: appsBlock.rangeFrom,
     rangeToInclusive: appsBlock.rangeToInclusive,
-    compareFrom: appsBlock.compareFrom,
-    compareToInclusive: appsBlock.compareToInclusive,
+    compareFrom,
+    compareToInclusive,
     apps,
     defaultView: outletCount >= 2 ? "outlets" : apps.length < 2 ? "outlets" : "apps",
     appsBlock,
@@ -1062,6 +1078,7 @@ export function compareFixtureOptionsFromSearch(search: string): CompareFixtureO
     options.menu = menu;
   }
   if (params.get("noEarlier") === "1") options.noEarlier = true;
+  if (params.get("comparisonOff") === "1") options.comparisonOff = true;
   if (params.get("restated") === "1") options.restated = true;
   if (params.get("bigSales") === "1") options.bigSales = true;
   if (params.get("longName") === "1") options.longName = true;
