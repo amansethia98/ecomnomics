@@ -36,6 +36,11 @@ export type CompareFixtureOptions = {
   noEarlier?: boolean;
   /** Menu: scores | empty | connect | notGiven blanks | hidden (Zomato only). */
   menu?: "scores" | "empty" | "connect" | "hidden";
+  /**
+   * Per-outlet menu snapshot days (made-up ISO dates). When omitted every outlet shares
+   * 2026-12-01. Length may be shorter than the outlet list; later outlets reuse the last day.
+   */
+  menuDays?: readonly string[];
   /** Mark one sales cell restated. */
   restated?: boolean;
   /** First outlet gets a 7-digit rupee sales figure (made-up) for Sales width checks. */
@@ -925,17 +930,20 @@ function buildMenu(
   if (menu === "empty") {
     return { kind: "empty", day: null, outlets: [], footnote: null };
   }
-  const day = "2026-12-01";
-  const outlets: CompareMenuOutlet[] = outletRows.map((row) => ({
+  const defaultDay = "2026-12-01";
+  const dayList = options.menuDays?.length ? options.menuDays : [defaultDay];
+  const outlets: CompareMenuOutlet[] = outletRows.map((row, index) => ({
     outletId: row.id,
     outletName: row.name,
-    day,
+    day: dayList[Math.min(index, dayList.length - 1)] ?? defaultDay,
     scores: menuScores(),
     footnote: null,
   }));
+  const firstDay = outlets[0]?.day ?? defaultDay;
+  const sameDay = outlets.every((outlet) => outlet.day === firstDay);
   return {
     kind: "scores",
-    day,
+    day: sameDay ? firstDay : null,
     outlets,
     footnote:
       "Swiggy left Items and Add-ons blank on 1 Dec, the same day the menu score fell from 95 to 63. Swiggy hasn't sent newer scores since 1 Dec.",
